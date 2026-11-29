@@ -120,7 +120,9 @@
   --phone-max-w: 430px;
   --status-h: 38px;
   --topbar-h: 52px;
-  --homebar-h: 28px;
+  --bottomnav-h: 54px;
+  --homebar-h: 18px;
+  --bottom-dock-h: 72px;
 }
 
 /* Unlockable Theme 1: Sunset Gold */

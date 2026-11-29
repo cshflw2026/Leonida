@@ -15,7 +15,9 @@ import {
   closeAppTransition,
   isReducedMotion,
   launchAppTransition,
+  switchAppTabTransition,
 } from '../motion.js';
+import { BottomNavBar, BOTTOM_NAV_TABS } from './bottomNav.js';
 import { playTap } from '../audio.js';
 import { hapticLight } from '../haptics.js';
 
@@ -102,10 +104,14 @@ export class PhoneShell {
               <div class="app-header-action" id="app-header-action"></div>
             </header>
             <div class="app-body scroll-y" id="app-body"></div>
+          </section>
+
+          <div class="os-bottom-dock" id="os-bottom-dock">
+            <div id="bottom-nav-slot"></div>
             <div class="home-gesture-zone" id="home-gesture-zone" role="button" tabindex="0" aria-label="Home">
               <div class="home-pill"></div>
             </div>
-          </section>
+          </div>
 
           <div class="news-toast" id="news-toast" role="status" aria-live="polite"></div>
 
@@ -132,6 +138,9 @@ export class PhoneShell {
     this.appBody = document.getElementById('app-body');
     this.bannersEl = document.getElementById('shell-banners');
     this.gestureZone = document.getElementById('home-gesture-zone');
+    this.bottomNav = new BottomNavBar(document.getElementById('bottom-nav-slot'), {
+      onSelectTab: (tabId) => this._handleBottomNav(tabId),
+    });
 
     this.appBackBtn.addEventListener('click', () => {
       playTap();
@@ -152,6 +161,19 @@ export class PhoneShell {
         this.closeActiveApp();
       }
     });
+  }
+
+  _handleBottomNav(tabId) {
+    if (tabId === 'home') {
+      this.closeActiveApp();
+      return;
+    }
+    if (this.activeAppId === tabId) {
+      if (this.appBody) this.appBody.scrollTop = 0;
+      if (this.onOpenApp) this.onOpenApp(tabId, {});
+      return;
+    }
+    this.openApp(tabId);
   }
 
   _startClock() {
@@ -196,6 +218,9 @@ export class PhoneShell {
     document.documentElement.dataset.theme = settings.theme || 'neon-sunset';
     document.documentElement.dataset.wallpaper = settings.wallpaper || 'default';
     document.documentElement.dataset.effects = settings.visualEffects === 'reduced' ? 'reduced' : 'full';
+    if (this.bottomNav && settings.lang) {
+      this.bottomNav.setLang(settings.lang);
+    }
   }
 
   renderBanners(state, { storageWarning, swUpdateWaiting }) {
@@ -336,12 +361,29 @@ export class PhoneShell {
 
   openApp(appId, sourceEl = null, params = {}) {
     const iconEl = sourceEl || this.appGrid.querySelector(`[data-app="${appId}"]`);
+    const prevId = this.activeAppId;
+    const wasOpen = Boolean(prevId);
+    const prevIdx = BOTTOM_NAV_TABS.indexOf(prevId);
+    const nextIdx = BOTTOM_NAV_TABS.indexOf(appId);
+
     this.activeAppId = appId;
     this.appWindow.setAttribute('aria-hidden', 'false');
     this.appBackBtn.setAttribute('aria-label', t(document.documentElement.dataset.lang || 'hr', 'common.back'));
     this.appHeaderAction.innerHTML = '';
-    launchAppTransition(this.appWindow, iconEl, this.homeScreen);
-    if (this.onOpenApp) this.onOpenApp(appId, params);
+
+    if (this.bottomNav) {
+      this.bottomNav.setActiveTab(appId);
+    }
+
+    if (wasOpen) {
+      if (this.appBody) this.appBody.scrollTop = 0;
+      if (this.onOpenApp) this.onOpenApp(appId, params);
+      const direction = prevIdx >= 0 && nextIdx >= 0 ? (nextIdx >= prevIdx ? 1 : -1) : 1;
+      switchAppTabTransition(this.appBody, direction);
+    } else {
+      launchAppTransition(this.appWindow, iconEl, this.homeScreen);
+      if (this.onOpenApp) this.onOpenApp(appId, params);
+    }
   }
 
   closeActiveApp() {
@@ -350,6 +392,9 @@ export class PhoneShell {
     const iconEl = this.appGrid.querySelector(`[data-app="${prevId}"]`);
     this.activeAppId = null;
     this.appWindow.setAttribute('aria-hidden', 'true');
+    if (this.bottomNav) {
+      this.bottomNav.setActiveTab('home');
+    }
     closeAppTransition(this.appWindow, iconEl, this.homeScreen, () => {
       if (this.onCloseApp) this.onCloseApp(prevId);
     });

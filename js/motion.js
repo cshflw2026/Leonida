@@ -145,6 +145,26 @@ export function closeAppTransition(appWindow, iconEl, homeScreen, onDone) {
 }
 
 /**
+ * Smooth directional tab switch transition inside the active app window (compositor-only).
+ */
+export function switchAppTabTransition(appBody, direction = 1) {
+  if (!appBody || isReducedMotion() || typeof appBody.animate !== 'function') return;
+  const shift = direction >= 0 ? 16 : -16;
+  appBody.style.willChange = 'transform, opacity';
+  const anim = appBody.animate(
+    [
+      { opacity: 0.35, transform: `translate3d(${shift}px, 0, 0)` },
+      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+    ],
+    { duration: MOTION.DUR_FAST, easing: MOTION.EASE_OUT, fill: 'both' }
+  );
+  anim.onfinish = () => {
+    anim.cancel();
+    appBody.style.willChange = 'auto';
+  };
+}
+
+/**
  * Swipe-up-from-bottom gesture to close the active app with rubber-band & velocity release.
  */
 export function attachSwipeUpClose(handleEl, appWindow, onClose) {
@@ -155,6 +175,7 @@ export function attachSwipeUpClose(handleEl, appWindow, onClose) {
   let active = false;
 
   handleEl.addEventListener('pointerdown', (e) => {
+    if (appWindow.classList.contains('is-hidden')) return;
     active = true;
     startY = e.clientY;
     lastY = startY;

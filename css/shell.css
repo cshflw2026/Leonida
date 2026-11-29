@@ -182,7 +182,7 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: var(--sp-3) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom));
+  padding: var(--sp-3) var(--sp-4) calc(var(--bottom-dock-h) + var(--sp-3) + var(--safe-bottom));
   gap: var(--sp-3);
   transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out), filter var(--dur-base) var(--ease-out);
   overflow-y: auto;
@@ -344,8 +344,10 @@
 /* Full-Screen Active App Window (shared-element style launch/close) */
 .app-window {
   position: absolute;
-  inset: 0;
   top: calc(var(--status-h) + var(--safe-top));
+  left: 0;
+  right: 0;
+  bottom: calc(var(--bottom-dock-h) + var(--safe-bottom));
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -416,10 +418,125 @@
   overscroll-behavior-y: contain;
 }
 
+/* Mobile OS Persistent Bottom Navigation Dock + Home Gesture Bar */
+.os-bottom-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  padding-bottom: var(--safe-bottom);
+  background: linear-gradient(180deg, var(--surface-raised), var(--surface-solid));
+  backdrop-filter: blur(var(--blur-surface));
+  -webkit-backdrop-filter: blur(var(--blur-surface));
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 var(--inner-highlight);
+  display: flex;
+  flex-direction: column;
+}
+
+.bottom-nav {
+  height: var(--bottomnav-h);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: stretch;
+  padding: 0 var(--sp-2);
+}
+
+.bottom-nav-item {
+  position: relative;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--text-muted);
+  transition: color var(--dur-fast) var(--ease-out), transform var(--dur-instant) var(--ease-out);
+}
+
+.bottom-nav-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 28px;
+  height: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0.35);
+  transition: transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast) var(--ease-out);
+}
+
+.bottom-nav-item.is-active {
+  color: var(--text);
+}
+
+.bottom-nav-item.is-active::before {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.bottom-nav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
+}
+
+.bottom-nav-item.is-active .bottom-nav-icon-wrap {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  transform: translate3d(0, -1px, 0);
+}
+
+.bottom-nav-label {
+  font-size: 11px;
+  font-weight: var(--wt-medium);
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.bottom-nav-item.is-active .bottom-nav-label {
+  font-weight: var(--wt-semibold);
+}
+
+.bottom-nav-badge {
+  position: absolute;
+  top: -2px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 10px;
+  font-weight: var(--wt-bold);
+  line-height: 16px;
+  text-align: center;
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
+}
+
+.bottom-nav-badge.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
 /* Home Gesture Bar at Bottom */
 .home-gesture-zone {
-  height: calc(var(--homebar-h) + var(--safe-bottom));
-  padding-bottom: var(--safe-bottom);
+  height: var(--homebar-h);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -429,11 +546,11 @@
 }
 
 .home-pill {
-  width: 120px;
-  height: 5px;
+  width: 112px;
+  height: 4px;
   border-radius: var(--radius-pill);
   background: var(--text-muted);
-  opacity: 0.55;
+  opacity: 0.48;
 }
 
 /* Bottom Sheet Modal */

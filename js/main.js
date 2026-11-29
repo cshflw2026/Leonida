@@ -201,6 +201,9 @@ function boot() {
 
     // Notify on new headlines
     if (res.newHeadlines && res.newHeadlines.length > 0) {
+      if (shell.activeAppId !== 'news') {
+        shell.bottomNav?.incrementUnreadNews(res.newHeadlines.length);
+      }
       const latest = res.newHeadlines[res.newHeadlines.length - 1];
       if (state.market.lastNotifiedEventId !== latest.id) {
         state.market.lastNotifiedEventId = latest.id;

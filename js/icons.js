@@ -6,6 +6,7 @@ const SVG_BASE = 'fill="none" stroke="currentColor" stroke-width="1.75" stroke-l
 const ICON_PATHS = {
   // Navigation & System (1-12)
   back: '<path d="M15 18l-6-6 6-6"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   close: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
   check: '<path d="M20 6L9 17l-5-5"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',

@@ -262,5 +262,15 @@ test('i18n completeness: all items, ranks, achievements, sectors in HR and EN', 
     for (const sec of SECTORS) {
       assert.ok(d.common.sectors[sec], `Missing ${lang} sector ${sec}`);
     }
+    for (const key of ['ariaLabel', 'home', 'stocks', 'news']) {
+      assert.ok(d.nav?.[key], `Missing ${lang} nav.${key}`);
+    }
   }
 });
+
+import { BOTTOM_NAV_TABS } from '../js/components/bottomNav.js';
+
+test('bottom navigation bar defines Home, Stocks, and News tabs', () => {
+  assert.deepEqual(BOTTOM_NAV_TABS, ['home', 'stocks', 'news']);
+});
+

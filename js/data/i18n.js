@@ -13,6 +13,12 @@ export const I18N = {
       profile: 'Profil',
       settings: 'Postavke',
     },
+    nav: {
+      ariaLabel: 'Navigacija telefona',
+      home: 'Početna',
+      stocks: 'Dionice',
+      news: 'Vijesti',
+    },
     home: {
       netWorth: 'Neto vrijednost',
       topMover: 'Najveći pomak',
@@ -358,6 +364,12 @@ export const I18N = {
       assets: 'Assets',
       profile: 'Profile',
       settings: 'Settings',
+    },
+    nav: {
+      ariaLabel: 'Phone navigation',
+      home: 'Home',
+      stocks: 'Stocks',
+      news: 'News',
     },
     home: {
       netWorth: 'Net Worth',
