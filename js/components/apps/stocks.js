@@ -14,7 +14,7 @@ import {
   sellStock,
   toggleWatchlist,
 } from '../../engine/economy.js';
-import { InteractiveChart } from '../../charts.js';
+import { drawSparkline, InteractiveChart } from '../../charts.js';
 import { companyLogoSvg, icon } from '../../icons.js';
 import { renderEmptyState } from '../overlays.js';
 import { renderHoldButton, renderNotEnoughCashHtml, wireHoldButton } from '../sheet.js';
@@ -172,6 +172,19 @@ export class StocksApp {
     });
 
     this._wireRowInteractions();
+    this._drawListSparklines(state);
+  }
+
+  _drawListSparklines(state) {
+    for (const c of COMPANIES) {
+      const canvas = document.getElementById(`spark-${c.ticker}`);
+      if (!canvas) continue;
+      const hist = state.market.history1H?.[c.ticker] || [];
+      const slice = hist.slice(-24);
+      const pts = slice.length >= 2 ? slice : [c.startPriceCents, state.market.prices[c.ticker] || c.startPriceCents];
+      const isUp = getDayChangeRatio(state.market, c.ticker) >= 0;
+      drawSparkline(canvas, pts, isUp ? '#2ee59d' : '#ff5c77');
+    }
   }
 
   _renderStockRowHtml(state, c, idx) {
@@ -194,7 +207,7 @@ export class StocksApp {
         <div class="stock-swipe-bg" aria-hidden="true">${icon('starFilled', 20)}</div>
         <div class="glass-card stock-row tactile" data-ticker="${c.ticker}">
           <div class="stock-left">
-            <div class="stock-logo" style="background:var(--surface-raised)">${companyLogoSvg(c)}</div>
+            <div class="stock-logo" style="background:radial-gradient(circle at 30% 30%, ${c.color}28, var(--surface-raised));border-color:${c.color}44">${companyLogoSvg(c)}</div>
             <div class="stock-info">
               <div class="stock-ticker-line">
                 <span class="stock-ticker">${c.ticker}</span>
@@ -203,6 +216,7 @@ export class StocksApp {
               <div class="stock-name">${c.name} · ${subText}</div>
             </div>
           </div>
+          <canvas class="stock-row-spark" id="spark-${c.ticker}" width="52" height="22" aria-hidden="true"></canvas>
           <div class="stock-right">
             <span class="stock-price num" id="price-${c.ticker}">${formatMoney(price, lang)}</span>
             <span class="stock-pct num ${isUp ? 'text-pos' : 'text-neg'}" id="pct-${c.ticker}">
@@ -372,6 +386,7 @@ export class StocksApp {
       lang,
       accentColor: isUp ? '#2ee59d' : '#ff5c77',
       showSma: hasAnalyst,
+      avgCostCents: avgCost,
     });
     this.chart.setData(series, [], { animateDraw: true });
     this._updateRsi();
@@ -581,5 +596,6 @@ export class StocksApp {
       }
       this.prevPrices[c.ticker] = newP;
     }
+    this._drawListSparklines(state);
   }
 }

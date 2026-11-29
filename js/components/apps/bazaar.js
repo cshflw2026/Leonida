@@ -101,8 +101,8 @@ export class BazaarApp {
 
     return `
       <div class="glass-card item-card ${shimmerCls} anim-stagger" style="--stagger-i:${Math.min(idx, 10)}">
-        <div class="item-art" style="background:linear-gradient(135deg, ${c1}33, ${c2}22)">
-          ${itemArtworkSvg(item, 38)}
+        <div class="item-art">
+          ${itemArtworkSvg(item, 74)}
         </div>
         <div class="item-body">
           <div class="rarity-line rarity-${item.rarity}">
@@ -146,7 +146,7 @@ export class BazaarApp {
 
     const html = `
       <div style="display:flex;align-items:center;gap:var(--sp-3)">
-        <div class="item-art" style="background:linear-gradient(135deg, ${c1}44, ${c2}22)">${itemArtworkSvg(item, 42)}</div>
+        <div class="item-art" style="width:62px;height:62px">${itemArtworkSvg(item, 62)}</div>
         <div>
           <div class="rarity-line rarity-${item.rarity}">${t(lang, `common.rarity.${item.rarity}`)}</div>
           <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, `items.${item.id}.name`)}</h3>

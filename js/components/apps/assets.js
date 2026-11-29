@@ -101,9 +101,9 @@ export class AssetsApp {
             const resale = calcResaleCents(v.priceCents);
             return `
               <div class="glass-card garage-card anim-stagger" style="--stagger-i:${idx}">
-                <div class="garage-art" style="background:linear-gradient(135deg, ${c1}55, ${c2}aa)">
+                <div class="garage-art" style="background:radial-gradient(circle at 50% 45%, ${c1}36, ${c2}aa)">
                   <div class="garage-art-inner" style="transition:transform 120ms linear">
-                    ${itemArtworkSvg(v, 76)}
+                    ${itemArtworkSvg(v, 118)}
                   </div>
                 </div>
                 <div>
@@ -151,7 +151,7 @@ export class AssetsApp {
       return `
         <div class="glass-card anim-stagger" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-3);--stagger-i:${idx}">
           <div style="display:flex;align-items:center;gap:var(--sp-3)">
-            <div class="item-art" style="width:54px;height:54px;background:linear-gradient(135deg, ${c1}44, ${c2}22)">${itemArtworkSvg(p, 32)}</div>
+            <div class="item-art" style="width:60px;height:60px">${itemArtworkSvg(p, 60)}</div>
             <div style="flex:1;min-width:0">
               <div style="font-weight:700">${t(lang, `items.${p.id}.name`)}</div>
               <div class="text-muted num" style="font-size:var(--text-xs)">+${formatMoney(p.dailyGrossCents - p.dailyUpkeepCents, lang, { compact: true })} / 24h</div>
@@ -201,7 +201,7 @@ export class AssetsApp {
         const [c1, c2] = w.art?.colors || ['#ff4d8d', '#7c5cff'];
         return `
           <div class="glass-card item-card anim-stagger" style="--stagger-i:${idx}">
-            <div class="item-art" style="width:58px;height:58px;background:linear-gradient(135deg, ${c1}44, ${c2}22)">${itemArtworkSvg(w, 34)}</div>
+            <div class="item-art" style="width:60px;height:60px">${itemArtworkSvg(w, 60)}</div>
             <div class="item-body">
               <div class="rarity-line rarity-${w.rarity}">${t(lang, `common.rarity.${w.rarity}`)}</div>
               <div style="font-weight:700">${t(lang, `items.${w.id}.name`)}</div>

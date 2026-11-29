@@ -98,43 +98,10 @@ export function companyLogoSvg(company) {
   return `<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">${shapes[company.logoShape] || shapes.crystal}</svg>`;
 }
 
+import { renderCatalogArtwork } from './artwork.js';
+
 export function itemArtworkSvg(item, size = 48) {
-  const [c1, c2] = item.art?.colors || ['#ff4d8d', '#00e5c3'];
-  const type = item.art?.type || item.category;
-  let glyph = '';
-
-  if (type === 'vehicle') {
-    const s = item.art?.shape;
-    if (s === 'jet') {
-      glyph = `<path d="M12 3l3 7 6 3v2l-6-1v4l2 2v1l-5-1-5 1v-1l2-2v-4l-6 1v-2l6-3z" fill="${c1}" stroke="#fff" stroke-width="1.2"/>`;
-    } else if (s === 'heli') {
-      glyph = `<path d="M4 7h16M12 7v4M7 11h9l3 3v3H6v-3zM5 19h14" stroke="#fff" stroke-width="1.7" fill="${c1}" stroke-linecap="round"/>`;
-    } else if (s === 'boat') {
-      glyph = `<path d="M3 15l3-5h12l3 5-9 3z" fill="${c1}" stroke="#fff" stroke-width="1.5"/><path d="M4 20c3-1.5 6 1.5 9 0s5 1.5 7 0" stroke="${c2}" stroke-width="1.6" fill="none"/>`;
-    } else {
-      glyph = `<path d="M3 14l3-5h11l4 4v3H3z" fill="${c1}" stroke="#fff" stroke-width="1.4"/><circle cx="7.5" cy="17" r="2.2" fill="#090b14" stroke="#fff" stroke-width="1.4"/><circle cx="17" cy="17" r="2.2" fill="#090b14" stroke="#fff" stroke-width="1.4"/>`;
-    }
-  } else if (type === 'property') {
-    const s = item.art?.shape;
-    if (s === 'island') {
-      glyph = `<path d="M3 17c4-3 14-3 18 0" stroke="#34d399" stroke-width="3" fill="none"/><path d="M12 15V9M12 9c-2.5-3-5.5-2-6.5 0M12 9c2.5-3 5.5-2 6.5 0" stroke="${c2}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
-    } else {
-      glyph = `<rect x="5" y="4" width="14" height="16" rx="2" fill="${c1}" fill-opacity="0.35" stroke="#fff" stroke-width="1.6"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 20v-4h4v4" stroke="#fff" stroke-width="1.6"/>`;
-    }
-  } else if (type === 'legacy') {
-    glyph = `<path d="M12 3l2.6 5.4 6 .8-4.3 4.2 1 6-5.3-2.8L6.7 19.4l1-6L3.4 9.2l6-.8z" fill="${c1}" stroke="#fff" stroke-width="1.4"/>`;
-  } else if (type === 'wardrobe') {
-    const s = item.art?.shape;
-    if (s === 'watch') glyph = ICON_PATHS.watch;
-    else if (s === 'chain' || s === 'ring') glyph = ICON_PATHS.gem;
-    else glyph = ICON_PATHS.shirt;
-    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" ${SVG_BASE} style="color:#fff" aria-hidden="true">${glyph}</svg>`;
-  } else {
-    const iconName = item.art?.icon || (type === 'theme' ? 'palette' : type === 'wallpaper' ? 'spark' : 'volume');
-    return icon(iconName, size, '');
-  }
-
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${glyph}</svg>`;
+  return renderCatalogArtwork(item, size);
 }
 
 export function illustrationSvg(kind) {

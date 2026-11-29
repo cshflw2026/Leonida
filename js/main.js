@@ -217,6 +217,7 @@ function boot() {
       }
     }
 
+    shell.updateLiveIsland(state);
     if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
       apps[shell.activeAppId].refresh();
     } else {

@@ -6,7 +6,11 @@ import { COMPANIES, COMPANY_MAP } from '../data/companies.js';
 import { EVENT_TEMPLATES } from '../data/events.js';
 import { formatMoney, formatPctChange } from '../engine/money.js';
 import { getDayChangeRatio } from '../engine/market.js';
-import { getNetWorthCents } from '../engine/economy.js';
+import {
+  getAssetsResaleValueCents,
+  getNetWorthCents,
+  getPortfolioValueCents,
+} from '../engine/economy.js';
 import { APP_DEFS, icon } from '../icons.js';
 import { drawSparkline } from '../charts.js';
 import {
@@ -80,7 +84,10 @@ export class PhoneShell {
 
           <header class="status-bar" aria-label="Status">
             <span class="status-clock" id="status-clock">09:41</span>
-            <div class="status-island" aria-hidden="true"><span class="status-cam"></span></div>
+            <button type="button" class="status-island tactile" id="status-island" aria-label="Live">
+              <span class="status-cam" id="status-island-dot"></span>
+              <span class="status-island-text num" id="status-island-text">BAWSAQ</span>
+            </button>
             <div class="status-icons" aria-hidden="true">
               ${icon('signal', 14)}
               ${icon('wifi', 14)}
@@ -137,9 +144,23 @@ export class PhoneShell {
     this.appHeaderAction = document.getElementById('app-header-action');
     this.appBody = document.getElementById('app-body');
     this.bannersEl = document.getElementById('shell-banners');
+    this.statusIsland = document.getElementById('status-island');
+    this.statusIslandDot = document.getElementById('status-island-dot');
+    this.statusIslandText = document.getElementById('status-island-text');
+    this.islandTarget = null;
     this.gestureZone = document.getElementById('home-gesture-zone');
     this.bottomNav = new BottomNavBar(document.getElementById('bottom-nav-slot'), {
       onSelectTab: (tabId) => this._handleBottomNav(tabId),
+    });
+
+    this.statusIsland?.addEventListener('click', () => {
+      playTap();
+      hapticLight();
+      if (this.islandTarget?.ticker) {
+        this.openApp('stocks', null, { ticker: this.islandTarget.ticker });
+      } else {
+        this.openApp('stocks');
+      }
     });
 
     this.appBackBtn.addEventListener('click', () => {
@@ -238,10 +259,39 @@ export class PhoneShell {
     });
   }
 
+  updateLiveIsland(state) {
+    if (!this.statusIslandText || !state?.market) return;
+    const lang = state.settings.lang;
+    let topCompany = COMPANIES[0];
+    let topAbs = -1;
+    let topRatio = 0;
+    for (const c of COMPANIES) {
+      const r = getDayChangeRatio(state.market, c.ticker);
+      if (Math.abs(r) > topAbs) {
+        topAbs = Math.abs(r);
+        topRatio = r;
+        topCompany = c;
+      }
+    }
+    this.islandTarget = { ticker: topCompany.ticker };
+    this.statusIslandText.textContent = `${topCompany.ticker} ${formatPctChange(topRatio, lang)}`;
+    if (this.statusIslandDot) {
+      this.statusIslandDot.style.background = topRatio >= 0 ? 'var(--positive)' : 'var(--negative)';
+    }
+  }
+
   renderHome(state, firstLoad = false) {
     const lang = state.settings.lang;
     const nw = getNetWorthCents(state);
     const cash = state.cashCents;
+    const stocksVal = getPortfolioValueCents(state);
+    const assetsVal = getAssetsResaleValueCents(state);
+    const totalAlloc = Math.max(1, cash + stocksVal + assetsVal);
+    const cashPct = Math.round((cash / totalAlloc) * 100);
+    const stocksPct = Math.round((stocksVal / totalAlloc) * 100);
+    const assetsPct = Math.max(0, 100 - cashPct - stocksPct);
+
+    this.updateLiveIsland(state);
 
     // Find top mover across 12 companies
     let topCompany = COMPANIES[0];
@@ -271,6 +321,16 @@ export class PhoneShell {
           <div class="widget-spark-wrap">
             <canvas id="home-sparkline" style="width:112px;height:44px;display:block"></canvas>
           </div>
+        </div>
+        <div class="wealth-bar" aria-hidden="true">
+          ${cashPct > 0 ? `<div class="wealth-seg-cash" style="flex:${cashPct}"></div>` : ''}
+          ${stocksPct > 0 ? `<div class="wealth-seg-stocks" style="flex:${stocksPct}"></div>` : ''}
+          ${assetsPct > 0 ? `<div class="wealth-seg-assets" style="flex:${assetsPct}"></div>` : ''}
+        </div>
+        <div class="wealth-legend num">
+          <span class="wealth-key"><span class="wealth-swatch wealth-seg-cash"></span>${t(lang, 'home.cash')} ${cashPct}%</span>
+          <span class="wealth-key"><span class="wealth-swatch wealth-seg-stocks"></span>${t(lang, 'apps.stocks')} ${stocksPct}%</span>
+          <span class="wealth-key"><span class="wealth-swatch wealth-seg-assets"></span>${t(lang, 'apps.assets')} ${assetsPct}%</span>
         </div>
         <div class="widget-subrow">
           <span>${t(lang, 'home.cash')}</span>

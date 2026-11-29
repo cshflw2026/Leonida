@@ -44,7 +44,7 @@ export class ProfileApp {
       eqItems.length === 0
         ? `<span class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'profile.noneEquipped')}</span>`
         : eqItems
-            .map((it) => `<span class="chip">${itemArtworkSvg(it, 16)}<span>${t(lang, `items.${it.id}.name`)}</span></span>`)
+            .map((it) => `<span class="chip">${itemArtworkSvg(it, 20)}<span>${t(lang, `items.${it.id}.name`)}</span></span>`)
             .join('');
 
     const canPrestige = nw >= PRESTIGE_THRESHOLD_CENTS;
@@ -52,8 +52,8 @@ export class ProfileApp {
 
     this.bodyEl.innerHTML = `
       <div class="glass-card-raised avatar-stage anim-stagger" style="--stagger-i:0">
-        <div class="avatar-frame" style="border-color:${rank.badgeColor}">
-          ${eqItems[0] ? itemArtworkSvg(eqItems[0], 46) : icon('profile', 44)}
+        <div class="avatar-frame" style="border-color:${rank.badgeColor};overflow:hidden">
+          ${eqItems[0] ? itemArtworkSvg(eqItems[0], 78) : icon('profile', 44)}
         </div>
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--sp-1)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">

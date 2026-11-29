@@ -269,8 +269,22 @@ test('i18n completeness: all items, ranks, achievements, sectors in HR and EN', 
 });
 
 import { BOTTOM_NAV_TABS } from '../js/components/bottomNav.js';
+import { renderCatalogArtwork } from '../js/artwork.js';
 
 test('bottom navigation bar defines Home, Stocks, and News tabs', () => {
   assert.deepEqual(BOTTOM_NAV_TABS, ['home', 'stocks', 'news']);
+});
+
+test('every catalog item has its own unique bespoke SVG artwork', () => {
+  const renderedSet = new Set();
+  for (const item of CATALOG_ITEMS) {
+    const svg = renderCatalogArtwork(item, 64);
+    assert.ok(svg.startsWith('<svg') && svg.includes('</svg>'), `Invalid SVG for ${item.id}`);
+    // Strip the unique item-scoped gradient ID prefix before uniqueness comparison
+    const normalized = svg.replace(/bg-[a-z0-9]+|glow-[a-z0-9]+|rim-[a-z0-9]+/gi, 'ID');
+    assert.equal(renderedSet.has(normalized), false, `Duplicate visual artwork detected for ${item.id}`);
+    renderedSet.add(normalized);
+  }
+  assert.equal(renderedSet.size, CATALOG_ITEMS.length);
 });
 

@@ -128,8 +128,8 @@ export class OverlayManager {
     this.overlayEl.innerHTML = `
       <div class="rays-bg"></div>
       <div style="position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:var(--sp-4);animation:${isReducedMotion() ? 'none' : 'legacy-zoom 1800ms var(--ease-out)'}">
-        <div style="width:128px;height:128px;border-radius:var(--radius-lg);background:radial-gradient(circle, rgba(251,191,36,0.34), rgba(18,22,38,0.92));border:2px solid var(--rarity-legendary);display:flex;align-items:center;justify-content:center;box-shadow:0 0 48px rgba(251,191,36,0.45)">
-          ${itemArtworkSvg(item, 68)}
+        <div style="width:128px;height:128px;border-radius:var(--radius-lg);background:radial-gradient(circle, rgba(251,191,36,0.34), rgba(18,22,38,0.92));border:2px solid var(--rarity-legendary);display:flex;align-items:center;justify-content:center;box-shadow:0 0 48px rgba(251,191,36,0.45);overflow:hidden">
+          ${itemArtworkSvg(item, 122)}
         </div>
         <div style="color:var(--rarity-legendary);font-size:var(--text-sm);font-weight:700">${t(lang, 'bazaar.revealTitle')}</div>
         <h2 style="margin:0;font-size:var(--text-2xl)">${t(lang, `items.${item.id}.name`)}</h2>

@@ -22,6 +22,7 @@ const PRECACHE_URLS = [
   './js/storage.js',
   './js/motion.js',
   './js/icons.js',
+  './js/artwork.js',
   './js/charts.js',
   './js/data/companies.js',
   './js/data/events.js',

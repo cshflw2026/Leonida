@@ -52,13 +52,13 @@ function computeRSI(values, period = 14) {
 }
 
 /**
- * Draws a crisp mini sparkline on a canvas element.
+ * Draws a crisp mini sparkline on a canvas element with soft area gradient and end dot.
  */
 export function drawSparkline(canvas, values, color = '#00e5c3') {
   if (!canvas || !values || values.length < 2) return;
   const rect = canvas.getBoundingClientRect();
-  const w = rect.width || 112;
-  const h = rect.height || 44;
+  const w = rect.width || Number(canvas.getAttribute('width')) || 112;
+  const h = rect.height || Number(canvas.getAttribute('height')) || 44;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
@@ -77,7 +77,7 @@ export function drawSparkline(canvas, values, color = '#00e5c3') {
   }));
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, `${color}44`);
+  grad.addColorStop(0, `${color}48`);
   grad.addColorStop(1, `${color}00`);
 
   ctx.beginPath();
@@ -91,23 +91,34 @@ export function drawSparkline(canvas, values, color = '#00e5c3') {
   ctx.beginPath();
   pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.8;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.stroke();
+
+  const last = pts[pts.length - 1];
+  ctx.fillStyle = `${color}44`;
+  ctx.beginPath();
+  ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(last.x, last.y, 2, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 /**
- * Interactive chart controller supporting draw-in, morphing, SMA, and touch-drag crosshair.
+ * Interactive chart controller supporting draw-in, morphing, SMA, AvgCost guide, momentum bars, and touch-drag crosshair.
  */
 export class InteractiveChart {
-  constructor(canvas, tooltipEl, { lang = 'hr', accentColor = '#00e5c3', showSma = false } = {}) {
+  constructor(canvas, tooltipEl, { lang = 'hr', accentColor = '#00e5c3', showSma = false, avgCostCents = 0 } = {}) {
     this.canvas = canvas;
     this.tooltipEl = tooltipEl;
     this.ctx = canvas.getContext('2d');
     this.lang = lang;
     this.accentColor = accentColor;
     this.showSma = showSma;
+    this.avgCostCents = avgCostCents || 0;
     this.series = [];
     this.rendered = [];
     this.labels = [];
@@ -148,10 +159,11 @@ export class InteractiveChart {
     this.canvas.addEventListener('pointercancel', endTouch);
   }
 
-  setData(rawValues, labels = [], { animateDraw = false, morph = false, color = null, showSma = null, lang = null } = {}) {
+  setData(rawValues, labels = [], { animateDraw = false, morph = false, color = null, showSma = null, lang = null, avgCostCents = null } = {}) {
     if (color) this.accentColor = color;
     if (showSma !== null) this.showSma = showSma;
     if (lang) this.lang = lang;
+    if (avgCostCents !== null) this.avgCostCents = avgCostCents || 0;
 
     const clean = rawValues.length >= 2 ? rawValues : [rawValues[0] || 0, rawValues[0] || 0];
     this.labels = labels;
@@ -213,11 +225,18 @@ export class InteractiveChart {
     const vals = this.rendered;
     if (!vals || vals.length < 2) return;
 
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
+    let min = Math.min(...vals);
+    let max = Math.max(...vals);
+    if (this.avgCostCents > 0) {
+      const spanRaw = Math.max(1, max - min);
+      if (this.avgCostCents > min - spanRaw * 0.35 && this.avgCostCents < max + spanRaw * 0.35) {
+        min = Math.min(min, this.avgCostCents);
+        max = Math.max(max, this.avgCostCents);
+      }
+    }
     const span = Math.max(1, max - min);
     const padX = 8;
-    const padY = 16;
+    const padY = 18;
     const plotW = w - padX * 2;
     const plotH = h - padY * 2;
 
@@ -232,6 +251,13 @@ export class InteractiveChart {
       ctx.stroke();
     }
 
+    // Subtle min/max range edge labels
+    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = 'rgba(203, 213, 240, 0.48)';
+    ctx.textAlign = 'left';
+    ctx.fillText(formatMoney(Math.round(max), this.lang, { compact: true }), padX, 11);
+    ctx.fillText(formatMoney(Math.round(min), this.lang, { compact: true }), padX, h - 4);
+
     const pts = vals.map((v, i) => ({
       x: padX + (i / (vals.length - 1)) * plotW,
       y: padY + plotH - ((v - min) / span) * plotH,
@@ -241,9 +267,42 @@ export class InteractiveChart {
     const visibleCount = Math.max(2, Math.round(pts.length * this.drawProgress));
     const visPts = pts.slice(0, visibleCount);
 
+    // Subtle tick momentum / activity bars along bottom 16%
+    let maxDelta = 1;
+    for (let i = 1; i < visibleCount; i++) {
+      maxDelta = Math.max(maxDelta, Math.abs(vals[i] - vals[i - 1]));
+    }
+    const barW = Math.max(1.5, (plotW / vals.length) * 0.52);
+    for (let i = 1; i < visibleCount; i++) {
+      const d = vals[i] - vals[i - 1];
+      const norm = Math.abs(d) / maxDelta;
+      const bh = Math.max(2, norm * (plotH * 0.16));
+      ctx.fillStyle = d >= 0 ? 'rgba(46, 229, 157, 0.14)' : 'rgba(255, 92, 119, 0.14)';
+      ctx.fillRect(pts[i].x - barW / 2, h - padY - bh, barW, bh);
+    }
+
+    // Optional Avg Cost reference line
+    if (this.avgCostCents > 0 && this.avgCostCents >= min && this.avgCostCents <= max) {
+      const avgY = padY + plotH - ((this.avgCostCents - min) / span) * plotH;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padX, avgY);
+      ctx.lineTo(w - padX, avgY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.textAlign = 'right';
+      ctx.fillText(`AVG ${formatMoney(this.avgCostCents, this.lang, { compact: true })}`, w - padX, Math.max(11, avgY - 4));
+      ctx.restore();
+    }
+
     // Gradient fill beneath curve
     const grad = ctx.createLinearGradient(0, padY, 0, h);
-    grad.addColorStop(0, `${this.accentColor}44`);
+    grad.addColorStop(0, `${this.accentColor}4a`);
+    grad.addColorStop(0.75, `${this.accentColor}12`);
     grad.addColorStop(1, `${this.accentColor}00`);
     ctx.save();
     ctx.globalAlpha = this.drawProgress;
@@ -256,14 +315,20 @@ export class InteractiveChart {
     ctx.fill();
     ctx.restore();
 
-    // Primary stroke
+    // Soft glow stroke + crisp primary stroke
+    ctx.save();
     ctx.beginPath();
     visPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.strokeStyle = this.accentColor;
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = `${this.accentColor}44`;
+    ctx.lineWidth = 6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
+
+    ctx.strokeStyle = this.accentColor;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
 
     // Optional SMA-12 overlay (Analyst Terminal)
     if (this.showSma) {
@@ -286,6 +351,23 @@ export class InteractiveChart {
       ctx.setLineDash([4, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+
+    // Live endpoint beacon
+    if (visPts.length > 0 && this.crosshairX === null) {
+      const lastP = visPts[visPts.length - 1];
+      ctx.fillStyle = `${this.accentColor}38`;
+      ctx.beginPath();
+      ctx.arc(lastP.x, lastP.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = this.accentColor;
+      ctx.beginPath();
+      ctx.arc(lastP.x, lastP.y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(lastP.x, lastP.y, 1.6, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Touch-drag crosshair & floating tooltip

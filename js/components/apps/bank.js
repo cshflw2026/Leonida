@@ -35,12 +35,26 @@ export class BankApp {
     const stocksVal = getPortfolioValueCents(state);
     const assetsVal = getAssetsResaleValueCents(state);
     const netWorth = getNetWorthCents(state);
+    const totalAlloc = Math.max(1, cash + stocksVal + assetsVal);
+    const cashPct = Math.round((cash / totalAlloc) * 100);
+    const stocksPct = Math.round((stocksVal / totalAlloc) * 100);
+    const assetsPct = Math.max(0, 100 - cashPct - stocksPct);
 
     bodyEl.innerHTML = `
       <div class="glass-card-raised summary-hero anim-stagger" style="--stagger-i:0">
         <div>
           <div class="widget-label">${t(lang, 'bank.netWorth')}</div>
           <div class="big-num" id="bank-nw" style="font-size:var(--text-3xl);margin-top:var(--sp-1)">${formatMoney(netWorth, lang)}</div>
+        </div>
+        <div class="wealth-bar" aria-hidden="true">
+          ${cashPct > 0 ? `<div class="wealth-seg-cash" style="flex:${cashPct}"></div>` : ''}
+          ${stocksPct > 0 ? `<div class="wealth-seg-stocks" style="flex:${stocksPct}"></div>` : ''}
+          ${assetsPct > 0 ? `<div class="wealth-seg-assets" style="flex:${assetsPct}"></div>` : ''}
+        </div>
+        <div class="wealth-legend num">
+          <span class="wealth-key"><span class="wealth-swatch wealth-seg-cash"></span>${t(lang, 'home.cash')} ${cashPct}%</span>
+          <span class="wealth-key"><span class="wealth-swatch wealth-seg-stocks"></span>${t(lang, 'apps.stocks')} ${stocksPct}%</span>
+          <span class="wealth-key"><span class="wealth-swatch wealth-seg-assets"></span>${t(lang, 'apps.assets')} ${assetsPct}%</span>
         </div>
         <div class="metric-grid-2">
           <div class="metric-box">
