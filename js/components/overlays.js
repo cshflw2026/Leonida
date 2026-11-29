@@ -157,7 +157,7 @@ export class OverlayManager {
         ${icon('news', 20)}
       </div>
       <div style="flex:1;min-width:0">
-        <div style="font-size:var(--text-xs);font-weight:700;color:${badgeColor}">LEX</div>
+        <div style="font-size:var(--text-xs);font-weight:700;color:${badgeColor}">Weazel News · BAWSAQ</div>
         <div style="font-size:var(--text-sm);font-weight:600;line-height:1.3">${headline}</div>
       </div>
     `;

@@ -65,7 +65,7 @@ export function getScheduledEvent(saveSeed, windowIdx) {
   } else if (template.scope === 'sector' && targetSectors) {
     affectedTickers = COMPANIES.filter((c) => targetSectors.includes(c.sector)).map((c) => c.ticker);
   } else {
-    affectedTickers = ['LEX'];
+    affectedTickers = ['BAWSAQ'];
   }
 
   const eventObj = {
@@ -299,7 +299,7 @@ export function getInsiderHint(market) {
       const hintedDirection = accurate ? ev.actualDirection : -ev.actualDirection;
       return {
         eventId: ev.id,
-        target: ev.targetTicker || (ev.targetSectors ? ev.targetSectors[0] : 'LEX'),
+        target: ev.targetTicker || (ev.targetSectors ? ev.targetSectors[0] : 'BAWSAQ'),
         scope: ev.scope,
         direction: hintedDirection,
         ticksUntilImpact: ev.impactStartTick - market.tickIndex,

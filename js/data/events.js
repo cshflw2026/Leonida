@@ -1,4 +1,4 @@
-// 32 original news event templates (HR & EN) with placeholders:
+// 32 GTA 6 / Leonida Weazel News event templates (HR & EN) with placeholders:
 // {company}, {ticker}, {sector}
 
 export const EVENT_TEMPLATES = [
@@ -9,12 +9,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 620,
     durationTicks: 8,
     titles: {
-      hr: '{company} nadmašio kvartalne prognoze dobiti',
-      en: '{company} beats quarterly earnings expectations',
+      hr: '{company} nadmašio prognoze zarade u Vice Cityju',
+      en: '{company} beats Vice City quarterly earnings',
     },
     bodies: {
-      hr: 'Izvješće tvrtke {company} ({ticker}) pokazuje neočekivano snažan rast marži i narudžbi.',
-      en: '{company} ({ticker}) reported stronger-than-expected margins and rising institutional demand.',
+      hr: 'Izvješće tvrtke {company} ({ticker}) pokazuje rekordne marže i snažnu potražnju diljem Leonide.',
+      en: '{company} ({ticker}) posted stronger-than-expected margins across Leonida.',
     },
   },
   {
@@ -24,12 +24,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 580,
     durationTicks: 8,
     titles: {
-      hr: '{company} razočarao ulagače padom prihoda',
+      hr: '{company} razočarao burzu padom prihoda',
       en: '{company} misses quarterly revenue guidance',
     },
     bodies: {
-      hr: 'Troškovi poslovanja pritisnuli su bilancu tvrtke {company} ({ticker}) u ovom tromjesečju.',
-      en: 'Rising operating costs weighed heavily on {company} ({ticker}) quarterly results.',
+      hr: 'Rast troškova osiguranja u Vice Cityju pritisnuo je bilancu tvrtke {company} ({ticker}).',
+      en: 'Rising operating and insurance costs weighed on {company} ({ticker}) results.',
     },
   },
   {
@@ -40,12 +40,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 540,
     durationTicks: 9,
     titles: {
-      hr: 'Masovni opoziv vozila u sektoru {sector}',
-      en: 'Major safety recall hits {sector} manufacturers',
+      hr: 'Rideout Customs otkrio serijski kvar u sektoru {sector}',
+      en: 'Rideout Customs flags major defect in {sector}',
     },
     bodies: {
-      hr: 'Inspektori su otkrili softversku grešku kočionog sustava koja pogađa {company} ({ticker}).',
-      en: 'Safety regulators flagged a braking firmware defect affecting {company} ({ticker}).',
+      hr: 'Mehaničari u Tequesti prijavili su grešku kočnica na modelima tvrtke {company} ({ticker}).',
+      en: 'Leonida mechanics flagged a braking defect affecting {company} ({ticker}) chassis.',
     },
   },
   {
@@ -55,12 +55,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 760,
     durationTicks: 7,
     titles: {
-      hr: 'Glasine o preuzimanju tvrtke {company}',
+      hr: 'Glasine o preuzimanju tvrtke {company} s Ocean Beacha',
       en: 'Buyout talks swirl around {company}',
     },
     bodies: {
-      hr: 'Kuloari u centru spominju konzorcij investitora spreman ponuditi premiju za {ticker}.',
-      en: 'Downtown dealmakers hint a private syndicate is preparing a premium bid for {ticker}.',
+      hr: 'Izvori bliski Starfish Islandu tvrde da konzorcij priprema ponudu za {ticker}.',
+      en: 'Starfish Island financiers hint a syndicate is preparing a premium bid for {ticker}.',
     },
   },
   {
@@ -71,12 +71,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 650,
     durationTicks: 10,
     titles: {
-      hr: 'Tropska oluja zatvorila terminale za {sector}',
-      en: 'Tropical storm halts {sector} coastal terminals',
+      hr: 'Tropska oluja nad Key Lentom zatvorila terminale',
+      en: 'Tropical storm off Key Lento halts {sector}',
     },
     bodies: {
-      hr: 'Snažan ciklon na obali Leonide privremeno zaustavlja tankere i platforme.',
-      en: 'A fast-moving coastal storm forced temporary shutdowns across Leonida docks and rigs.',
+      hr: 'Snažan ciklon preko Grassriversa i obale Leonide zaustavlja brodove i cisterne.',
+      en: 'A coastal cyclone across the Leonida Keys forced emergency shutdowns at docks and depots.',
     },
   },
   {
@@ -86,12 +86,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 500,
     durationTicks: 7,
     titles: {
-      hr: 'Regulator kaznio {company} zbog kršenja pravila',
-      en: 'Regulators slap heavy fine on {company}',
+      hr: 'Država Leonida kaznila {company} zbog utaje',
+      en: 'Leonida regulators slap heavy fine on {company}',
     },
     bodies: {
-      hr: 'Državna agencija izrekla je višemilijunsku kaznu tvrtki {company} ({ticker}).',
-      en: 'Compliance authorities issued a steep penalty against {company} ({ticker}).',
+      hr: 'Inspekcija je izrekla višemilijunsku kaznu tvrtki {company} ({ticker}).',
+      en: 'State compliance officers issued a steep penalty against {company} ({ticker}).',
     },
   },
   {
@@ -102,12 +102,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 700,
     durationTicks: 9,
     titles: {
-      hr: 'Drska pljačka trezora potresla {sector}',
-      en: 'Daring vault heist rattles {sector} stocks',
+      hr: 'Raul Bautista i ekipa izveli drsku pljačku trezora',
+      en: 'Daring vault heist rattles {sector} in Vice City',
     },
     bodies: {
-      hr: 'Neidentificirana ekipa probila je osiguranje resorta; osiguravatelji najavljuju revizije.',
-      en: 'A coordinated crew breached a flagship resort vault, prompting urgent security audits.',
+      hr: 'Maskirani pljačkaši probili su osiguranje u zoni Ocean Beach; dionice {ticker} tonu.',
+      en: 'A veteran heist crew breached a flagship Ocean Beach vault, shaking {ticker} investors.',
     },
   },
   {
@@ -118,12 +118,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 600,
     durationTicks: 9,
     titles: {
-      hr: 'Rekordna turistička sezona puni {sector}',
-      en: 'Record tourist wave lifts {sector} outlook',
+      hr: 'Rekordna sezona na Ocean Beachu i VCIA aerodromu',
+      en: 'Record tourist wave packs Ocean Beach and VCIA',
     },
     bodies: {
-      hr: 'Popunjenost luksuznih letova i hotela u Leonidi dosegla je vrhunac godine.',
-      en: 'Private charters and beachfront resorts across Leonida report 98% peak occupancy.',
+      hr: 'Letovi za Vice City i klubovi oko Rialto Islandsa bilježe rekordnu zaradu.',
+      en: 'Private charters into VCIA and Ocean Beach nightlife hit 98% peak capacity.',
     },
   },
   {
@@ -134,12 +134,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 820,
     durationTicks: 8,
     titles: {
-      hr: '{company} dobio odobrenje za novi patent',
-      en: '{company} secures fast-track patent approval',
+      hr: '{company} lansirao novi hit-lijek na tržište Leonide',
+      en: '{company} wins fast-track approval for new formula',
     },
     bodies: {
-      hr: 'Klinička ispitivanja tvrtke {company} ({ticker}) donijela su zeleno svjetlo regulatora.',
-      en: 'Phase-three trial data pushed {company} ({ticker}) past final regulatory hurdles.',
+      hr: 'Novi preparat tvrtke {company} ({ticker}) rasprodan je u svim 24/7 i Bodega 305 trgovinama.',
+      en: 'New trial results pushed {company} ({ticker}) into every 24/7 across Leonida.',
     },
   },
   {
@@ -150,12 +150,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 780,
     durationTicks: 8,
     titles: {
-      hr: 'Zastoj u laboratoriju koči {company}',
-      en: 'Lab trial delay hits {company} shares',
+      hr: 'Zastoj u laboratoriju ruši dionice {company}',
+      en: 'Lab trial setback hits {company} shares',
     },
     bodies: {
-      hr: 'Dodatni testovi usporavaju izlazak novog proizvoda tvrtke {company} ({ticker}).',
-      en: 'Independent reviewers requested extended safety data from {company} ({ticker}).',
+      hr: 'Dodatne provjere zaustavile su distribuciju proizvoda tvrtke {company} ({ticker}).',
+      en: 'Safety reviewers ordered extended testing for {company} ({ticker}).',
     },
   },
   {
@@ -165,12 +165,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 420,
     durationTicks: 10,
     titles: {
-      hr: 'Središnja banka ubrizgava likvidnost u burzu',
-      en: 'Central liquidity wave sparks broad LEX rally',
+      hr: 'BuckMe i banke spuštaju kamate — euforija na BAWSAQ-u',
+      en: 'Cheap credit sparks broad BAWSAQ Leonida rally',
     },
     bodies: {
-      hr: 'Snižene kamatne stope potiču snažan val kupnji na cijeloj Leonida burzi.',
-      en: 'Lower benchmark rates fueled aggressive risk-on buying across all LEX sectors.',
+      hr: 'Snažan priljev kapitala u Vice City podiže sve indekse na BAWSAQ burzi.',
+      en: 'Lower lending rates fueled aggressive buying across all BAWSAQ Leonida sectors.',
     },
   },
   {
@@ -180,12 +180,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 480,
     durationTicks: 9,
     titles: {
-      hr: 'Panika na tržištu nakon blokade kredita',
-      en: 'Credit freeze triggers sharp market sell-off',
+      hr: 'Panika na BAWSAQ-u nakon blokade bankovnih transakcija',
+      en: 'Liquidity freeze triggers sharp BAWSAQ sell-off',
     },
     bodies: {
-      hr: 'Iznenadna kontrakcija kratkoročnih kredita ruši indekse diljem Leonide.',
-      en: 'Sudden tightening in overnight credit lines sparked broad sell orders across LEX.',
+      hr: 'Naglo zamrzavanje kreditnih linija izazvalo je rasprodaju diljem Leonide.',
+      en: 'Sudden tightening in regional credit sparked broad sell orders across BAWSAQ.',
     },
   },
   {
@@ -196,12 +196,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 460,
     durationTicks: 8,
     titles: {
-      hr: 'Zagušenje luka usporava sektor {sector}',
-      en: 'Port gridlock squeezes {sector} margins',
+      hr: 'Zastoj u luci Vice City usporava sektor {sector}',
+      en: 'Vice City Harbor gridlock squeezes {sector}',
     },
     bodies: {
-      hr: 'Kontejnerski redovi pred lukom povećavaju troškove goriva i osiguranja.',
-      en: 'Weeks-long berth queues are driving up fuel burn and demurrage fees.',
+      hr: 'Kontejnerski redovi pred lukom povećavaju troškove goriva i ležarine za {ticker}.',
+      en: 'Berth queues at Vice City Harbor are driving up fuel burn and delays for {ticker}.',
     },
   },
   {
@@ -212,12 +212,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 510,
     durationTicks: 8,
     titles: {
-      hr: 'Veliki državni ugovor za prijevoz u sektoru {sector}',
-      en: 'Mega-corridor contract boosts {sector} operators',
+      hr: 'Novi koridor kroz Leonida Keys puni prihode za {company}',
+      en: 'Keys freight corridor contract boosts {company}',
     },
     bodies: {
-      hr: 'Novi carinski koridor otvara brže rute i veće naknade za {company} ({ticker}).',
-      en: 'A new coastal freight corridor lifts volume forecasts for {company} ({ticker}).',
+      hr: 'Ekskluzivna dostava za hotele i Burger Shot lance diže promet tvrtke {company} ({ticker}).',
+      en: 'Exclusive coastal supply routes lift volume forecasts for {company} ({ticker}).',
     },
   },
   {
@@ -228,12 +228,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 530,
     durationTicks: 7,
     titles: {
-      hr: '{company} osvojio ključne frekvencije nove mreže',
-      en: '{company} wins prime next-gen spectrum rights',
+      hr: '{company} preuzeo 5G repetitore diljem Vice Cityja',
+      en: '{company} wins prime Vice City metro spectrum',
     },
     bodies: {
-      hr: 'Pobjeda na dražbi daje tvrtki {company} ({ticker}) prednost u brzom prijenosu podataka.',
-      en: 'Auction victory gives {company} ({ticker}) a decisive edge in metro coverage.',
+      hr: 'Nova mreža daje tvrtki {company} ({ticker}) potpunu dominaciju signala u Leonidi.',
+      en: 'Spectrum victory gives {company} ({ticker}) unbeatable coverage across Leonida.',
     },
   },
   {
@@ -244,12 +244,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 470,
     durationTicks: 7,
     titles: {
-      hr: 'Prekid sustava ostavio tisuće korisnika bez veze',
-      en: 'Grid outage disrupts service across metro district',
+      hr: 'Nestanak struje i signala pogodio Tequestu i Ocean Beach',
+      en: 'Grid & signal outage hits Ocean Beach',
     },
     bodies: {
-      hr: 'Tehnički kvar na čvorištu izazvao je kritike na račun tvrtke {company} ({ticker}).',
-      en: 'A substation failure triggered service credits and scrutiny for {company} ({ticker}).',
+      hr: 'Kvar na trafostanici izazvao je val pritužbi protiv tvrtke {company} ({ticker}).',
+      en: 'A substation failure triggered outages and scrutiny for {company} ({ticker}).',
     },
   },
   {
@@ -260,12 +260,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 690,
     durationTicks: 8,
     titles: {
-      hr: '{company} otkrio bogato ležište rijetkih metala',
-      en: '{company} uncovers high-grade mineral seam',
+      hr: '{company} pronašao bogata nalazišta na rubu Grassriversa',
+      en: '{company} strikes rich deposits near Grassrivers',
     },
     bodies: {
-      hr: 'Geolozi potvrđuju rekordnu čistoću rude na koncesiji tvrtke {company} ({ticker}).',
-      en: 'Core samples confirmed exceptional ore density at a {company} ({ticker}) site.',
+      hr: 'Geolozi potvrđuju rekordne zalihe na koncesiji tvrtke {company} ({ticker}).',
+      en: 'Surveyors confirmed massive reserves at a {company} ({ticker}) site.',
     },
   },
   {
@@ -276,12 +276,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 560,
     durationTicks: 8,
     titles: {
-      hr: 'Štrajk radnika zaustavio pogone tvrtke {company}',
-      en: 'Labor walkout pauses {company} extraction',
+      hr: 'Štrajk vozača kamiona zaustavio {company}',
+      en: 'Hauler walkout pauses {company} operations',
     },
     bodies: {
-      hr: 'Sindikati traže bolje uvjete rada dok isporuke rude stoje na mjestu.',
-      en: 'Union negotiations stalled overnight, halting shipments from key quarries.',
+      hr: 'Cisterne i teški kamioni stoje pred pogonima tvrtke {company} ({ticker}).',
+      en: 'Labor negotiations stalled overnight, halting shipments for {company} ({ticker}).',
     },
   },
   {
@@ -292,12 +292,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 640,
     durationTicks: 8,
     titles: {
-      hr: '{company} potpisao milijunski ugovor zaštite luka',
-      en: '{company} lands multi-year port security deal',
+      hr: '{company} dobio ugovor čuvanja Leaf Links i banaka',
+      en: '{company} lands Leaf Links & bank patrol deal',
     },
     bodies: {
-      hr: 'Gradska uprava povjerila je nadzor ključnih terminala tvrtki {company} ({ticker}).',
-      en: 'Municipal authorities awarded terminal patrol rights to {company} ({ticker}).',
+      hr: 'Oklopna vozila tvrtke {company} ({ticker}) preuzimaju zaštitu najbogatijih četvrti.',
+      en: 'Armored units from {company} ({ticker}) won multi-year escort contracts.',
     },
   },
   {
@@ -308,12 +308,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 610,
     durationTicks: 8,
     titles: {
-      hr: 'Nova generacija pogona diže {company} u vrh',
-      en: 'Next-gen drivetrain rollout lifts {company}',
+      hr: 'Novi V8 i sportski modeli dižu {company} u vrh prodaje',
+      en: 'New flagship lineup lifts {company} showroom sales',
     },
     bodies: {
-      hr: 'Prednarudžbe za novi model tvrtke {company} ({ticker}) srušile su lokalne rekorde.',
-      en: 'Pre-orders for the flagship chassis from {company} ({ticker}) doubled projections.',
+      hr: 'Autosaloni u Vice Cityju bilježe liste čekanja za modele tvrtke {company} ({ticker}).',
+      en: 'Dealerships across Vice City report record pre-orders for {company} ({ticker}).',
     },
   },
   {
@@ -324,12 +324,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 590,
     durationTicks: 8,
     titles: {
-      hr: 'Rast cijena sirove nafte puni blagajnu {company}',
-      en: 'Crude price surge boosts {company} profits',
+      hr: 'Cijene goriva na pumpama pune blagajnu {company}',
+      en: 'Pump price surge boosts {company} margins',
     },
     bodies: {
-      hr: 'Globalni manjak zaliha diže marže rafinerija u sektoru {sector}.',
-      en: 'Tighter regional supply lifted refining spreads across the {sector} sector.',
+      hr: 'Zbog obveznog točenja goriva diljem Leonide, prihodi {company} ({ticker}) snažno rastu.',
+      en: 'Higher state fuel demand lifted station margins across {company} ({ticker}).',
     },
   },
   {
@@ -340,12 +340,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 570,
     durationTicks: 8,
     titles: {
-      hr: 'Izvanredna inspekcija prizemljila flotu {company}',
-      en: 'Aviation directive grounds part of {company} fleet',
+      hr: 'Kontrola u bazi Mile Zero prizemljila dio flote {company}',
+      en: 'Mile Zero inspection grounds part of {company} fleet',
     },
     bodies: {
-      hr: 'Uprava za zračni promet naložila je hitan pregled turbina kod {ticker}.',
-      en: 'Inspectors ordered mandatory turbine checks across select {ticker} aircraft.',
+      hr: 'Zračna kontrola na VCIA naložila je hitan pregled letjelica {ticker}.',
+      en: 'Aviation inspectors at VCIA ordered turbine checks on {ticker} aircraft.',
     },
   },
   {
@@ -356,12 +356,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 840,
     durationTicks: 7,
     titles: {
-      hr: 'Nova serija tvrtke {company} srušila rekorde gledanosti',
-      en: '{company} flagship series breaks streaming records',
+      hr: 'Real Dimez i Dre’Quan srušili rekorde za {company}',
+      en: 'Real Dimez viral drop smashes records for {company}',
     },
     bodies: {
-      hr: 'Oglašivači ulažu rekordne iznose u udarne termine mreže {company} ({ticker}).',
-      en: 'Ad buyers scrambled for slots after {company} ({ticker}) topped viewer charts.',
+      hr: 'Novi singl dua Real Dimez (Bae-Luxe & Roxy) donosi milijunske preglede za {company} ({ticker}).',
+      en: 'Dre’Quan Priest and Real Dimez topped Vice City charts under {company} ({ticker}).',
     },
   },
   {
@@ -372,12 +372,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 660,
     durationTicks: 8,
     titles: {
-      hr: 'Veliki oglašivači napuštaju {company}',
-      en: 'Major sponsors pull campaigns from {company}',
+      hr: 'Sponzori poput Bean Machinea povlače reklame iz {company}',
+      en: 'Sponsors like Bean Machine pull ads from {company}',
     },
     bodies: {
-      hr: 'Skandal u eteru prisilio je brendove na privremenu obustavu budžeta za {ticker}.',
-      en: 'An on-air controversy prompted key advertisers to pause spend with {ticker}.',
+      hr: 'Skandal uživo na radiju prisilio je brendove na privremenu obustavu oglasa za {ticker}.',
+      en: 'An on-air scandal prompted Bean Machine and Burger Shot to pause {ticker} deals.',
     },
   },
   {
@@ -388,12 +388,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 360,
     durationTicks: 9,
     titles: {
-      hr: 'Državna potpora za modernizaciju mreže {company}',
-      en: 'Infrastructure grant awarded to {company}',
+      hr: 'Državna potpora za obnovu mreže tvrtke {company}',
+      en: 'State infrastructure grant awarded to {company}',
     },
     bodies: {
-      hr: 'Stabilni prihodi i porezne olakšice jačaju poziciju tvrtke {company} ({ticker}).',
-      en: 'Long-term modernization grants strengthen cashflow for {company} ({ticker}).',
+      hr: 'Stabilni prihodi i ulaganja u mrežu jačaju poziciju tvrtke {company} ({ticker}).',
+      en: 'Modernization grants strengthen steady cashflow for {company} ({ticker}).',
     },
   },
   {
@@ -403,12 +403,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 380,
     durationTicks: 8,
     titles: {
-      hr: 'Najava poreznih olakšica potiče ulagače na burzi',
-      en: 'Corporate tax relief bill lifts market sentiment',
+      hr: 'Porezne olakšice u Leonidi potiču rast BAWSAQ indeksa',
+      en: 'Leonida tax relief bill lifts BAWSAQ sentiment',
     },
     bodies: {
-      hr: 'Skupština Leonide podržala je paket mjera za poticanje domaćih ulaganja.',
-      en: 'Lawmakers advanced a business-friendly tax package favoring local equities.',
+      hr: 'Vlasti Leonide podržale su paket mjera za poticanje lokalnih ulaganja.',
+      en: 'Lawmakers backed a corporate tax break favoring Vice City equities.',
     },
   },
   {
@@ -418,12 +418,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 410,
     durationTicks: 8,
     titles: {
-      hr: 'Nove uvozne carine hlade optimizam na LEX-u',
-      en: 'New trade tariffs cool LEX trading floors',
+      hr: 'Nove carine u luci hlade optimizam na BAWSAQ-u',
+      en: 'Port tariffs cool BAWSAQ trading floors',
     },
     bodies: {
-      hr: 'Strah od skupljih sirovina pritišće industrijske i transportne dionice.',
-      en: 'Concerns over higher import duties weighed on industrial and freight names.',
+      hr: 'Skuplji uvoz pritišće trgovce poput Phil’s Ammu-Nationa i prijevoznike.',
+      en: 'Higher import duties weighed on retailers like Ammu-Nation and haulers.',
     },
   },
   {
@@ -433,12 +433,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 550,
     durationTicks: 7,
     titles: {
-      hr: '{company} pokreće otkup vlastitih dionica',
+      hr: 'Boobie Ike i uprava najavljuju otkup dionica {company}',
       en: '{company} announces aggressive share buyback',
     },
     bodies: {
-      hr: 'Uprava tvrtke {company} ({ticker}) poručuje da je dionica podcijenjena.',
-      en: 'Executives at {company} ({ticker}) authorized a sizable treasury repurchase.',
+      hr: 'Uprava tvrtke {company} ({ticker}) poručuje da je dionica snažno podcijenjena.',
+      en: 'Executives at {company} ({ticker}) authorized a major treasury buyback.',
     },
   },
   {
@@ -448,12 +448,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 520,
     durationTicks: 7,
     titles: {
-      hr: 'Iznenadni odlazak financijskog direktora u {company}',
-      en: 'Sudden CFO departure unsettles {company}',
+      hr: 'Iznenadna racija i odlazak direktora u {company}',
+      en: 'Surprise raid & CFO exit unsettles {company}',
     },
     bodies: {
-      hr: 'Tržište oprezno reagira na neočekivanu promjenu u vrhu tvrtke {company} ({ticker}).',
-      en: 'Investors reacted cautiously to unexpected leadership turnover at {company} ({ticker}).',
+      hr: 'Cal Hampton javlja s radio-veze da su inspektori posjetili sjedište {company} ({ticker}).',
+      en: 'Chatter on Coast Guard scanners hints at leadership turmoil at {company} ({ticker}).',
     },
   },
   {
@@ -463,11 +463,11 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 490,
     durationTicks: 7,
     titles: {
-      hr: '{company} automatizirao ključne procese i reže troškove',
-      en: '{company} automation rollout trims operating costs',
+      hr: '{company} integrira WAiNK sustav i reže troškove',
+      en: '{company} integrates WAiNK tech to cut costs',
     },
     bodies: {
-      hr: 'Analitičari očekuju brži rast neto dobiti za {company} ({ticker}) idući mjesec.',
+      hr: 'Analitičari očekuju veći profit za {company} ({ticker}) u sljedećem ciklusu.',
       en: 'Analysts raised forward margin targets for {company} ({ticker}).',
     },
   },
@@ -478,12 +478,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 630,
     durationTicks: 8,
     titles: {
-      hr: 'Hakerski napad privremeno zaključao baze {company}',
-      en: 'Ransomware breach hits {company} internal systems',
+      hr: 'Hakerski napad zaključao servere tvrtke {company}',
+      en: 'Cyber breach hits {company} internal systems',
     },
     bodies: {
-      hr: 'Stručnjaci za sigurnost saniraju štetu u sustavima tvrtke {company} ({ticker}).',
-      en: 'Incident responders are restoring isolated servers at {company} ({ticker}).',
+      hr: 'Stručnjaci u Vice Cityju hitno krpaju sigurnosne rupe tvrtke {company} ({ticker}).',
+      en: 'Incident teams are restoring isolated servers at {company} ({ticker}).',
     },
   },
   {
@@ -494,12 +494,12 @@ export const EVENT_TEMPLATES = [
     magnitudeBps: 580,
     durationTicks: 7,
     titles: {
-      hr: 'Veliki turnir privukao milijunaše u {company}',
-      en: 'High-roller championship fills {company} tables',
+      hr: 'VIP noć u klubu {company} srušila sve rekorde prometa',
+      en: 'VIP gala night at {company} smashes turnover records',
     },
     bodies: {
-      hr: 'Vikend prihodi u lancu {company} ({ticker}) nadmašili su sva predviđanja.',
-      en: 'Weekend VIP turnover at {company} ({ticker}) smashed seasonal records.',
+      hr: 'Boobie Ike slavi rekordni vikend u klubu {company} ({ticker}) na Ocean Beachu.',
+      en: 'Boobie Ike celebrated record weekend VIP turnover at {company} ({ticker}).',
     },
   },
 ];

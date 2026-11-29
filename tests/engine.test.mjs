@@ -83,7 +83,7 @@ test('negative clock delta is clamped to zero and catch-up caps at 14 days', () 
 test('buy and sell math, fee rounding in integer cents, and rejections', () => {
   const now = 1_700_000_000_000;
   const state = createInitialState(123456, now);
-  state.market.prices.VLT = 5000; // $50.00 exact
+  state.market.prices.VPD = 5000; // $50.00 exact
 
   // Fee math: 0.50% (50 bps) on $1,000.00 (100,000 cents) = 500 cents ($5.00)
   assert.equal(calcFeeCents(100_000, 50), 500);
@@ -91,30 +91,30 @@ test('buy and sell math, fee rounding in integer cents, and rejections', () => {
   assert.equal(calcFeeCents(333, 50), 2);
 
   // Reject insufficient funds
-  const tooExpensive = buyStock(state, 'VLT', 1000, now);
+  const tooExpensive = buyStock(state, 'VPD', 1000, now);
   assert.equal(tooExpensive.ok, false);
   assert.equal(tooExpensive.error, 'insufficient_funds');
 
   // Buy 20 shares @ $50.00 = $1,000.00 + $5.00 fee = $1,005.00
-  const buyRes = buyStock(state, 'VLT', 20, now);
+  const buyRes = buyStock(state, 'VPD', 20, now);
   assert.equal(buyRes.ok, true);
   assert.equal(buyRes.feeCents, 500);
   assert.equal(buyRes.totalCostCents, 100_500);
   assert.equal(state.cashCents, STARTING_CASH_CENTS - 100_500);
-  assert.equal(state.holdings.VLT.shares, 20);
+  assert.equal(state.holdings.VPD.shares, 20);
 
   // Reject selling more shares than owned
-  const overSell = sellStock(state, 'VLT', 25, now);
+  const overSell = sellStock(state, 'VPD', 25, now);
   assert.equal(overSell.ok, false);
   assert.equal(overSell.error, 'insufficient_shares');
 
   // Price rises to $60.00, sell 10 shares -> gross $600.00, fee $3.00, net $597.00
-  state.market.prices.VLT = 6000;
-  const sellRes = sellStock(state, 'VLT', 10, now + 1000);
+  state.market.prices.VPD = 6000;
+  const sellRes = sellStock(state, 'VPD', 10, now + 1000);
   assert.equal(sellRes.ok, true);
   assert.equal(sellRes.feeCents, 300);
   assert.equal(sellRes.proceedsCents, 59_700);
-  assert.equal(state.holdings.VLT.shares, 10);
+  assert.equal(state.holdings.VPD.shares, 10);
   assert.equal(Number.isInteger(state.cashCents), true);
   assert.equal(Number.isInteger(sellRes.realizedProfitCents), true);
 });
@@ -207,7 +207,7 @@ test('save migration and import validation reject malformed or invalid JSON', ()
 
   // Migration preserves valid save and sanitizes missing optional fields
   const migrated = migrateSaveState({ ...original, alias: '   ' });
-  assert.equal(migrated.alias, 'Vico');
+  assert.equal(migrated.alias, 'Jason Duval');
 });
 
 test('prestige Fresh Start unlocks at $100M and grants permanent bonuses', () => {

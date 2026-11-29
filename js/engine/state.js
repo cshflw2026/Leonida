@@ -20,7 +20,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
     schemaVersion: SAVE_SCHEMA_VERSION,
     saveSeed: safeSeed,
     createdAt: nowMs,
-    alias: 'Vico',
+    alias: 'Jason Duval',
     cashCents: STARTING_CASH_CENTS,
     prestigeCount: 0,
     highestRankIdx: 0,
@@ -28,7 +28,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
     holdings: {},
     ownedItems: {},
     equipped: {},
-    watchlist: ['VLT', 'PLM', 'BIO'],
+    watchlist: ['VPD', 'JOH', 'BTP'],
     achievements: {},
     stats: {
       totalTrades: 0,
@@ -70,7 +70,7 @@ export function migrateSaveState(raw) {
   state.prestigeCount = Math.max(0, Math.round(Number(state.prestigeCount ?? 0)));
   state.highestRankIdx = Math.max(0, Math.round(Number(state.highestRankIdx ?? 0)));
   state.nextTxId = Math.max(1, Math.round(Number(state.nextTxId ?? 1)));
-  state.alias = typeof state.alias === 'string' && state.alias.trim() ? state.alias.trim().slice(0, 20) : 'Vico';
+  state.alias = typeof state.alias === 'string' && state.alias.trim() ? state.alias.trim().slice(0, 20) : 'Jason Duval';
 
   state.holdings = state.holdings && typeof state.holdings === 'object' ? state.holdings : {};
   state.ownedItems = state.ownedItems && typeof state.ownedItems === 'object' ? state.ownedItems : {};
@@ -80,6 +80,59 @@ export function migrateSaveState(raw) {
   state.stats = state.stats && typeof state.stats === 'object' ? state.stats : { totalTrades: 0, bestTradeProfitCents: 0, claimsCount: 0 };
   state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
   state.netWorthHistory = Array.isArray(state.netWorthHistory) ? state.netWorthHistory : [{ ts: Date.now(), value: state.cashCents }];
+
+  // Migrate legacy pre-rebrand tickers if present in an older save
+  const LEGACY_TICKER_MAP = {
+    VLT: 'VPD',
+    SLR: 'ARW',
+    CRG: 'ALM',
+    PLX: 'WHZ',
+    BIO: 'BTP',
+    AEG: 'GRP',
+    MRN: 'A1A',
+    PLM: 'JOH',
+    LPU: 'LWP',
+    SKY: 'BCK',
+    VOX: 'ORR',
+    ORX: 'RON',
+    LEX: 'BAWSAQ',
+  };
+  const mapTicker = (t) => LEGACY_TICKER_MAP[t] || t;
+
+  if (state.holdings) {
+    const remapped = {};
+    for (const [k, v] of Object.entries(state.holdings)) {
+      remapped[mapTicker(k)] = v;
+    }
+    state.holdings = remapped;
+  }
+
+  state.watchlist = [...new Set(state.watchlist.map(mapTicker))];
+
+  for (const entry of state.ledger) {
+    if (entry && entry.ticker) entry.ticker = mapTicker(entry.ticker);
+  }
+
+  if (state.market && typeof state.market === 'object') {
+    for (const dictKey of ['prices', 'prevDayPrices', 'history1H', 'history1D', 'history1M']) {
+      if (state.market[dictKey] && typeof state.market[dictKey] === 'object') {
+        const nextDict = {};
+        for (const [k, v] of Object.entries(state.market[dictKey])) {
+          nextDict[mapTicker(k)] = v;
+        }
+        state.market[dictKey] = nextDict;
+      }
+    }
+    if (Array.isArray(state.market.news)) {
+      for (const item of state.market.news) {
+        if (!item) continue;
+        if (item.targetTicker) item.targetTicker = mapTicker(item.targetTicker);
+        if (Array.isArray(item.affectedTickers)) {
+          item.affectedTickers = item.affectedTickers.map(mapTicker);
+        }
+      }
+    }
+  }
 
   state.settings = {
     lang: state.settings?.lang === 'en' ? 'en' : 'hr',

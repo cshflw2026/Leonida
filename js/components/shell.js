@@ -27,8 +27,8 @@ export function formatNewsTitle(entry, lang) {
   const company = entry.targetTicker ? COMPANY_MAP[entry.targetTicker] : null;
   const sectorKey = entry.targetSectors?.[0] || company?.sector || 'utilities';
   return (tpl.titles[lang] || tpl.titles.en)
-    .replace('{company}', company ? company.name : 'LEX')
-    .replace('{ticker}', company ? company.ticker : 'LEX')
+    .replace('{company}', company ? company.name : 'BAWSAQ')
+    .replace('{ticker}', company ? company.ticker : 'BAWSAQ')
     .replace('{sector}', t(lang, `common.sectors.${sectorKey}`));
 }
 
@@ -38,8 +38,8 @@ export function formatNewsBody(entry, lang) {
   const company = entry.targetTicker ? COMPANY_MAP[entry.targetTicker] : null;
   const sectorKey = entry.targetSectors?.[0] || company?.sector || 'utilities';
   return (tpl.bodies[lang] || tpl.bodies.en)
-    .replace('{company}', company ? company.name : 'LEX')
-    .replace('{ticker}', company ? company.ticker : 'LEX')
+    .replace('{company}', company ? company.name : 'BAWSAQ')
+    .replace('{ticker}', company ? company.ticker : 'BAWSAQ')
     .replace('{sector}', t(lang, `common.sectors.${sectorKey}`));
 }
 

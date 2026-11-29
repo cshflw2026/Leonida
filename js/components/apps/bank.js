@@ -63,7 +63,7 @@ export class BankApp {
       <div class="glass-card chart-card anim-stagger" style="--stagger-i:1">
         <div class="section-header">
           <h2 class="section-title">${t(lang, 'bank.netWorthChart')}</h2>
-          <span class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">LEX</span>
+          <span class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">BAWSAQ</span>
         </div>
         <div class="chart-canvas-wrap">
           <canvas class="chart-canvas" id="bank-nw-canvas"></canvas>

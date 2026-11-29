@@ -1,4 +1,4 @@
-// App 2: Stocks ("Leonida Exchange", LEX)
+// App 2: Stocks ("BAWSAQ")
 // Features: 12 companies, Market/Portfolio/Watchlist tabs, FLIP sorting, swipe-to-watchlist,
 // Stock Detail with 1H/1D/1W/1M morphing canvas chart + crosshair + SMA/RSI (Analyst Terminal),
 // Insider hint card, keypad + 25/50/75%/Max trading sheet with hold-to-confirm and P/L celebration.
@@ -100,7 +100,7 @@ export class StocksApp {
             <div style="font-size:var(--text-xs);color:var(--text-secondary)">
               ${hint
                 ? t(lang, hint.direction > 0 ? 'stocks.insiderHintUp' : 'stocks.insiderHintDown', {
-                    target: hint.target === 'LEX' ? t(lang, 'stocks.marketWide') : hint.target,
+                    target: hint.target === 'BAWSAQ' ? t(lang, 'stocks.marketWide') : hint.target,
                   }) + ` (${t(lang, 'common.inTicks', { n: hint.ticksUntilImpact })})`
                 : t(lang, 'stocks.insiderNoData')}
             </div>

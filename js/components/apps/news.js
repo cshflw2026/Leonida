@@ -54,9 +54,9 @@ export class NewsApp {
             ? t(lang, 'news.activeNow')
             : formatRelTime(entry.publishedMs || Date.now(), lang);
 
-        const chips = (entry.affectedTickers || ['LEX'])
+        const chips = (entry.affectedTickers || ['BAWSAQ'])
           .map((tk) =>
-            tk === 'LEX'
+            tk === 'BAWSAQ'
               ? `<span class="chip">${tk}</span>`
               : `<button type="button" class="chip chip-btn tactile text-accent-2" data-open-ticker="${tk}">${tk} →</button>`
           )

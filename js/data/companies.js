@@ -1,5 +1,4 @@
-// 12 original fictional companies traded on Leonida Exchange (LEX)
-// Zero Rockstar/GTA IP — completely original world-building.
+// 12 GTA 6 / Leonida companies traded on BAWSAQ Leonida
 
 export const SECTORS = [
   'automotive',
@@ -18,8 +17,8 @@ export const SECTORS = [
 
 export const COMPANIES = [
   {
-    ticker: 'VLT',
-    name: 'Veltrix Motors',
+    ticker: 'VPD',
+    name: 'Vapid Motor Co.',
     sector: 'automotive',
     startPriceCents: 6850,     // $68.50
     volatility: 0.0115,
@@ -30,8 +29,8 @@ export const COMPANIES = [
     logoShape: 'chevron',
   },
   {
-    ticker: 'SLR',
-    name: 'Solara Petrochem',
+    ticker: 'ARW',
+    name: 'Arrow Gasoline',
     sector: 'energy',
     startPriceCents: 11400,    // $114.00
     volatility: 0.0105,
@@ -42,8 +41,8 @@ export const COMPANIES = [
     logoShape: 'sun',
   },
   {
-    ticker: 'CRG',
-    name: 'CargoVibe Logistics',
+    ticker: 'ALM',
+    name: 'Alpha Mail',
     sector: 'logistics',
     startPriceCents: 4220,     // $42.20
     volatility: 0.0095,
@@ -54,8 +53,8 @@ export const COMPANIES = [
     logoShape: 'box',
   },
   {
-    ticker: 'PLX',
-    name: 'PulsaCom Networks',
+    ticker: 'WHZ',
+    name: 'Whiz Wireless',
     sector: 'telecom',
     startPriceCents: 8940,     // $89.40
     volatility: 0.0085,
@@ -66,8 +65,8 @@ export const COMPANIES = [
     logoShape: 'wave',
   },
   {
-    ticker: 'BIO',
-    name: 'BioCura Labs',
+    ticker: 'BTP',
+    name: 'Betta Pharmaceuticals',
     sector: 'pharma',
     startPriceCents: 15600,    // $156.00
     volatility: 0.0145,
@@ -78,8 +77,8 @@ export const COMPANIES = [
     logoShape: 'helix',
   },
   {
-    ticker: 'AEG',
-    name: 'Aegis Tactical Group',
+    ticker: 'GRP',
+    name: 'Gruppe Sechs',
     sector: 'private_security',
     startPriceCents: 7480,     // $74.80
     volatility: 0.0120,
@@ -90,8 +89,8 @@ export const COMPANIES = [
     logoShape: 'shield',
   },
   {
-    ticker: 'MRN',
-    name: 'Maris Freight Lines',
+    ticker: 'A1A',
+    name: 'A1A Marine',
     sector: 'shipping',
     startPriceCents: 2160,     // $21.60
     volatility: 0.0110,
@@ -102,8 +101,8 @@ export const COMPANIES = [
     logoShape: 'anchor',
   },
   {
-    ticker: 'PLM',
-    name: 'Palms & Velvet Resorts',
+    ticker: 'JOH',
+    name: 'Jack of Hearts',
     sector: 'hospitality_gaming',
     startPriceCents: 12850,    // $128.50
     volatility: 0.0130,
@@ -114,8 +113,8 @@ export const COMPANIES = [
     logoShape: 'palm',
   },
   {
-    ticker: 'LPU',
-    name: 'Leonida Grid & Water',
+    ticker: 'LWP',
+    name: 'Leonida Water & Power',
     sector: 'utilities',
     startPriceCents: 5400,     // $54.00
     volatility: 0.0042,        // Low volatility anchor
@@ -126,8 +125,8 @@ export const COMPANIES = [
     logoShape: 'bolt',
   },
   {
-    ticker: 'SKY',
-    name: 'Skylift Charter',
+    ticker: 'BCK',
+    name: 'Buckingham',
     sector: 'air_charter',
     startPriceCents: 21500,    // $215.00
     volatility: 0.0125,
@@ -138,10 +137,10 @@ export const COMPANIES = [
     logoShape: 'wing',
   },
   {
-    ticker: 'VOX',
-    name: 'VoxWave Media',
+    ticker: 'ORR',
+    name: 'Only Raw Records',
     sector: 'media',
-    startPriceCents: 890,      // $8.90 (low-price speculative)
+    startPriceCents: 890,      // $8.90
     volatility: 0.0165,
     drift: 0.00016,
     meanReversion: 0.0036,
@@ -150,10 +149,10 @@ export const COMPANIES = [
     logoShape: 'pulse',
   },
   {
-    ticker: 'ORX',
-    name: 'Orexis Resources',
+    ticker: 'RON',
+    name: 'RON Oil & Quarry',
     sector: 'mining',
-    startPriceCents: 34000,    // $340.00 (blue-chip near $400)
+    startPriceCents: 34000,    // $340.00
     volatility: 0.0098,
     drift: 0.00011,
     meanReversion: 0.0044,

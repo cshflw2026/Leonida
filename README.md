@@ -1,6 +1,6 @@
 # Leonida Phone
 
-Neslužbena fan-made PWA aplikacija — fikcionalni pametni telefon i simulacija burze (*Leonida Exchange — LEX*), bez ikakvih vanjskih ovisnosti ili poslužitelja. Sve radi lokalno u pregledniku i izvan mreže (offline).
+Neslužbena fan-made PWA aplikacija — fikcionalni pametni telefon i simulacija burze (*BAWSAQ Leonida*), bez ikakvih vanjskih ovisnosti ili poslužitelja. Sve radi lokalno u pregledniku i izvan mreže (offline).
 
 ## Postavljanje na GitHub Pages (jednokratno)
 
