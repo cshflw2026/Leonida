@@ -270,6 +270,7 @@ test('i18n completeness: all items, ranks, achievements, sectors in HR and EN', 
 
 import { BOTTOM_NAV_TABS } from '../js/components/bottomNav.js';
 import { renderCatalogArtwork } from '../js/artwork.js';
+import { renderCharacterAvatar } from '../js/avatar.js';
 
 test('bottom navigation bar defines Home, Stocks, and News tabs', () => {
   assert.deepEqual(BOTTOM_NAV_TABS, ['home', 'stocks', 'news']);
@@ -287,4 +288,21 @@ test('every catalog item has its own unique bespoke SVG artwork', () => {
   }
   assert.equal(renderedSet.size, CATALOG_ITEMS.length);
 });
+
+test('layered character avatar renders valid SVG and changes with equipped gear', () => {
+  const baseState = createInitialState(101, 1_700_000_000_000);
+  const rank0 = RANKS[0];
+  const rankTop = RANKS[RANKS.length - 1];
+
+  const defaultSvg = renderCharacterAvatar(baseState, rank0, 84);
+  assert.ok(defaultSvg.startsWith('<svg') && defaultSvg.includes('</svg>'));
+
+  baseState.equipped.outfit = 'outfit-silk-tuxedo';
+  baseState.equipped.jewelry = 'jewelry-platinum-collar';
+  baseState.equipped.watch = 'watch-diamond-perpetual';
+  const luxurySvg = renderCharacterAvatar(baseState, rankTop, 84);
+  assert.ok(luxurySvg.startsWith('<svg') && luxurySvg.includes('</svg>'));
+  assert.notEqual(defaultSvg, luxurySvg);
+});
+
 

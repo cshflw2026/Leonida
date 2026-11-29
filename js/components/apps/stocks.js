@@ -320,6 +320,7 @@ export class StocksApp {
     );
 
     const series = getChartSeries(state.market, c.ticker, this.range);
+    const { bullPct, bearPct } = this._calcMomentum1H(state.market, c.ticker);
 
     this.bodyEl.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">
@@ -374,6 +375,18 @@ export class StocksApp {
       `
         : ''}
 
+      <div class="glass-card momentum-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--text-xs)">
+          <span class="text-pos num" id="momentum-bull-lbl" style="font-weight:700">${t(lang, 'stocks.bullish')} ${bullPct}%</span>
+          <span class="widget-label">${t(lang, 'stocks.momentum')}</span>
+          <span class="text-neg num" id="momentum-bear-lbl" style="font-weight:700">${bearPct}% ${t(lang, 'stocks.bearish')}</span>
+        </div>
+        <div class="momentum-track">
+          <div class="momentum-pos" id="momentum-pos-bar" style="flex:${Math.max(4, bullPct)}"></div>
+          <div class="momentum-neg" id="momentum-neg-bar" style="flex:${Math.max(4, bearPct)}"></div>
+        </div>
+      </div>
+
       <div class="metric-grid-2">
         <button type="button" class="btn btn-positive tactile" id="open-buy-btn">${t(lang, 'common.buy')}</button>
         <button type="button" class="btn btn-negative tactile" id="open-sell-btn" ${!pos || pos.shares === 0 ? 'disabled' : ''}>${t(lang, 'common.sell')}</button>
@@ -412,6 +425,20 @@ export class StocksApp {
 
     document.getElementById('open-buy-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'buy'));
     document.getElementById('open-sell-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'sell'));
+  }
+
+  _calcMomentum1H(market, ticker) {
+    const hist = market.history1H?.[ticker] || [];
+    const slice = hist.slice(-60);
+    let bull = 0;
+    let bear = 0;
+    for (let i = 1; i < slice.length; i++) {
+      if (slice[i] >= slice[i - 1]) bull++;
+      else bear++;
+    }
+    const total = bull + bear;
+    const bullPct = total > 0 ? Math.round((bull / total) * 100) : 50;
+    return { bullPct, bearPct: 100 - bullPct };
   }
 
   _updateRsi() {
@@ -575,6 +602,15 @@ export class StocksApp {
         });
         this._updateRsi();
       }
+      const { bullPct, bearPct } = this._calcMomentum1H(state.market, c.ticker);
+      const bullLbl = document.getElementById('momentum-bull-lbl');
+      const bearLbl = document.getElementById('momentum-bear-lbl');
+      const posBar = document.getElementById('momentum-pos-bar');
+      const negBar = document.getElementById('momentum-neg-bar');
+      if (bullLbl) bullLbl.textContent = `${t(lang, 'stocks.bullish')} ${bullPct}%`;
+      if (bearLbl) bearLbl.textContent = `${bearPct}% ${t(lang, 'stocks.bearish')}`;
+      if (posBar) posBar.style.flex = String(Math.max(4, bullPct));
+      if (negBar) negBar.style.flex = String(Math.max(4, bearPct));
       return;
     }
 

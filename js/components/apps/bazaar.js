@@ -87,7 +87,8 @@ export class BazaarApp {
     const missingReq = item.requires && !state.ownedItems[item.requires];
     const [c1, c2] = item.art?.colors || ['#ff4d8d', '#7c5cff'];
     const isFlipping = this.justBoughtId === item.id;
-    const shimmerCls = item.rarity === 'legendary' ? 'shimmer-card is-legendary' : isFlipping ? 'shimmer-card is-flipping' : '';
+    const rarityCls = item.rarity === 'epic' ? 'is-epic' : item.rarity === 'legendary' ? 'is-legendary' : '';
+    const shimmerCls = item.rarity === 'legendary' ? 'shimmer-card' : isFlipping ? 'shimmer-card is-flipping' : '';
 
     let extraInfo = '';
     if (item.category === 'properties') {
@@ -100,7 +101,7 @@ export class BazaarApp {
     const reqName = missingReq ? t(lang, `items.${item.requires}.name`) : '';
 
     return `
-      <div class="glass-card item-card ${shimmerCls} anim-stagger" style="--stagger-i:${Math.min(idx, 10)}">
+      <div class="glass-card item-card ${rarityCls} ${shimmerCls} anim-stagger" style="--stagger-i:${Math.min(idx, 10)}">
         <div class="item-art">
           ${itemArtworkSvg(item, 74)}
         </div>

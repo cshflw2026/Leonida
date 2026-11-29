@@ -11,6 +11,7 @@ import {
   triggerPrestige,
 } from '../../engine/economy.js';
 import { icon, itemArtworkSvg } from '../../icons.js';
+import { renderCharacterAvatar } from '../../avatar.js';
 import { playFanfare, playTap } from '../../audio.js';
 import { hapticHeavy, hapticLight } from '../../haptics.js';
 
@@ -53,7 +54,7 @@ export class ProfileApp {
     this.bodyEl.innerHTML = `
       <div class="glass-card-raised avatar-stage anim-stagger" style="--stagger-i:0">
         <div class="avatar-frame" style="border-color:${rank.badgeColor};overflow:hidden">
-          ${eqItems[0] ? itemArtworkSvg(eqItems[0], 78) : icon('profile', 44)}
+          ${renderCharacterAvatar(state, rank, 84)}
         </div>
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--sp-1)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">

@@ -258,6 +258,35 @@
   box-shadow: var(--shadow-1);
 }
 
+.item-card.is-epic {
+  border-color: rgba(192, 132, 252, 0.35);
+}
+
+.item-card.is-legendary {
+  border-color: rgba(251, 191, 36, 0.45);
+  box-shadow: 0 8px 24px rgba(251, 191, 36, 0.12), inset 0 1px 0 var(--inner-highlight);
+}
+
+.momentum-box {
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.momentum-track {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  gap: 2px;
+}
+
+.momentum-pos { background: var(--positive); }
+.momentum-neg { background: var(--negative); }
+
 .item-body {
   flex: 1;
   min-width: 0;
@@ -335,6 +364,34 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+}
+
+.news-hero-card {
+  position: relative;
+  overflow: hidden;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  background: linear-gradient(145deg, rgba(255, 77, 141, 0.2), rgba(255, 138, 76, 0.12) 45%, rgba(19, 23, 41, 0.92)), var(--surface-raised);
+  border-color: rgba(255, 77, 141, 0.4);
+  box-shadow: var(--shadow-2);
+}
+
+.news-onair-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.news-onair-tag {
+  font-size: 11px;
+  font-weight: var(--wt-bold);
+  letter-spacing: 0.06em;
+  color: var(--accent);
 }
 
 .news-chips {
