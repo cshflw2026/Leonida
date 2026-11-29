@@ -1,0 +1,268 @@
+// Leonida Phone Bootstrap & Controller
+
+import {
+  hasStorageError,
+  initVisibilitySave,
+  loadState,
+  requestPersistentStorage,
+  saveNow,
+  scheduleSave,
+} from './storage.js';
+import {
+  getNewsWireLevel,
+  evaluateProgression,
+  recordNetWorthSnapshot,
+} from './engine/economy.js';
+import { syncMarketToWallClock, TICK_MS } from './engine/market.js';
+import { setSoundEnabled, playRingtone } from './audio.js';
+import { setHapticsEnabled } from './haptics.js';
+import { FxCanvas, startPerformanceMonitor } from './motion.js';
+import { PhoneShell, formatNewsTitle } from './components/shell.js';
+import { SheetController } from './components/sheet.js';
+import { OverlayManager } from './components/overlays.js';
+
+import { BankApp } from './components/apps/bank.js';
+import { StocksApp } from './components/apps/stocks.js';
+import { NewsApp } from './components/apps/news.js';
+import { BazaarApp } from './components/apps/bazaar.js';
+import { AssetsApp } from './components/apps/assets.js';
+import { ProfileApp } from './components/apps/profile.js';
+import { SettingsApp } from './components/apps/settings.js';
+
+function boot() {
+  const root = document.getElementById('app');
+  if (!root) return;
+
+  let state = loadState();
+  let storageWarning = hasStorageError();
+  let swUpdateWaiting = false;
+  let waitingWorker = null;
+  let lowPerfDetected = false;
+  let deferredInstallPrompt = null;
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (shell.activeAppId === 'settings') apps.settings.refresh();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    if (shell.activeAppId === 'settings') apps.settings.refresh();
+  });
+
+  requestPersistentStorage();
+
+  const shell = new PhoneShell(root, {
+    onOpenApp: (appId, params) => {
+      const app = apps[appId];
+      if (app) app.mount(shell.appBody, params);
+    },
+    onCloseApp: () => {
+      shell.renderHome(state, false);
+    },
+    onReloadSw: () => {
+      if (waitingWorker) {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      }
+    },
+  });
+
+  const fx = new FxCanvas(document.getElementById('fx-canvas'));
+  const sheet = new SheetController(
+    document.getElementById('sheet-backdrop'),
+    document.getElementById('sheet-panel')
+  );
+  const overlays = new OverlayManager({
+    overlayEl: document.getElementById('fullscreen-overlay'),
+    toastEl: document.getElementById('news-toast'),
+    edgePulseEl: document.getElementById('edge-pulse'),
+    phoneFrameEl: shell.phoneFrame,
+    fxCanvas: fx,
+  });
+
+  const ctx = {
+    getState: () => state,
+    shell,
+    sheet,
+    overlays,
+    fx,
+    isLowPerfDetected: () => lowPerfDetected,
+    getPwaInstall: () => ({
+      isStandalone,
+      isIOS,
+      canPrompt: Boolean(deferredInstallPrompt),
+      promptInstall: async () => {
+        if (!deferredInstallPrompt) return false;
+        await deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') {
+          deferredInstallPrompt = null;
+          return true;
+        }
+        return false;
+      },
+    }),
+    persist: () => {
+      scheduleSave(() => state);
+      storageWarning = hasStorageError();
+      shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+    },
+    replaceState: (newState) => {
+      state = newState;
+      applySettings();
+      saveNow(state);
+      shell.renderHome(state, false);
+      shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+    },
+    handleProgression: (res) => {
+      if (!res) return;
+      const lang = state.settings.lang;
+      if (res.rankedUpTo) {
+        overlays.enqueueCelebration({
+          type: 'rank',
+          lang,
+          rankId: res.rankedUpTo.id,
+          badgeColor: res.rankedUpTo.badgeColor,
+        });
+      }
+      if (res.newlyUnlockedAchievements?.length) {
+        for (const achId of res.newlyUnlockedAchievements) {
+          overlays.enqueueCelebration({ type: 'achievement', lang, achId });
+        }
+      }
+    },
+  };
+
+  const apps = {
+    bank: new BankApp(ctx),
+    stocks: new StocksApp(ctx),
+    news: new NewsApp(ctx),
+    bazaar: new BazaarApp(ctx),
+    assets: new AssetsApp(ctx),
+    profile: new ProfileApp(ctx),
+    settings: new SettingsApp(ctx),
+  };
+
+  function applySettings() {
+    document.documentElement.lang = state.settings.lang;
+    document.documentElement.dataset.lang = state.settings.lang;
+    shell.applyThemeAndEffects(state.settings);
+    setSoundEnabled(state.settings.sound);
+    setHapticsEnabled(state.settings.haptics);
+  }
+
+  applySettings();
+  initVisibilitySave(
+    () => state,
+    (warn) => {
+      storageWarning = warn;
+      shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+    }
+  );
+
+  // Offline catch-up simulation behind animated loading state if > 4 ticks missed
+  const now = Date.now();
+  const missedApprox = Math.floor(Math.max(0, now - state.market.lastTickMs) / TICK_MS);
+
+  const finishStartup = () => {
+    const syncRes = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
+    if (syncRes.ticksSimulated > 0) {
+      recordNetWorthSnapshot(state, Date.now());
+      const prog = evaluateProgression(state);
+      ctx.handleProgression(prog);
+      saveNow(state);
+    }
+    shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+    shell.renderHome(state, true);
+    overlays.hideOverlay();
+  };
+
+  if (missedApprox > 4) {
+    overlays.showCatchupLoading(state.settings.lang);
+    setTimeout(finishStartup, 80);
+  } else {
+    finishStartup();
+  }
+
+  // Live 15s market tick loop (polled every 2s so wall-clock alignment is tight)
+  setInterval(() => {
+    const res = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
+    if (res.ticksSimulated <= 0) return;
+
+    recordNetWorthSnapshot(state, Date.now());
+    const prog = evaluateProgression(state);
+    ctx.handleProgression(prog);
+    ctx.persist();
+
+    // Notify on new headlines
+    if (res.newHeadlines && res.newHeadlines.length > 0) {
+      const latest = res.newHeadlines[res.newHeadlines.length - 1];
+      if (state.market.lastNotifiedEventId !== latest.id) {
+        state.market.lastNotifiedEventId = latest.id;
+        playRingtone(state.settings.ringtone);
+        overlays.showNewsToast({
+          headline: formatNewsTitle(latest, state.settings.lang),
+          isBoom: latest.actualDirection > 0 && latest.magnitudeBps >= 550,
+          isCrash: latest.actualDirection < 0 && latest.magnitudeBps >= 550,
+          onTap: () => shell.openApp('news'),
+        });
+      }
+    }
+
+    if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+      apps[shell.activeAppId].refresh();
+    } else {
+      shell.renderHome(state, false);
+    }
+  }, 2000);
+
+  // Auto-detect low frame rate (>24ms for 1s)
+  startPerformanceMonitor(() => {
+    lowPerfDetected = true;
+    if (shell.activeAppId === 'settings') {
+      apps.settings.refresh();
+    }
+  });
+
+  // Service Worker registration with update-available toast
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js', { scope: './' })
+        .then((reg) => {
+          if (reg.waiting) {
+            waitingWorker = reg.waiting;
+            swUpdateWaiting = true;
+            shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+          }
+          reg.addEventListener('updatefound', () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', () => {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                waitingWorker = nw;
+                swUpdateWaiting = true;
+                shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+              }
+            });
+          });
+        })
+        .catch(() => {});
+
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!refreshing) {
+          refreshing = true;
+          window.location.reload();
+        }
+      });
+    });
+  }
+}
+
+boot();

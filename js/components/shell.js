@@ -1,0 +1,362 @@
+// Phone Shell: Wallpaper + SVG Noise + Parallax, Fake Status Bar, Home Screen Widgets,
+// Staggered 7 App Icons, Shared-Element App Window, and Swipe-Up-to-Close Gesture.
+
+import { t } from '../data/i18n.js';
+import { COMPANIES, COMPANY_MAP } from '../data/companies.js';
+import { EVENT_TEMPLATES } from '../data/events.js';
+import { formatMoney, formatPctChange } from '../engine/money.js';
+import { getDayChangeRatio } from '../engine/market.js';
+import { getNetWorthCents } from '../engine/economy.js';
+import { APP_DEFS, icon } from '../icons.js';
+import { drawSparkline } from '../charts.js';
+import {
+  animateNumber,
+  attachSwipeUpClose,
+  closeAppTransition,
+  isReducedMotion,
+  launchAppTransition,
+} from '../motion.js';
+import { playTap } from '../audio.js';
+import { hapticLight } from '../haptics.js';
+
+const TEMPLATE_MAP = Object.fromEntries(EVENT_TEMPLATES.map((ev) => [ev.id, ev]));
+
+export function formatNewsTitle(entry, lang) {
+  const tpl = TEMPLATE_MAP[entry.templateId];
+  if (!tpl) return entry.templateId;
+  const company = entry.targetTicker ? COMPANY_MAP[entry.targetTicker] : null;
+  const sectorKey = entry.targetSectors?.[0] || company?.sector || 'utilities';
+  return (tpl.titles[lang] || tpl.titles.en)
+    .replace('{company}', company ? company.name : 'LEX')
+    .replace('{ticker}', company ? company.ticker : 'LEX')
+    .replace('{sector}', t(lang, `common.sectors.${sectorKey}`));
+}
+
+export function formatNewsBody(entry, lang) {
+  const tpl = TEMPLATE_MAP[entry.templateId];
+  if (!tpl) return '';
+  const company = entry.targetTicker ? COMPANY_MAP[entry.targetTicker] : null;
+  const sectorKey = entry.targetSectors?.[0] || company?.sector || 'utilities';
+  return (tpl.bodies[lang] || tpl.bodies.en)
+    .replace('{company}', company ? company.name : 'LEX')
+    .replace('{ticker}', company ? company.ticker : 'LEX')
+    .replace('{sector}', t(lang, `common.sectors.${sectorKey}`));
+}
+
+export class PhoneShell {
+  constructor(rootEl, { onOpenApp, onCloseApp, onReloadSw }) {
+    this.rootEl = rootEl;
+    this.onOpenApp = onOpenApp;
+    this.onCloseApp = onCloseApp;
+    this.onReloadSw = onReloadSw;
+    this.activeAppId = null;
+    this.lastNetWorth = null;
+    this.lastCash = null;
+    this._renderSkeletonDom();
+    this._bindParallax();
+    this._startClock();
+  }
+
+  _renderSkeletonDom() {
+    this.rootEl.innerHTML = `
+      <div class="viewport-root">
+        <div class="phone-frame" id="phone-frame">
+          <div class="wallpaper-layer" aria-hidden="true">
+            <div class="wp-parallax" id="wp-parallax">
+              <div class="wp-orb wp-orb-a"></div>
+              <div class="wp-orb wp-orb-b"></div>
+            </div>
+            <svg class="wp-grain" width="100%" height="100%">
+              <filter id="leonida-grain">
+                <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch"/>
+              </filter>
+              <rect width="100%" height="100%" filter="url(#leonida-grain)"/>
+            </svg>
+          </div>
+
+          <div class="edge-pulse" id="edge-pulse" aria-hidden="true"></div>
+
+          <header class="status-bar" aria-label="Status">
+            <span class="status-clock" id="status-clock">09:41</span>
+            <div class="status-island" aria-hidden="true"><span class="status-cam"></span></div>
+            <div class="status-icons" aria-hidden="true">
+              ${icon('signal', 14)}
+              ${icon('wifi', 14)}
+              ${icon('battery', 16)}
+            </div>
+          </header>
+
+          <div id="shell-banners"></div>
+
+          <main class="home-screen scroll-y" id="home-screen">
+            <div class="home-widgets" id="home-widgets"></div>
+            <div class="app-grid" id="app-grid" role="grid"></div>
+          </main>
+
+          <section class="app-window is-hidden" id="app-window" aria-hidden="true">
+            <header class="app-header">
+              <button type="button" class="app-back-btn tactile" id="app-back-btn" aria-label="Back">
+                ${icon('back', 22)}
+              </button>
+              <h1 class="app-title" id="app-title"></h1>
+              <div class="app-header-action" id="app-header-action"></div>
+            </header>
+            <div class="app-body scroll-y" id="app-body"></div>
+            <div class="home-gesture-zone" id="home-gesture-zone" role="button" tabindex="0" aria-label="Home">
+              <div class="home-pill"></div>
+            </div>
+          </section>
+
+          <div class="news-toast" id="news-toast" role="status" aria-live="polite"></div>
+
+          <div class="sheet-backdrop" id="sheet-backdrop" aria-hidden="true">
+            <div class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true"></div>
+          </div>
+
+          <div class="fullscreen-overlay" id="fullscreen-overlay" aria-hidden="true"></div>
+
+          <canvas class="fx-canvas" id="fx-canvas" aria-hidden="true"></canvas>
+        </div>
+      </div>
+    `;
+
+    this.phoneFrame = document.getElementById('phone-frame');
+    this.wpParallax = document.getElementById('wp-parallax');
+    this.homeScreen = document.getElementById('home-screen');
+    this.homeWidgets = document.getElementById('home-widgets');
+    this.appGrid = document.getElementById('app-grid');
+    this.appWindow = document.getElementById('app-window');
+    this.appBackBtn = document.getElementById('app-back-btn');
+    this.appTitle = document.getElementById('app-title');
+    this.appHeaderAction = document.getElementById('app-header-action');
+    this.appBody = document.getElementById('app-body');
+    this.bannersEl = document.getElementById('shell-banners');
+    this.gestureZone = document.getElementById('home-gesture-zone');
+
+    this.appBackBtn.addEventListener('click', () => {
+      playTap();
+      hapticLight();
+      this.closeActiveApp();
+    });
+
+    attachSwipeUpClose(this.gestureZone, this.appWindow, () => {
+      playTap();
+      hapticLight();
+      this.closeActiveApp();
+    });
+
+    this.gestureZone.addEventListener('click', () => {
+      if (this.activeAppId) {
+        playTap();
+        hapticLight();
+        this.closeActiveApp();
+      }
+    });
+  }
+
+  _startClock() {
+    const clockEl = document.getElementById('status-clock');
+    const update = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      if (clockEl) clockEl.textContent = `${hh}:${mm}`;
+    };
+    update();
+    setInterval(update, 15_000);
+  }
+
+  _bindParallax() {
+    const applyShift = (nx, ny) => {
+      if (isReducedMotion() || !this.wpParallax) return;
+      this.wpParallax.style.transform = `translate3d(${(nx * 10).toFixed(1)}px, ${(ny * 10).toFixed(1)}px, 0)`;
+    };
+
+    this.phoneFrame.addEventListener('pointermove', (e) => {
+      const rect = this.phoneFrame.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+      applyShift(nx, ny);
+    });
+
+    // Optional DeviceOrientation (graceful fallback, no errors if denied/unavailable)
+    if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
+      if (typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        window.addEventListener('deviceorientation', (ev) => {
+          if (ev.gamma === null || ev.beta === null) return;
+          const nx = Math.max(-1, Math.min(1, ev.gamma / 30));
+          const ny = Math.max(-1, Math.min(1, (ev.beta - 35) / 30));
+          applyShift(nx, ny);
+        });
+      }
+    }
+  }
+
+  applyThemeAndEffects(settings) {
+    document.documentElement.dataset.theme = settings.theme || 'neon-sunset';
+    document.documentElement.dataset.wallpaper = settings.wallpaper || 'default';
+    document.documentElement.dataset.effects = settings.visualEffects === 'reduced' ? 'reduced' : 'full';
+  }
+
+  renderBanners(state, { storageWarning, swUpdateWaiting }) {
+    const lang = state.settings.lang;
+    let html = '';
+    if (storageWarning) {
+      html += `<div class="shell-banner is-warn" role="alert">${icon('alert', 16)}<span>${t(lang, 'home.storageWarning')}</span></div>`;
+    }
+    if (swUpdateWaiting) {
+      html += `<button type="button" class="shell-banner is-update tactile" id="sw-reload-btn" style="width:calc(100% - var(--sp-8))">${icon('refresh', 16)}<span>${t(lang, 'home.updateToast')}</span></button>`;
+    }
+    this.bannersEl.innerHTML = html;
+    document.getElementById('sw-reload-btn')?.addEventListener('click', () => {
+      if (this.onReloadSw) this.onReloadSw();
+    });
+  }
+
+  renderHome(state, firstLoad = false) {
+    const lang = state.settings.lang;
+    const nw = getNetWorthCents(state);
+    const cash = state.cashCents;
+
+    // Find top mover across 12 companies
+    let topCompany = COMPANIES[0];
+    let topAbs = -1;
+    let topRatio = 0;
+    for (const c of COMPANIES) {
+      const r = getDayChangeRatio(state.market, c.ticker);
+      if (Math.abs(r) > topAbs) {
+        topAbs = Math.abs(r);
+        topRatio = r;
+        topCompany = c;
+      }
+    }
+
+    const latestNews = state.market.news.slice(0, 4).map((n) => formatNewsTitle(n, lang));
+    const tickerCopy = latestNews.length
+      ? latestNews.join('   ·   ')
+      : t(lang, 'news.emptySub');
+
+    this.homeWidgets.innerHTML = `
+      <button type="button" class="glass-card widget-hero tactile" id="widget-nw-btn" style="text-align:left;width:100%">
+        <div class="widget-hero-top">
+          <div>
+            <div class="widget-label">${t(lang, 'home.netWorth')}</div>
+            <div class="big-num widget-networth" id="home-nw-val">${formatMoney(nw, lang)}</div>
+          </div>
+          <div class="widget-spark-wrap">
+            <canvas id="home-sparkline" style="width:112px;height:44px;display:block"></canvas>
+          </div>
+        </div>
+        <div class="widget-subrow">
+          <span>${t(lang, 'home.cash')}</span>
+          <span class="num" id="home-cash-val" style="font-weight:600">${formatMoney(cash, lang)}</span>
+        </div>
+      </button>
+
+      <div class="widget-dual">
+        <button type="button" class="glass-card widget-mini tactile" id="widget-mover-btn">
+          <div class="widget-label">${t(lang, 'home.topMover')}</div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-1)">
+            <span style="font-weight:700">${topCompany.ticker}</span>
+            <span class="num pct ${topRatio >= 0 ? 'text-pos' : 'text-neg'}" style="font-size:var(--text-xs);font-weight:700">${formatPctChange(topRatio, lang)}</span>
+          </div>
+          <div class="num text-muted" style="font-size:var(--text-xs)">${formatMoney(state.market.prices[topCompany.ticker], lang)}</div>
+        </button>
+
+        <button type="button" class="glass-card widget-mini tactile" id="widget-bazaar-btn">
+          <div class="widget-label">${t(lang, 'apps.bazaar')}</div>
+          <div style="font-weight:700;font-size:var(--text-base)">${Object.keys(state.ownedItems).length} ${t(lang, 'common.owned').toLowerCase()}</div>
+          <div class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">${t(lang, 'apps.assets')} →</div>
+        </button>
+      </div>
+
+      <button type="button" class="glass-card ticker-strip tactile" id="widget-ticker-btn" style="width:100%">
+        <span class="ticker-tag">${t(lang, 'home.liveFeed')}</span>
+        <div class="ticker-viewport">
+          <div class="ticker-track">
+            <span>${tickerCopy}</span>
+            <span aria-hidden="true">${tickerCopy}</span>
+          </div>
+        </div>
+      </button>
+    `;
+
+    // Animate Net Worth & Cash odometer count-up when values change
+    const nwEl = document.getElementById('home-nw-val');
+    const cashEl = document.getElementById('home-cash-val');
+    if (this.lastNetWorth !== null && this.lastNetWorth !== nw) {
+      animateNumber(nwEl, this.lastNetWorth, nw, (v) => formatMoney(v, lang));
+    }
+    if (this.lastCash !== null && this.lastCash !== cash) {
+      animateNumber(cashEl, this.lastCash, cash, (v) => formatMoney(v, lang));
+    }
+    this.lastNetWorth = nw;
+    this.lastCash = cash;
+
+    const nwSeries = state.netWorthHistory.map((p) => p.value);
+    const sparkSeries = nwSeries.length >= 2 ? nwSeries : [nw, nw];
+    drawSparkline(document.getElementById('home-sparkline'), sparkSeries, nw >= 2_500_000 ? '#2ee59d' : '#ff5c77');
+
+    // Render 7 app squircle icons
+    this.appGrid.innerHTML = APP_DEFS.map((app, i) => `
+      <button type="button" class="app-tile tactile ${firstLoad ? 'anim-stagger' : ''}" data-app="${app.id}" style="--stagger-i:${i}" aria-label="${t(lang, `apps.${app.id}`)}">
+        <div class="app-squircle" style="background:${app.gradient};color:#ffffff">
+          ${icon(app.icon, 28)}
+        </div>
+        <span class="app-label">${t(lang, `apps.${app.id}`)}</span>
+      </button>
+    `).join('');
+
+    // Wire Home clicks
+    this.appGrid.querySelectorAll('.app-tile').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        playTap();
+        hapticLight();
+        this.openApp(tile.dataset.app, tile);
+      });
+    });
+
+    document.getElementById('widget-nw-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('bank');
+    });
+    document.getElementById('widget-mover-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('stocks', null, { ticker: topCompany.ticker });
+    });
+    document.getElementById('widget-bazaar-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('assets');
+    });
+    document.getElementById('widget-ticker-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('news');
+    });
+  }
+
+  openApp(appId, sourceEl = null, params = {}) {
+    const iconEl = sourceEl || this.appGrid.querySelector(`[data-app="${appId}"]`);
+    this.activeAppId = appId;
+    this.appWindow.setAttribute('aria-hidden', 'false');
+    this.appBackBtn.setAttribute('aria-label', t(document.documentElement.dataset.lang || 'hr', 'common.back'));
+    this.appHeaderAction.innerHTML = '';
+    launchAppTransition(this.appWindow, iconEl, this.homeScreen);
+    if (this.onOpenApp) this.onOpenApp(appId, params);
+  }
+
+  closeActiveApp() {
+    if (!this.activeAppId) return;
+    const prevId = this.activeAppId;
+    const iconEl = this.appGrid.querySelector(`[data-app="${prevId}"]`);
+    this.activeAppId = null;
+    this.appWindow.setAttribute('aria-hidden', 'true');
+    closeAppTransition(this.appWindow, iconEl, this.homeScreen, () => {
+      if (this.onCloseApp) this.onCloseApp(prevId);
+    });
+  }
+
+  setAppHeader(title, actionHtml = '') {
+    this.appTitle.textContent = title;
+    this.appHeaderAction.innerHTML = actionHtml;
+  }
+}

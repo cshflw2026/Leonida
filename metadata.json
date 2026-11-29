@@ -1,0 +1,6 @@
+{
+  "name": "Leonida Phone",
+  "description": "Neslužbeni fan-made pametni telefon i burzovna simulacija iz svijeta Leonide.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,154 @@
+// App 1: Bank (Current cash, Net Worth, Net-worth InteractiveChart, Transaction Ledger)
+
+import { t } from '../../data/i18n.js';
+import { formatMoney } from '../../engine/money.js';
+import {
+  getAssetsResaleValueCents,
+  getNetWorthCents,
+  getPortfolioValueCents,
+} from '../../engine/economy.js';
+import { InteractiveChart } from '../../charts.js';
+import { renderEmptyState } from '../overlays.js';
+import { icon } from '../../icons.js';
+
+function formatTxTime(ts, lang) {
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return t(lang, 'common.justNow');
+  if (diffMin < 60) return t(lang, 'common.minsAgo', { n: diffMin });
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return t(lang, 'common.hoursAgo', { n: diffH });
+  return t(lang, 'common.daysAgo', { n: Math.floor(diffH / 24) });
+}
+
+export class BankApp {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.chart = null;
+  }
+
+  mount(bodyEl) {
+    const state = this.ctx.getState();
+    const lang = state.settings.lang;
+    this.ctx.shell.setAppHeader(t(lang, 'bank.title'));
+
+    const cash = state.cashCents;
+    const stocksVal = getPortfolioValueCents(state);
+    const assetsVal = getAssetsResaleValueCents(state);
+    const netWorth = getNetWorthCents(state);
+
+    bodyEl.innerHTML = `
+      <div class="glass-card-raised summary-hero anim-stagger" style="--stagger-i:0">
+        <div>
+          <div class="widget-label">${t(lang, 'bank.netWorth')}</div>
+          <div class="big-num" id="bank-nw" style="font-size:var(--text-3xl);margin-top:var(--sp-1)">${formatMoney(netWorth, lang)}</div>
+        </div>
+        <div class="metric-grid-2">
+          <div class="metric-box">
+            <span class="widget-label">${t(lang, 'bank.availableCash')}</span>
+            <span class="num" id="bank-cash" style="font-weight:700">${formatMoney(cash, lang)}</span>
+          </div>
+          <div class="metric-box">
+            <span class="widget-label">${t(lang, 'bank.portfolioValue')}</span>
+            <span class="num" id="bank-stocks" style="font-weight:700">${formatMoney(stocksVal, lang)}</span>
+          </div>
+        </div>
+        <div class="metric-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="widget-label">${t(lang, 'bank.assetsValue')}</span>
+            <span class="num" id="bank-assets" style="font-weight:700">${formatMoney(assetsVal, lang)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card chart-card anim-stagger" style="--stagger-i:1">
+        <div class="section-header">
+          <h2 class="section-title">${t(lang, 'bank.netWorthChart')}</h2>
+          <span class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">LEX</span>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas class="chart-canvas" id="bank-nw-canvas"></canvas>
+          <div class="chart-tooltip num" id="bank-nw-tooltip"></div>
+        </div>
+      </div>
+
+      <div class="section-header anim-stagger" style="--stagger-i:2">
+        <h2 class="section-title">${t(lang, 'bank.ledger')}</h2>
+        <span class="text-muted num" style="font-size:var(--text-xs)">${state.ledger.length}</span>
+      </div>
+
+      <div id="bank-ledger-list" style="display:flex;flex-direction:column;gap:var(--sp-2)"></div>
+    `;
+
+    const canvas = document.getElementById('bank-nw-canvas');
+    const tooltip = document.getElementById('bank-nw-tooltip');
+    this.chart = new InteractiveChart(canvas, tooltip, {
+      lang,
+      accentColor: '#00e5c3',
+    });
+
+    const pts = state.netWorthHistory.map((p) => p.value);
+    const labels = state.netWorthHistory.map((p) => formatTxTime(p.ts, lang));
+    this.chart.setData(pts.length >= 2 ? pts : [netWorth, netWorth], labels, { animateDraw: true });
+
+    this._renderLedger(state);
+  }
+
+  _renderLedger(state) {
+    const lang = state.settings.lang;
+    const listEl = document.getElementById('bank-ledger-list');
+    if (!listEl) return;
+
+    if (state.ledger.length === 0) {
+      listEl.innerHTML = renderEmptyState(
+        'empty',
+        t(lang, 'bank.emptyLedger'),
+        t(lang, 'bank.emptyLedgerSub')
+      );
+      return;
+    }
+
+    listEl.innerHTML = state.ledger
+      .map((tx, idx) => {
+        const pos = tx.amountCents >= 0;
+        const typeLabel = t(lang, `bank.txTypes.${tx.type}`);
+        return `
+          <div class="glass-card ledger-row anim-stagger" style="--stagger-i:${Math.min(idx, 10)}">
+            <div style="display:flex;align-items:center;gap:var(--sp-3);min-width:0">
+              <div style="width:36px;height:36px;border-radius:var(--radius-sm);background:${pos ? 'var(--positive-soft)' : 'var(--negative-soft)'};color:${pos ? 'var(--positive)' : 'var(--negative)'};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                ${icon(pos ? 'arrowUp' : 'arrowDown', 16)}
+              </div>
+              <div style="min-width:0">
+                <div style="font-weight:600;font-size:var(--text-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${typeLabel}</div>
+                <div class="text-muted" style="font-size:var(--text-xs)">${tx.detail ? `${tx.detail} · ` : ''}${formatTxTime(tx.ts, lang)}</div>
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0">
+              <div class="num ${pos ? 'text-pos' : 'text-neg'}" style="font-weight:700;font-size:var(--text-sm)">
+                ${formatMoney(tx.amountCents, lang, { signed: true })}
+              </div>
+              <div class="num text-muted" style="font-size:var(--text-xs)">${formatMoney(tx.balanceAfterCents, lang, { compact: true })}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  refresh() {
+    const state = this.ctx.getState();
+    const lang = state.settings.lang;
+    const nw = getNetWorthCents(state);
+    const nwEl = document.getElementById('bank-nw');
+    const cashEl = document.getElementById('bank-cash');
+    const stocksEl = document.getElementById('bank-stocks');
+    const assetsEl = document.getElementById('bank-assets');
+    if (nwEl) nwEl.textContent = formatMoney(nw, lang);
+    if (cashEl) cashEl.textContent = formatMoney(state.cashCents, lang);
+    if (stocksEl) stocksEl.textContent = formatMoney(getPortfolioValueCents(state), lang);
+    if (assetsEl) assetsEl.textContent = formatMoney(getAssetsResaleValueCents(state), lang);
+    if (this.chart) {
+      const pts = state.netWorthHistory.map((p) => p.value);
+      this.chart.setData(pts.length >= 2 ? pts : [nw, nw], [], { animateDraw: false });
+    }
+  }
+}

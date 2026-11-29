@@ -1,0 +1,171 @@
+/* Compositor-only animations: ONLY transform, opacity, and small-element filter.
+ * NEVER animate width, height, top, left, or box-shadow blur radius.
+ */
+
+@keyframes wp-drift-a {
+  0% { transform: translate3d(-6%, -4%, 0) scale(1); }
+  50% { transform: translate3d(8%, 6%, 0) scale(1.08); }
+  100% { transform: translate3d(-6%, -4%, 0) scale(1); }
+}
+
+@keyframes wp-drift-b {
+  0% { transform: translate3d(6%, 5%, 0) scale(1.04); }
+  50% { transform: translate3d(-7%, -6%, 0) scale(0.96); }
+  100% { transform: translate3d(6%, 5%, 0) scale(1.04); }
+}
+
+@keyframes stagger-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% { transform: translate3d(-120%, 0, 0) skewX(-18deg); }
+  100% { transform: translate3d(220%, 0, 0) skewX(-18deg); }
+}
+
+@keyframes ticker-marquee {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes cell-flash-fade {
+  0% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.9); opacity: 0.65; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+@keyframes float-up-fade {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(0.95); }
+  20% { opacity: 1; transform: translate3d(0, -14px, 0) scale(1.04); }
+  100% { opacity: 0; transform: translate3d(0, -48px, 0) scale(1); }
+}
+
+@keyframes crash-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-6px, 2px, 0); }
+  30% { transform: translate3d(5px, -2px, 0); }
+  45% { transform: translate3d(-4px, -1px, 0); }
+  60% { transform: translate3d(4px, 2px, 0); }
+  75% { transform: translate3d(-2px, 0, 0); }
+}
+
+@keyframes rays-spin {
+  from { transform: rotate(0deg) scale(1); }
+  to { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes legacy-zoom {
+  0% { opacity: 0; transform: scale(0.76); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes skeleton-pulse {
+  0% { opacity: 0.42; }
+  50% { opacity: 0.78; }
+  100% { opacity: 0.42; }
+}
+
+.anim-stagger {
+  animation: stagger-rise var(--dur-base) var(--ease-out) both;
+  animation-delay: calc(var(--stagger-i, 0) * 35ms);
+}
+
+.anim-crash-shake {
+  animation: crash-shake 420ms var(--ease-out);
+}
+
+.skeleton-block {
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+  animation: skeleton-pulse 1200ms var(--ease-in-out) infinite;
+}
+
+.shimmer-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  transform: translate3d(-120%, 0, 0) skewX(-18deg);
+  pointer-events: none;
+}
+
+.shimmer-card.is-legendary::after,
+.shimmer-card.is-flipping::after {
+  animation: shimmer-sweep 2400ms var(--ease-in-out) infinite;
+}
+
+.cell-flash-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.cell-flash-overlay.is-up {
+  background: var(--positive-soft);
+  animation: cell-flash-fade var(--dur-slow) var(--ease-out) forwards;
+}
+
+.cell-flash-overlay.is-down {
+  background: var(--negative-soft);
+  animation: cell-flash-fade var(--dur-slow) var(--ease-out) forwards;
+}
+
+/* Reduced motion (OS preference OR user override) */
+@media (prefers-reduced-motion: reduce) {
+  .wp-orb,
+  .ticker-track,
+  .shimmer-card::after,
+  .rays-bg,
+  .skeleton-block {
+    animation: none !important;
+  }
+  .anim-stagger {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .anim-crash-shake {
+    animation: none !important;
+  }
+}
+
+[data-effects="reduced"] {
+  --blur-surface: 0px;
+  --blur-sheet: 4px;
+}
+
+[data-effects="reduced"] .wp-orb,
+[data-effects="reduced"] .ticker-track,
+[data-effects="reduced"] .shimmer-card::after,
+[data-effects="reduced"] .rays-bg,
+[data-effects="reduced"] .skeleton-block {
+  animation: none !important;
+}
+
+[data-effects="reduced"] .anim-stagger {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+[data-effects="reduced"] .anim-crash-shake {
+  animation: none !important;
+}

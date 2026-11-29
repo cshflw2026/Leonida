@@ -1,0 +1,216 @@
+/* Leonida Phone Design System Tokens
+ * Every color, font size, spacing, radius, elevation, and motion curve lives here.
+ * Zero ad-hoc values anywhere else.
+ */
+
+:root {
+  /* Core Palette — Neon Sunset (Default Dark Theme) */
+  --bg-base: #090b14;
+  --bg-deep: #05070e;
+  --surface: rgba(18, 22, 38, 0.78);
+  --surface-solid: #131729;
+  --surface-raised: rgba(28, 34, 58, 0.86);
+  --surface-raised-solid: #1c223a;
+  --surface-glass-top: rgba(255, 255, 255, 0.08);
+  --surface-glass-bottom: rgba(255, 255, 255, 0.02);
+
+  --border: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --inner-highlight: rgba(255, 255, 255, 0.14);
+
+  /* Typography colors (WCAG AA >= 4.5:1 against --surface-solid) */
+  --text: #f5f7ff;
+  --text-secondary: #cbd5f0;
+  --text-muted: #98a4c7;
+
+  /* Semantic & Neon Sunset Brand Accents */
+  --accent: #ff4d8d;
+  --accent-2: #00e5c3;
+  --accent-3: #7c5cff;
+  --accent-warm: #ff8a4c;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(255, 77, 141, 0.16);
+
+  --positive: #2ee59d;
+  --positive-soft: rgba(46, 229, 157, 0.16);
+  --negative: #ff5c77;
+  --negative-soft: rgba(255, 92, 119, 0.16);
+  --warning: #ffb84d;
+  --warning-soft: rgba(255, 184, 77, 0.16);
+
+  /* Rarity colors */
+  --rarity-common: #94a3b8;
+  --rarity-rare: #38bdf8;
+  --rarity-epic: #c084fc;
+  --rarity-legendary: #fbbf24;
+
+  /* Wallpaper gradients */
+  --wp-1: #ff4d8d;
+  --wp-2: #7c5cff;
+  --wp-3: #00e5c3;
+  --wp-4: #ff8a4c;
+
+  /* Typography — System Font Stack Only (offline-first, zero external fonts) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type Scale (8 steps) */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md: 1.0625rem;    /* 17px */
+  --text-lg: 1.25rem;      /* 20px */
+  --text-xl: 1.5rem;       /* 24px */
+  --text-2xl: 1.875rem;    /* 30px */
+  --text-3xl: 2.375rem;    /* 38px */
+
+  /* Weights */
+  --wt-regular: 400;
+  --wt-medium: 500;
+  --wt-semibold: 600;
+  --wt-bold: 700;
+
+  /* 4px Spacing Grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-14: 56px;
+  --sp-16: 64px;
+
+  /* Radii (3 core + pill) */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-pill: 9999px;
+
+  /* 3-Level Elevation System */
+  --shadow-1: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--inner-highlight);
+  --shadow-2: 0 12px 30px rgba(0, 0, 0, 0.42), 0 0 24px rgba(124, 92, 255, 0.14), inset 0 1px 0 var(--inner-highlight);
+  --shadow-3: 0 22px 48px rgba(0, 0, 0, 0.56), 0 0 36px rgba(255, 77, 141, 0.24), inset 0 1px 0 var(--inner-highlight);
+  --glow-accent: 0 8px 24px rgba(255, 77, 141, 0.36);
+
+  /* Blur tokens */
+  --blur-surface: 16px;
+  --blur-sheet: 22px;
+
+  /* Motion Durations (4 tokens) */
+  --dur-instant: 100ms;
+  --dur-fast: 200ms;
+  --dur-base: 350ms;
+  --dur-slow: 600ms;
+
+  /* Motion Easing Curves (3 curves) */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
+
+  /* Safe-Area Insets */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Shell Layout */
+  --phone-max-w: 430px;
+  --status-h: 38px;
+  --topbar-h: 52px;
+  --homebar-h: 28px;
+}
+
+/* Unlockable Theme 1: Sunset Gold */
+[data-theme="sunset-gold"] {
+  --bg-base: #120c08;
+  --bg-deep: #090604;
+  --surface: rgba(32, 21, 14, 0.8);
+  --surface-solid: #20150e;
+  --surface-raised: rgba(46, 30, 20, 0.88);
+  --surface-raised-solid: #2e1e14;
+  --text: #fff9f2;
+  --text-secondary: #f2dcc4;
+  --text-muted: #c7a685;
+  --accent: #ff9f1c;
+  --accent-2: #ff5d8f;
+  --accent-3: #ffd166;
+  --accent-warm: #ff6b35;
+  --accent-contrast: #120c08;
+  --accent-soft: rgba(255, 159, 28, 0.18);
+  --wp-1: #ff9f1c;
+  --wp-2: #e76f51;
+  --wp-3: #ffd166;
+  --wp-4: #9b2226;
+  --glow-accent: 0 8px 24px rgba(255, 159, 28, 0.36);
+}
+
+/* Unlockable Theme 2: Electric Mint (Cyber Mint) */
+[data-theme="cyber-mint"] {
+  --bg-base: #061318;
+  --bg-deep: #030a0d;
+  --surface: rgba(11, 29, 36, 0.8);
+  --surface-solid: #0b1d24;
+  --surface-raised: rgba(17, 43, 52, 0.88);
+  --surface-raised-solid: #112b34;
+  --text: #f0fdfa;
+  --text-secondary: #bfeae3;
+  --text-muted: #7cb6ad;
+  --accent: #00f5d4;
+  --accent-2: #38bdf8;
+  --accent-3: #818cf8;
+  --accent-warm: #fbbf24;
+  --accent-contrast: #031512;
+  --accent-soft: rgba(0, 245, 212, 0.18);
+  --wp-1: #00f5d4;
+  --wp-2: #00bbf9;
+  --wp-3: #4361ee;
+  --wp-4: #10b981;
+  --glow-accent: 0 8px 24px rgba(0, 245, 212, 0.32);
+}
+
+/* Unlockable Theme 3: Midnight Chrome */
+[data-theme="midnight-chrome"] {
+  --bg-base: #0a0c12;
+  --bg-deep: #040508;
+  --surface: rgba(20, 24, 34, 0.82);
+  --surface-solid: #141822;
+  --surface-raised: rgba(31, 37, 52, 0.9);
+  --surface-raised-solid: #1f2534;
+  --text: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: #e2e8f0;
+  --accent-2: #38bdf8;
+  --accent-3: #94a3b8;
+  --accent-warm: #fbbf24;
+  --accent-contrast: #0a0c12;
+  --accent-soft: rgba(226, 232, 240, 0.16);
+  --wp-1: #475569;
+  --wp-2: #1e293b;
+  --wp-3: #38bdf8;
+  --wp-4: #94a3b8;
+  --glow-accent: 0 8px 24px rgba(226, 232, 240, 0.22);
+}
+
+/* Wallpaper overrides */
+[data-wallpaper="palm-dusk"] {
+  --wp-1: #ff4d8d;
+  --wp-2: #ff8a4c;
+  --wp-3: #5b21b6;
+  --wp-4: #1e1b4b;
+}
+[data-wallpaper="ocean-pulse"] {
+  --wp-1: #00e5c3;
+  --wp-2: #0284c7;
+  --wp-3: #1e3a8a;
+  --wp-4: #064e3b;
+}
+[data-wallpaper="obsidian-grid"] {
+  --wp-1: #fbbf24;
+  --wp-2: #4c1d95;
+  --wp-3: #0f172a;
+  --wp-4: #020617;
+}
