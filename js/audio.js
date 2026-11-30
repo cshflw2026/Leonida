@@ -102,6 +102,8 @@ export function playRingtone(id = 'default', forceTest = false) {
 export const RADIO_STATIONS = [
   { id: 'flash', name: 'Flash FM 88.4', bpm: 112, scale: [220, 261.63, 329.63, 392.0, 440.0, 523.25], bass: [110, 110, 130.81, 98.0], wave: 'sawtooth' },
   { id: 'vc_synth', name: 'Vice Synth 98.1', bpm: 96, scale: [196, 246.94, 293.66, 392.0, 493.88, 587.33], bass: [98.0, 98.0, 123.47, 110.0], wave: 'triangle' },
+  { id: 'emotion', name: 'Emotion 98.3', bpm: 86, scale: [261.63, 311.13, 392.0, 466.16, 523.25, 622.25], bass: [130.81, 116.54, 103.83, 98.0], wave: 'sine' },
+  { id: 'waves', name: 'Leonida Waves 101.7', bpm: 104, scale: [246.94, 293.66, 369.99, 440.0, 587.33, 659.25], bass: [123.47, 123.47, 146.83, 110.0], wave: 'triangle' },
   { id: 'dark_86', name: 'DarkSynth 104.5', bpm: 124, scale: [164.81, 196.0, 246.94, 293.66, 329.63, 392.0], bass: [82.41, 82.41, 98.0, 73.42], wave: 'square' },
 ];
 
@@ -333,4 +335,52 @@ export function playRadarSweep() {
   }
 }
 
+export function playPoliceSirenBlip() {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  try {
+    [740, 980].forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.16, now + idx * 0.11 + 0.09);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+      gain.gain.linearRampToValueAtTime(0.034, now + idx * 0.11 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.1);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.11);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export function playHackSuccess() {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  try {
+    [880, 1175, 1568].forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.055);
+      gain.gain.linearRampToValueAtTime(0.055, now + idx * 0.055 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.055 + 0.095);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + idx * 0.055 + 0.1);
+    });
+  } catch {
+    // Ignore
+  }
+}
 

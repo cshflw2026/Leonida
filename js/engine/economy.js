@@ -3,7 +3,7 @@
 import { CATALOG_MAP } from '../data/catalog.js';
 import { COMPANIES } from '../data/companies.js';
 import { DISTRICTS, PROPERTY_TO_DISTRICT } from '../data/districts.js';
-import { BURNER_CONTACT_MAP, BURNER_SCENARIOS, BURNER_SCENARIO_MAP } from '../data/burner.js';
+import { BURNER_CONTACT_MAP, BURNER_SCENARIOS, BURNER_SCENARIO_MAP, STORY_CHAPTERS, BLEETER_AMBIENT_POSTS } from '../data/burner.js';
 import { RANKS, ACHIEVEMENTS } from '../data/ranks.js';
 import { calcFeeCents, calcResaleCents, STARTING_CASH_CENTS } from './money.js';
 
@@ -640,11 +640,12 @@ export function getPropertyAccrual(state, itemId, nowMs) {
   const lastClaim = owned.lastClaimAt ?? owned.purchasedAt ?? nowMs;
   const elapsedMs = Math.max(0, Math.min(DAY_MS, nowMs - lastClaim));
   const bonuses = getSetBonuses(state);
+  const perks = getContactPerks(state);
   const prestigeMult =
     (1 + (state.prestigeCount || 0) * 0.1) *
-    (1 + bonuses.incomeBonusPct / 100) *
+    (1 + (bonuses.incomeBonusPct + perks.propGrossBonusPct) / 100) *
     (turfControlled ? 1.25 : 1);
-  const upkeepMult = Math.max(0.5, 1 - bonuses.upkeepDiscountPct / 100);
+  const upkeepMult = Math.max(0.4, 1 - (bonuses.upkeepDiscountPct + perks.upkeepDiscountPct) / 100);
 
   const grossCents = Math.round((item.dailyGrossCents * lvlGrossMult * prestigeMult * elapsedMs) / DAY_MS);
   const upkeepCents = Math.round((item.dailyUpkeepCents * lvlUpkeepMult * upkeepMult * elapsedMs) / DAY_MS);
@@ -674,6 +675,16 @@ export function claimPropertyIncome(state, itemId, nowMs) {
   state.cashCents += accrual.netCents;
   state.stats.claimsCount = (state.stats.claimsCount || 0) + 1;
 
+  let minedViceQty = 0;
+  if (CATALOG_MAP[itemId]?.cryptoMiner && accrual.progress >= 0.25) {
+    minedViceQty = Math.max(1, Math.round(accrual.level * 2 * accrual.progress));
+    state.darkMarket = state.darkMarket || { prices: { VICE: 1200 }, holdings: {} };
+    state.darkMarket.holdings = state.darkMarket.holdings || {};
+    const curPos = state.darkMarket.holdings.VICE || { qty: 0, totalCostCents: 0 };
+    curPos.qty += minedViceQty;
+    state.darkMarket.holdings.VICE = curPos;
+  }
+
   appendLedger(state, {
     ts: nowMs,
     type: 'claim_income',
@@ -696,6 +707,7 @@ export function claimPropertyIncome(state, itemId, nowMs) {
   return {
     ok: true,
     ...accrual,
+    minedViceQty,
     ...unlocked,
   };
 }
@@ -707,6 +719,7 @@ export function claimAllProperties(state, nowMs) {
   let totalGross = 0;
   let totalUpkeep = 0;
   let totalNet = 0;
+  let minedViceQty = 0;
   const claimedIds = [];
 
   for (const itemId of Object.keys(state.ownedItems || {})) {
@@ -719,6 +732,15 @@ export function claimAllProperties(state, nowMs) {
       totalUpkeep += acc.upkeepCents;
       totalNet += acc.netCents;
       claimedIds.push(itemId);
+      if (item.cryptoMiner && acc.progress >= 0.25) {
+        const qty = Math.max(1, Math.round(acc.level * 2 * acc.progress));
+        minedViceQty += qty;
+        state.darkMarket = state.darkMarket || { prices: { VICE: 1200 }, holdings: {} };
+        state.darkMarket.holdings = state.darkMarket.holdings || {};
+        const curPos = state.darkMarket.holdings.VICE || { qty: 0, totalCostCents: 0 };
+        curPos.qty += qty;
+        state.darkMarket.holdings.VICE = curPos;
+      }
     }
   }
 
@@ -753,6 +775,7 @@ export function claimAllProperties(state, nowMs) {
     grossCents: totalGross,
     upkeepCents: totalUpkeep,
     netCents: totalNet,
+    minedViceQty,
     claimedIds,
     ...unlocked,
   };
@@ -901,7 +924,8 @@ export function getOpSuccessChancePct(state, op) {
 
   const turfBonus = getDistrictStatus(state).controlledCount * 2;
   const prestigeBonus = Math.min(8, (state.prestigeCount || 0) * 2);
-  const total = op.baseChancePct + (bonusActive ? op.bonusPct : 0) + prestigeBonus + turfBonus;
+  const perks = getContactPerks(state);
+  const total = op.baseChancePct + (bonusActive ? op.bonusPct : 0) + prestigeBonus + turfBonus + perks.opsOddsBonusPct;
   return {
     chancePct: Math.min(95, total),
     bonusActive,
@@ -1027,7 +1051,9 @@ export function processDividends(state, nowMs) {
     perCycleCents += Math.round((posVal * rateBps) / 10000);
   }
 
-  const totalCents = perCycleCents * cycles;
+  const perks = getContactPerks(state);
+  const divMult = 1 + (perks.dividendBonusPct || 0) / 100;
+  const totalCents = Math.round(perCycleCents * cycles * divMult);
   if (totalCents <= 0) return { totalCents: 0, cycles };
 
   state.cashCents += totalCents;
@@ -1157,6 +1183,8 @@ export function getHustleMissions(state) {
   const h = syncHustleCycle(state);
   const rankIdx = getRankForNetWorth(getNetWorthCents(state));
   const scaleMult = Math.max(1, 1 + rankIdx + (state.prestigeCount || 0) * 2);
+  const perks = getContactPerks(state);
+  const hustleMult = 1 + (perks.hustleBonusPct || 0) / 100;
 
   const dTrades = Math.max(0, (state.stats?.totalTrades || 0) - (h.baseline?.trades || 0));
   const dClaims = Math.max(0, (state.stats?.claimsCount || 0) - (h.baseline?.claims || 0));
@@ -1173,7 +1201,7 @@ export function getHustleMissions(state) {
           target: 1,
           completed: dClaims >= 1,
           claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_claim`]),
-          rewardCents: 200_000 * scaleMult, // $2,000+
+          rewardCents: Math.round(200_000 * scaleMult * hustleMult), // $2,000+
         }
       : {
           id: `c${h.cycleIdx}_bazaar`,
@@ -1182,7 +1210,7 @@ export function getHustleMissions(state) {
           target: 1,
           completed: dBuys >= 1,
           claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_bazaar`]),
-          rewardCents: 200_000 * scaleMult,
+          rewardCents: Math.round(200_000 * scaleMult * hustleMult),
         };
 
   return [
@@ -1193,7 +1221,7 @@ export function getHustleMissions(state) {
       target: 3,
       completed: dTrades >= 3,
       claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_trades`]),
-      rewardCents: 250_000 * scaleMult,
+      rewardCents: Math.round(250_000 * scaleMult * hustleMult),
     },
     {
       id: `c${h.cycleIdx}_diversify`,
@@ -1202,7 +1230,7 @@ export function getHustleMissions(state) {
       target: 3,
       completed: activeHoldings >= 3,
       claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_diversify`]),
-      rewardCents: 300_000 * scaleMult,
+      rewardCents: Math.round(300_000 * scaleMult * hustleMult),
     },
     thirdMission,
   ];
@@ -1282,13 +1310,45 @@ export function markAllBurnerRead(state) {
 /**
  * Periodically spawns deterministic Burner messages from Leonida contacts every 10 ticks.
  */
+export function getContactPerks(state) {
+  const rep = state.burner?.rep || {};
+  const lucia = rep.lucia || 0;
+  const cal = rep.cal || 0;
+  const boobie = rep.boobie || 0;
+  const dre = rep.drequan || 0;
+  const raul = rep.raul || 0;
+  const brian = rep.brian || 0;
+
+  return {
+    heistOddsBonusPct: (lucia >= 25 ? 4 : 0) + (raul >= 25 ? 5 : 0),
+    heistHaulBonusPct: (lucia >= 75 ? 10 : 0) + (raul >= 75 ? 12 : 0),
+    heistHeatDiscountPct: lucia >= 50 ? 20 : 0,
+    luciaFreeCut: lucia >= 100,
+    weazelExactIntel: cal >= 25,
+    pumpFeeDiscountPct: cal >= 50 ? 15 : 0,
+    pumpCooldownReduction: cal >= 100 ? 2 : 0,
+    bribeDiscountPct: (cal >= 75 ? 25 : 0) + (raul >= 50 ? 25 : 0),
+    propGrossBonusPct: (boobie >= 25 ? 5 : 0) + (boobie >= 75 ? 10 : 0),
+    streetWashDiscountPct: boobie >= 100 ? 15 : boobie >= 50 ? 5 : 0,
+    racePayoutBonusPct: (dre >= 25 ? 6 : 0) + (dre >= 75 ? 12 : 0),
+    hustleBonusPct: dre >= 50 ? 15 : 0,
+    dividendBonusPct: dre >= 100 ? 10 : 0,
+    opsOddsBonusPct: raul >= 100 ? 8 : 0,
+    darkDropBonusPct: brian >= 25 ? 8 : 0,
+    upkeepDiscountPct: brian >= 50 ? 10 : 0,
+    tributeBonusPct: brian >= 75 ? 15 : 0,
+    extraHeatDecay: brian >= 100 ? 2 : 0,
+  };
+}
+
 export function syncBurnerMessages(state, nowMs) {
   if (!state.burner) {
     state.burner = {
       messages: [],
-      rep: { cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 },
+      rep: { lucia: 15, cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 },
       lastCycle: Math.floor((state.market?.tickIndex || 0) / BURNER_INTERVAL_TICKS),
       lastPingTick: {},
+      story: { chapterIdx: 0, choices: {}, completed: false },
     };
   }
 
@@ -1416,6 +1476,118 @@ export function resolveBurnerChoice(state, messageUid, choiceId, nowMs) {
 }
 
 // =========================================================
+// SEQUENTIAL GTA VI STORYLINE CHAPTERS & BLEETER SOCIAL FEED
+// =========================================================
+
+export function getActiveStoryChapter(state) {
+  const story = state.burner?.story || { chapterIdx: 0, choices: {}, completed: false };
+  if (story.completed || story.chapterIdx >= STORY_CHAPTERS.length) {
+    return { completed: true, chapter: null, lockedByRank: false, progress: STORY_CHAPTERS.length, total: STORY_CHAPTERS.length };
+  }
+  const ch = STORY_CHAPTERS[story.chapterIdx];
+  const rankIdx = getRankForNetWorth(getNetWorthCents(state));
+  const lockedByRank = rankIdx < ch.minRankIdx;
+  return {
+    completed: false,
+    chapter: ch,
+    lockedByRank,
+    requiredRankName: RANKS[ch.minRankIdx]?.name || '',
+    progress: story.chapterIdx,
+    total: STORY_CHAPTERS.length,
+  };
+}
+
+export function resolveStoryChoice(state, choiceId, nowMs = Date.now()) {
+  const info = getActiveStoryChapter(state);
+  if (info.completed || !info.chapter) return { ok: false, error: 'story_completed' };
+  if (info.lockedByRank) return { ok: false, error: 'rank_locked', requiredRankIdx: info.chapter.minRankIdx };
+
+  const ch = info.chapter;
+  const choice = ch.choices.find((c) => c.id === choiceId);
+  if (!choice) return { ok: false, error: 'invalid_choice' };
+
+  state.burner = state.burner || {};
+  state.burner.story = state.burner.story || { chapterIdx: 0, choices: {}, completed: false };
+  state.burner.rep = state.burner.rep || { lucia: 15, cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 };
+
+  if (choice.cashDeltaCents !== 0) {
+    state.cashCents = Math.max(0, state.cashCents + choice.cashDeltaCents);
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'story_chapter',
+      amountCents: choice.cashDeltaCents,
+      detail: `${ch.id} · ${choice.id}`,
+    });
+  }
+
+  state.heat = Math.max(0, Math.min(100, (state.heat || 0) + (choice.heatDelta || 0)));
+
+  for (const [cid, delta] of Object.entries(choice.repBoosts || {})) {
+    state.burner.rep[cid] = Math.max(0, Math.min(100, (state.burner.rep[cid] || 0) + delta));
+  }
+
+  state.burner.story.choices[ch.id] = choice.id;
+  state.burner.story.chapterIdx += 1;
+  if (state.burner.story.chapterIdx >= STORY_CHAPTERS.length) {
+    state.burner.story.completed = true;
+  }
+
+  pushBleeterPost(state, {
+    handle: '@LuciaC_Vice',
+    name: 'Lucia Caminos',
+    color: '#ff4d8d',
+    hr: `${ch.title.hr} — odrađeno! Vice City nikad ne spava.`,
+    en: `${ch.title.en} — done & dusted! Vice City never sleeps.`,
+    ts: nowMs,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    chapterId: ch.id,
+    choiceId: choice.id,
+    cashDeltaCents: choice.cashDeltaCents,
+    heatDelta: choice.heatDelta || 0,
+    storyCompleted: state.burner.story.completed,
+    ...unlocked,
+  };
+}
+
+export function pushBleeterPost(state, post) {
+  state.bleeterFeed = Array.isArray(state.bleeterFeed) ? state.bleeterFeed : [];
+  const item = {
+    id: `bl-${state.nextTxId++}`,
+    handle: post.handle || '@LeonidaWire',
+    name: post.name || 'Leonida Wire',
+    color: post.color || '#00e5c3',
+    hr: post.hr || post.text || '',
+    en: post.en || post.text || '',
+    ts: post.ts || Date.now(),
+  };
+  state.bleeterFeed.unshift(item);
+  if (state.bleeterFeed.length > 24) state.bleeterFeed.length = 24;
+  return item;
+}
+
+export function syncBleeterFeed(state, nowMs = Date.now()) {
+  state.bleeterFeed = Array.isArray(state.bleeterFeed) ? state.bleeterFeed : [];
+  if (state.bleeterFeed.length === 0) {
+    const seedPost = BLEETER_AMBIENT_POSTS[0];
+    pushBleeterPost(state, { ...seedPost, ts: nowMs - 60_000 });
+    pushBleeterPost(state, { ...BLEETER_AMBIENT_POSTS[2], ts: nowMs - 15_000 });
+  }
+  const tick = state.market?.tickIndex || 0;
+  if (tick % 12 === 0 && state.bleeterFeed.length > 0) {
+    const pick = BLEETER_AMBIENT_POSTS[hashMix32(state.saveSeed || 1, tick, 91) % BLEETER_AMBIENT_POSTS.length];
+    if (state.bleeterFeed[0]?.handle !== pick.handle) {
+      pushBleeterPost(state, { ...pick, ts: nowMs });
+    }
+  }
+  return state.bleeterFeed;
+}
+
+// =========================================================
 // WANTED HEAT, DIRTY CASH LAUNDERING & VCPD BRIBE
 // =========================================================
 
@@ -1426,7 +1598,9 @@ export function getWantedStars(state) {
 export function getBribeCostCents(state) {
   const heat = Math.max(0, state.heat || 0);
   if (heat <= 0) return 0;
-  return Math.max(100_000, Math.round(heat * 50_000));
+  const perks = getContactPerks(state);
+  const mult = Math.max(0.4, 1 - (perks.bribeDiscountPct || 0) / 100);
+  return Math.max(75_000, Math.round(heat * 50_000 * mult));
 }
 
 export function bribeAuthorities(state, nowMs) {
@@ -1456,7 +1630,9 @@ export function getLaunderFeePct(state) {
   const hasProperty = Object.keys(state.ownedItems || {}).some(
     (id) => CATALOG_MAP[id]?.category === 'properties'
   );
-  return hasProperty ? 0 : 15;
+  if (hasProperty) return 0;
+  const perks = getContactPerks(state);
+  return Math.max(0, 15 - (perks.streetWashDiscountPct || 0));
 }
 
 export function launderDirtyCash(state, amountCents, nowMs) {
@@ -1467,22 +1643,27 @@ export function launderDirtyCash(state, amountCents, nowMs) {
   }
 
   const feePct = getLaunderFeePct(state);
+  const hasCarwash = Boolean(state.ownedItems?.['prop-gellhorn-carwash']);
   const feeCents = Math.round((target * feePct) / 100);
-  const cleanCents = Math.max(0, target - feeCents);
+  const bonusCents = hasCarwash ? Math.round(target * 0.1) : 0;
+  const cleanCents = Math.max(0, target - feeCents + bonusCents);
 
   state.dirtyCashCents = available - target;
   state.cashCents += cleanCents;
+  if (hasCarwash) {
+    state.heat = Math.max(0, (state.heat || 0) - 4);
+  }
 
   appendLedger(state, {
     ts: nowMs,
     type: 'launder',
     amountCents: cleanCents,
-    detail: feePct === 0 ? '0% Property Wash' : '15% Street Cut',
+    detail: hasCarwash ? '+10% CarWash' : feePct === 0 ? '0% Property Wash' : `${feePct}% Street Cut`,
   });
 
   recordNetWorthSnapshot(state, nowMs);
   const unlocked = evaluateProgression(state);
-  return { ok: true, grossDirtyCents: target, feePct, feeCents, cleanCents, ...unlocked };
+  return { ok: true, grossDirtyCents: target, feePct, feeCents, bonusCents, cleanCents, ...unlocked };
 }
 
 export function decayHeatTick(state, ticks = 1) {
@@ -1491,46 +1672,119 @@ export function decayHeatTick(state, ticks = 1) {
   const propCount = Object.keys(state.ownedItems || {}).filter(
     (id) => CATALOG_MAP[id]?.category === 'properties'
   ).length;
-  const rate = propCount >= 2 ? 2 : 1;
+  const perks = getContactPerks(state);
+  const rate = (propCount >= 2 ? 2 : 1) + (perks.extraHeatDecay || 0);
   state.heat = Math.max(0, cur - rate * ticks);
   return state.heat;
 }
 
 // =========================================================
-// 3-STAGE HEIST PLANNER (Target -> Vehicle -> Gear)
+// MULTI-STAGE HEIST PLANNER (Target -> Approach -> Crew -> Gear -> Hack)
 // =========================================================
 
 export const HEISTS = [
   {
     id: 'heist_keys_vault',
+    tier: 'mid',
     stakeCents: 1_500_000, // $15,000
     haulCents: 8_500_000, // $85,000 dirty
     baseChancePct: 52,
     heatGain: 35,
+    marketShockTicker: 'JOH',
+    marketShockBps: 750,
   },
   {
     id: 'heist_starfish_yacht',
+    tier: 'high',
     stakeCents: 12_000_000, // $120,000
     haulCents: 58_000_000, // $580,000 dirty
     baseChancePct: 46,
     heatGain: 45,
+    marketShockTicker: 'A1A',
+    marketShockBps: 950,
   },
   {
     id: 'heist_vcia_gold',
+    tier: 'apex',
     stakeCents: 85_000_000, // $850,000
     haulCents: 420_000_000, // $4,200,000 dirty
     baseChancePct: 40,
     heatGain: 55,
+    marketShockTicker: 'BCK',
+    marketShockBps: 1250,
+  },
+  {
+    id: 'heist_hanks_waffles',
+    tier: 'starter',
+    stakeCents: 250_000, // $2,500
+    haulCents: 1_850_000, // $18,500 dirty
+    baseChancePct: 68,
+    heatGain: 18,
+    marketShockTicker: 'JOH',
+    marketShockBps: 500,
+  },
+  {
+    id: 'heist_gellhorn_pawn',
+    tier: 'early',
+    stakeCents: 650_000, // $6,500
+    haulCents: 4_200_000, // $42,000 dirty
+    baseChancePct: 60,
+    heatGain: 24,
+    marketShockTicker: 'GRP',
+    marketShockBps: 680,
+  },
+  {
+    id: 'heist_rialto_convoy',
+    tier: 'heavy',
+    stakeCents: 3_800_000, // $38,000
+    haulCents: 24_000_000, // $240,000 dirty
+    baseChancePct: 48,
+    heatGain: 40,
+    marketShockTicker: 'VPD',
+    marketShockBps: 1050,
   },
 ];
 export const HEIST_MAP = Object.fromEntries(HEISTS.map((h) => [h.id, h]));
 
+export const HEIST_CREW = [
+  { id: 'lucia', baseBonus: 6, cutPct: 8 },
+  { id: 'raul', baseBonus: 8, cutPct: 14 },
+  { id: 'cal', baseBonus: 5, cutPct: 9 },
+  { id: 'brian', baseBonus: 4, cutPct: 7 },
+];
+const HEIST_CREW_MAP = Object.fromEntries(HEIST_CREW.map((c) => [c.id, c]));
+
 const VEHICLE_RARITY_BONUS = { common: 8, rare: 12, epic: 16, legendary: 22 };
 const GEAR_RARITY_BONUS = { common: 6, rare: 9, epic: 12, legendary: 15 };
 
-export function getHeistOdds(state, heistId, vehicleId = null, wardrobeId = null) {
+function applyBawsaqStockShock(state, ticker, deltaBps) {
+  if (!ticker || !state.market?.prices?.[ticker]) return 0;
+  const cur = state.market.prices[ticker];
+  const next = Math.max(100, Math.round((cur * (10_000 + deltaBps)) / 10_000));
+  state.market.prices[ticker] = next;
+  if (Array.isArray(state.market.history1H?.[ticker])) {
+    state.market.history1H[ticker].push(next);
+    if (state.market.history1H[ticker].length > 240) state.market.history1H[ticker].shift();
+  }
+  return next - cur;
+}
+
+export function getHeistOdds(state, heistId, vehicleId = null, wardrobeId = null, opts = {}) {
   const heist = HEIST_MAP[heistId];
-  if (!heist) return { chancePct: 0, vehicleBonus: 0, gearBonus: 0, turfBonus: 0 };
+  if (!heist) {
+    return {
+      chancePct: 0,
+      vehicleBonus: 0,
+      gearBonus: 0,
+      turfBonus: 0,
+      tacticalBonus: 0,
+      approachBonus: 0,
+      crewBonus: 0,
+      hackBonusPct: 0,
+      crewCutPct: 0,
+      estimatedHaulCents: 0,
+    };
+  }
 
   let vehicleBonus = 0;
   if (vehicleId && state.ownedItems?.[vehicleId]) {
@@ -1548,13 +1802,83 @@ export function getHeistOdds(state, heistId, vehicleId = null, wardrobeId = null
     }
   }
 
+  let tacticalBonus = 0;
+  let tacticalHaulPct = 0;
+  let tacticalHeatCut = 0;
+  const tacticalGearId = opts?.tacticalGearId || null;
+  if (tacticalGearId && state.ownedItems?.[tacticalGearId]) {
+    const tItem = CATALOG_MAP[tacticalGearId];
+    if (tItem?.subcategory === 'heist_gear') {
+      tacticalBonus = tItem.tacticalBonusPct || 0;
+      tacticalHaulPct = tItem.haulBonusPct || 0;
+      tacticalHeatCut = tItem.heatReduction || 0;
+    }
+  }
+
+  const approach = opts?.approach === 'stealth' || opts?.approach === 'loud' ? opts.approach : 'standard';
+  const approachBonus = approach === 'stealth' ? 6 : approach === 'loud' ? -5 : 0;
+  const approachHaulPct = approach === 'stealth' ? -10 : approach === 'loud' ? 22 : 0;
+  const approachHeatDelta = approach === 'stealth' ? -6 : approach === 'loud' ? 10 : 0;
+
+  let crewBonus = 0;
+  let crewCutPct = 0;
+  const crewDef = opts?.crewId ? HEIST_CREW_MAP[opts.crewId] : null;
+  if (crewDef) {
+    const rep = state.burner?.rep?.[crewDef.id] || 0;
+    crewBonus = crewDef.baseBonus + Math.floor(rep / 25) * 2;
+    crewCutPct = crewDef.id === 'lucia' && getContactPerks(state).luciaFreeCut ? 0 : crewDef.cutPct;
+  }
+
+  const hackBonusPct = Math.max(0, Math.min(18, Math.round(Number(opts?.hackBonusPct || 0))));
   const turfBonus = getDistrictStatus(state).controlledCount * 2;
   const prestigeBonus = Math.min(8, (state.prestigeCount || 0) * 2);
-  const chancePct = Math.min(96, heist.baseChancePct + vehicleBonus + gearBonus + turfBonus + prestigeBonus);
-  return { chancePct, vehicleBonus, gearBonus, turfBonus };
+  const repPerkBonus = getContactPerks(state).heistOddsBonusPct || 0;
+
+  const chancePct = Math.max(
+    12,
+    Math.min(
+      96,
+      heist.baseChancePct +
+        vehicleBonus +
+        gearBonus +
+        tacticalBonus +
+        approachBonus +
+        crewBonus +
+        hackBonusPct +
+        turfBonus +
+        prestigeBonus +
+        repPerkBonus
+    )
+  );
+
+  const repHaulPct = getContactPerks(state).heistHaulBonusPct || 0;
+  const hackHaulPct = hackBonusPct > 0 ? Math.round(hackBonusPct * 1.1) : 0;
+  const grossHaul = Math.round(
+    heist.haulCents * (1 + (tacticalHaulPct + approachHaulPct + repHaulPct + hackHaulPct) / 100)
+  );
+  const estimatedHaulCents = Math.max(0, Math.round((grossHaul * (100 - crewCutPct)) / 100));
+
+  return {
+    chancePct,
+    vehicleBonus,
+    gearBonus,
+    turfBonus,
+    tacticalBonus,
+    approachBonus,
+    crewBonus,
+    hackBonusPct,
+    crewCutPct,
+    tacticalHeatCut,
+    approachHeatDelta,
+    estimatedHaulCents,
+  };
 }
 
-export function executeHeist(state, { heistId, vehicleId = null, wardrobeId = null }, nowMs) {
+export function executeHeist(
+  state,
+  { heistId, vehicleId = null, wardrobeId = null, approach = 'standard', crewId = null, tacticalGearId = null, hackBonusPct = 0 },
+  nowMs
+) {
   const heist = HEIST_MAP[heistId];
   if (!heist) return { ok: false, error: 'invalid_heist' };
   if ((state.heat || 0) >= 90) return { ok: false, error: 'heat_too_high' };
@@ -1571,12 +1895,23 @@ export function executeHeist(state, { heistId, vehicleId = null, wardrobeId = nu
       return { ok: false, error: 'invalid_wardrobe' };
     }
   }
+  if (tacticalGearId) {
+    const g = CATALOG_MAP[tacticalGearId];
+    if (!g || g.subcategory !== 'heist_gear' || !state.ownedItems?.[tacticalGearId]) {
+      return { ok: false, error: 'invalid_tactical_gear' };
+    }
+  }
 
   if (state.cashCents < heist.stakeCents) {
     return { ok: false, error: 'insufficient_funds', neededCents: heist.stakeCents - state.cashCents };
   }
 
-  const { chancePct } = getHeistOdds(state, heistId, vehicleId, wardrobeId);
+  const oddsInfo = getHeistOdds(state, heistId, vehicleId, wardrobeId, {
+    approach,
+    crewId,
+    tacticalGearId,
+    hackBonusPct,
+  });
   state.cashCents -= heist.stakeCents;
 
   appendLedger(state, {
@@ -1587,20 +1922,56 @@ export function executeHeist(state, { heistId, vehicleId = null, wardrobeId = nu
   });
 
   const tick = state.market?.tickIndex || 0;
-  const salt = (heist.id.length * 17) ^ ((vehicleId?.length || 0) * 31) ^ (wardrobeId?.length || 0);
+  const salt =
+    (heist.id.length * 17) ^
+    ((vehicleId?.length || 0) * 31) ^
+    (wardrobeId?.length || 0) ^
+    ((tacticalGearId?.length || 0) * 7) ^
+    ((crewId?.length || 0) * 13);
   const roll = hashMix32(state.saveSeed, tick + (state.nextTxId || 1), salt) % 100;
-  const won = roll < chancePct;
+  const won = roll < oddsInfo.chancePct;
 
-  state.heat = Math.min(100, (state.heat || 0) + heist.heatGain);
+  const perks = getContactPerks(state);
+  const rawHeat = Math.max(
+    4,
+    heist.heatGain + (oddsInfo.approachHeatDelta || 0) - (oddsInfo.tacticalHeatCut || 0)
+  );
+  const heatGain = Math.max(3, Math.round(rawHeat * (1 - (perks.heistHeatDiscountPct || 0) / 100)));
+  state.heat = Math.min(100, (state.heat || 0) + heatGain);
 
+  let haulCents = 0;
+  let marketShock = null;
   if (won) {
-    state.dirtyCashCents = (state.dirtyCashCents || 0) + heist.haulCents;
+    haulCents = oddsInfo.estimatedHaulCents;
+    state.dirtyCashCents = (state.dirtyCashCents || 0) + haulCents;
     state.stats.heistsWon = (state.stats.heistsWon || 0) + 1;
     appendLedger(state, {
       ts: nowMs,
       type: 'heist_win',
-      amountCents: heist.haulCents,
+      amountCents: haulCents,
       detail: heist.id,
+    });
+
+    if (crewId && state.burner?.rep?.[crewId] !== undefined) {
+      state.burner.rep[crewId] = Math.min(100, (state.burner.rep[crewId] || 0) + 6);
+    }
+
+    if (heist.marketShockTicker && heist.marketShockBps) {
+      const priceDeltaCents = applyBawsaqStockShock(state, heist.marketShockTicker, -heist.marketShockBps);
+      marketShock = {
+        ticker: heist.marketShockTicker,
+        dropBps: heist.marketShockBps,
+        priceDeltaCents,
+      };
+    }
+
+    pushBleeterPost(state, {
+      handle: '@WeazelLeonida',
+      name: 'Weazel Breaking',
+      color: '#f43f5e',
+      hr: `IZVANREDNO: Pljačka mete ${heist.marketShockTicker || 'Vice City'}! Dionica u padu, VCPD blokira mostove.`,
+      en: `BREAKING: Major hit linked to ${heist.marketShockTicker || 'Vice City'}! Stock slides as VCPD seals bridges.`,
+      ts: nowMs,
     });
   }
 
@@ -1609,17 +1980,22 @@ export function executeHeist(state, { heistId, vehicleId = null, wardrobeId = nu
   return {
     ok: true,
     won,
-    chancePct,
-    haulCents: won ? heist.haulCents : 0,
-    heatGain: heist.heatGain,
+    chancePct: oddsInfo.chancePct,
+    haulCents,
+    heatGain,
     heat: state.heat,
+    marketShock,
+    needsEscape: approach === 'loud' && won,
     ...unlocked,
   };
 }
 
 // =========================================================
-// DARKWEB · VICECOIN PUMP & DUMP MARKET
+// DARKWEB · VICECOIN MARKET (ANTI-EXPLOIT: COOLDOWN, SLIPPAGE & RUG PULLS)
 // =========================================================
+
+export const DARK_PUMP_COOLDOWN_TICKS = 6;
+export const DARK_PUMP_MAX_BOOST_TICKS = 6;
 
 export const DARK_COINS = [
   {
@@ -1629,7 +2005,7 @@ export const DARK_COINS = [
     minCents: 150,
     maxCents: 25_000,
     volBps: 950,
-    pumpCostCents: 500_000, // $5,000
+    pumpCostCents: 500_000, // $5,000 base
   },
   {
     symbol: 'GATOR',
@@ -1638,7 +2014,7 @@ export const DARK_COINS = [
     minCents: 30,
     maxCents: 12_000,
     volBps: 1450,
-    pumpCostCents: 250_000, // $2,500
+    pumpCostCents: 250_000, // $2,500 base
   },
   {
     symbol: 'BLOW',
@@ -1647,10 +2023,63 @@ export const DARK_COINS = [
     minCents: 2_500,
     maxCents: 250_000,
     volBps: 750,
-    pumpCostCents: 2_500_000, // $25,000
+    pumpCostCents: 2_500_000, // $25,000 base
   },
 ];
 export const DARK_COIN_MAP = Object.fromEntries(DARK_COINS.map((c) => [c.symbol, c]));
+
+export function getDarkPumpCostCents(state, symbol) {
+  const coin = DARK_COIN_MAP[symbol];
+  if (!coin) return 0;
+  const streak = Math.max(0, state.darkMarket?.pumpStreak?.[symbol] || 0);
+  const perks = getContactPerks(state);
+  const discountMult = 1 - (perks.pumpFeeDiscountPct || 0) / 100;
+  const streakMult = 1 + streak * 0.85;
+  return Math.max(100_000, Math.round(coin.pumpCostCents * streakMult * discountMult));
+}
+
+export function getDarkPumpStatus(state, symbol) {
+  const coin = DARK_COIN_MAP[symbol];
+  if (!coin) return { canPump: false, ticksLeft: 0, fedsFrozen: false, overheated: false, costCents: 0 };
+  const curTick = state.market?.tickIndex || 0;
+  const perks = getContactPerks(state);
+  const cooldownTicks = Math.max(2, DARK_PUMP_COOLDOWN_TICKS - (perks.pumpCooldownReduction || 0));
+  const lastPump = state.darkMarket?.lastPumpTick?.[symbol] ?? -999;
+  const ticksLeft = Math.max(0, lastPump + cooldownTicks - curTick);
+  const fedsFrozen = (state.heat || 0) >= 85;
+  const curPrice = state.darkMarket?.prices?.[symbol] || coin.basePriceCents;
+  const overheated = curPrice >= coin.basePriceCents * 2.1;
+  return {
+    canPump: ticksLeft === 0 && !fedsFrozen,
+    ticksLeft,
+    fedsFrozen,
+    overheated,
+    streak: state.darkMarket?.pumpStreak?.[symbol] || 0,
+    costCents: getDarkPumpCostCents(state, symbol),
+  };
+}
+
+export function getDarkTradeQuote(state, symbol, qty, side = 'buy') {
+  const coin = DARK_COIN_MAP[symbol];
+  const q = Math.floor(qty);
+  if (!coin || !Number.isInteger(q) || q <= 0) {
+    return { ok: false, slippageBps: 0, execPriceCents: 0, totalCents: 0 };
+  }
+  const basePrice = state.darkMarket?.prices?.[symbol] || coin.basePriceCents;
+  // Orders <= 150 units execute cleanly at spot; whale blocks incur thin-book slippage up to 18%
+  const slippageBps = q <= 150 ? 0 : Math.min(1800, Math.round(((q - 150) / 100) * 65));
+  const execPriceCents =
+    side === 'buy'
+      ? Math.round((basePrice * (10_000 + slippageBps)) / 10_000)
+      : Math.max(coin.minCents, Math.round((basePrice * (10_000 - slippageBps)) / 10_000));
+  return {
+    ok: true,
+    spotPriceCents: basePrice,
+    slippageBps,
+    execPriceCents,
+    totalCents: q * execPriceCents,
+  };
+}
 
 export function syncDarkMarketTick(state) {
   if (!state.darkMarket) {
@@ -1659,10 +2088,17 @@ export function syncDarkMarketTick(state) {
       history: { VICE: [1200], GATOR: [240], BLOW: [18500] },
       holdings: {},
       pumpBoosts: {},
+      lastPumpTick: {},
+      pumpStreak: {},
+      lastRugTick: {},
       lastTick: state.market?.tickIndex || 0,
     };
   }
   const dm = state.darkMarket;
+  dm.lastPumpTick = dm.lastPumpTick || {};
+  dm.pumpStreak = dm.pumpStreak || {};
+  dm.lastRugTick = dm.lastRugTick || {};
+
   const targetTick = state.market?.tickIndex || 0;
   const lastTick = dm.lastTick ?? targetTick;
   if (targetTick <= lastTick) return 0;
@@ -1675,15 +2111,31 @@ export function syncDarkMarketTick(state) {
       const h = hashMix32(state.saveSeed, t, coin.symbol.charCodeAt(0) * 13);
       const unit = (h % 2001) / 1000 - 1; // [-1, +1]
       const boostTicks = dm.pumpBoosts?.[coin.symbol] || 0;
-      const pumpDriftBps = boostTicks > 0 ? 850 : 0;
+      const pumpDriftBps = boostTicks > 0 ? 680 : 0;
       if (boostTicks > 0) dm.pumpBoosts[coin.symbol] = boostTicks - 1;
 
-      const revertBps = Math.round(((coin.basePriceCents - prev) / Math.max(1, prev)) * 450);
-      const deltaBps = Math.round(unit * coin.volBps) + pumpDriftBps + revertBps;
-      const next = Math.max(
-        coin.minCents,
-        Math.min(coin.maxCents, Math.round((prev * (10_000 + deltaBps)) / 10_000))
-      );
+      if (t % 8 === 0 && (dm.pumpStreak[coin.symbol] || 0) > 0 && boostTicks === 0) {
+        dm.pumpStreak[coin.symbol] = Math.max(0, dm.pumpStreak[coin.symbol] - 1);
+      }
+
+      // Rug-pull bubble crash risk when overheated (>2.15x base price)
+      let next;
+      const overheated = prev > coin.basePriceCents * 2.15;
+      const rugRoll = hashMix32(state.saveSeed, t + 77, coin.symbol.charCodeAt(0) * 29) % 100;
+      if (overheated && rugRoll < 26) {
+        const dropPct = 40 + (rugRoll % 18); // -40% to -57% rug pull
+        next = Math.max(coin.minCents, Math.round((prev * (100 - dropPct)) / 100));
+        dm.pumpBoosts[coin.symbol] = 0;
+        dm.pumpStreak[coin.symbol] = 0;
+        dm.lastRugTick[coin.symbol] = t;
+      } else {
+        const revertBps = Math.round(((coin.basePriceCents - prev) / Math.max(1, prev)) * 520);
+        const deltaBps = Math.round(unit * coin.volBps) + pumpDriftBps + revertBps;
+        next = Math.max(
+          coin.minCents,
+          Math.min(coin.maxCents, Math.round((prev * (10_000 + deltaBps)) / 10_000))
+        );
+      }
       dm.prices[coin.symbol] = next;
       dm.history[coin.symbol] = dm.history[coin.symbol] || [];
       dm.history[coin.symbol].push(next);
@@ -1700,8 +2152,8 @@ export function buyDarkCoin(state, symbol, qty, nowMs) {
   if (!coin) return { ok: false, error: 'invalid_coin' };
   if (!Number.isInteger(q) || q <= 0) return { ok: false, error: 'invalid_qty' };
 
-  const priceCents = state.darkMarket?.prices?.[symbol] || coin.basePriceCents;
-  const totalCostCents = q * priceCents;
+  const quote = getDarkTradeQuote(state, symbol, q, 'buy');
+  const totalCostCents = quote.totalCents;
   if (state.cashCents < totalCostCents) {
     return { ok: false, error: 'insufficient_funds', neededCents: totalCostCents - state.cashCents };
   }
@@ -1722,7 +2174,7 @@ export function buyDarkCoin(state, symbol, qty, nowMs) {
 
   recordNetWorthSnapshot(state, nowMs);
   const unlocked = evaluateProgression(state);
-  return { ok: true, symbol, qty: q, priceCents, totalCostCents, ...unlocked };
+  return { ok: true, symbol, qty: q, priceCents: quote.execPriceCents, slippageBps: quote.slippageBps, totalCostCents, ...unlocked };
 }
 
 export function sellDarkCoin(state, symbol, qty, nowMs) {
@@ -1734,8 +2186,8 @@ export function sellDarkCoin(state, symbol, qty, nowMs) {
   const existing = state.darkMarket?.holdings?.[symbol];
   if (!existing || existing.qty < q) return { ok: false, error: 'insufficient_shares' };
 
-  const priceCents = state.darkMarket?.prices?.[symbol] || coin.basePriceCents;
-  const proceedsCents = q * priceCents;
+  const quote = getDarkTradeQuote(state, symbol, q, 'sell');
+  const proceedsCents = quote.totalCents;
   const costSold =
     q === existing.qty ? existing.totalCostCents : Math.round((existing.totalCostCents * q) / existing.qty);
   const profitCents = proceedsCents - costSold;
@@ -1759,22 +2211,40 @@ export function sellDarkCoin(state, symbol, qty, nowMs) {
 
   recordNetWorthSnapshot(state, nowMs);
   const unlocked = evaluateProgression(state);
-  return { ok: true, symbol, qty: q, priceCents, proceedsCents, profitCents, ...unlocked };
+  return { ok: true, symbol, qty: q, priceCents: quote.execPriceCents, slippageBps: quote.slippageBps, proceedsCents, profitCents, ...unlocked };
 }
 
 export function pumpDarkCoin(state, symbol, nowMs) {
   const coin = DARK_COIN_MAP[symbol];
   if (!coin) return { ok: false, error: 'invalid_coin' };
-  if (state.cashCents < coin.pumpCostCents) {
-    return { ok: false, error: 'insufficient_funds', neededCents: coin.pumpCostCents - state.cashCents };
+
+  const pumpStatus = getDarkPumpStatus(state, symbol);
+  if (pumpStatus.fedsFrozen) {
+    return { ok: false, error: 'feds_freeze' };
+  }
+  if (pumpStatus.ticksLeft > 0) {
+    return { ok: false, error: 'pump_cooldown', ticksLeft: pumpStatus.ticksLeft };
   }
 
-  state.cashCents -= coin.pumpCostCents;
+  const costCents = pumpStatus.costCents;
+  if (state.cashCents < costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
+  }
+
+  state.cashCents -= costCents;
   state.darkMarket.pumpBoosts = state.darkMarket.pumpBoosts || {};
-  state.darkMarket.pumpBoosts[symbol] = (state.darkMarket.pumpBoosts[symbol] || 0) + 4;
+  state.darkMarket.lastPumpTick = state.darkMarket.lastPumpTick || {};
+  state.darkMarket.pumpStreak = state.darkMarket.pumpStreak || {};
+
+  state.darkMarket.pumpBoosts[symbol] = Math.min(
+    DARK_PUMP_MAX_BOOST_TICKS,
+    (state.darkMarket.pumpBoosts[symbol] || 0) + 4
+  );
+  state.darkMarket.lastPumpTick[symbol] = state.market?.tickIndex || 0;
+  state.darkMarket.pumpStreak[symbol] = (state.darkMarket.pumpStreak[symbol] || 0) + 1;
 
   const cur = state.darkMarket.prices[symbol] || coin.basePriceCents;
-  const spiked = Math.min(coin.maxCents, Math.round(cur * 1.08));
+  const spiked = Math.min(coin.maxCents, Math.round(cur * 1.07));
   state.darkMarket.prices[symbol] = spiked;
   state.darkMarket.history[symbol] = state.darkMarket.history[symbol] || [cur];
   state.darkMarket.history[symbol].push(spiked);
@@ -1785,13 +2255,13 @@ export function pumpDarkCoin(state, symbol, nowMs) {
   appendLedger(state, {
     ts: nowMs,
     type: 'dark_pump',
-    amountCents: -coin.pumpCostCents,
+    amountCents: -costCents,
     detail: `${symbol} BOT PUMP`,
   });
 
   recordNetWorthSnapshot(state, nowMs);
   const unlocked = evaluateProgression(state);
-  return { ok: true, symbol, priceCents: spiked, boostTicks: state.darkMarket.pumpBoosts[symbol], ...unlocked };
+  return { ok: true, symbol, priceCents: spiked, costCents, boostTicks: state.darkMarket.pumpBoosts[symbol], ...unlocked };
 }
 
 // =========================================================
@@ -1909,6 +2379,7 @@ export const STREET_RACE_TRACKS = [
     minSpeed: 0,
     durationSec: 18,
     trafficSpeed: 1.0,
+    biome: 'vice_beach',
   },
   {
     id: 'grassrivers_run',
@@ -1919,6 +2390,7 @@ export const STREET_RACE_TRACKS = [
     minSpeed: 210,
     durationSec: 20,
     trafficSpeed: 1.24,
+    biome: 'grassrivers',
   },
   {
     id: 'starfish_blitz',
@@ -1929,12 +2401,104 @@ export const STREET_RACE_TRACKS = [
     minSpeed: 280,
     durationSec: 22,
     trafficSpeed: 1.48,
+    biome: 'starfish',
+  },
+  {
+    id: 'keys_overseas',
+    stakeCents: 500_000, // $5,000
+    baseRewardCents: 1_450_000, // $14,500
+    cashPickupUnitCents: 120_000, // $1,200
+    heatGain: 6,
+    minSpeed: 245,
+    durationSec: 22,
+    trafficSpeed: 1.32,
+    biome: 'keys',
+  },
+  {
+    id: 'gellhorn_highway',
+    stakeCents: 4_000_000, // $40,000
+    baseRewardCents: 11_000_000, // $110,000
+    cashPickupUnitCents: 500_000, // $5,000
+    heatGain: 10,
+    minSpeed: 315,
+    durationSec: 24,
+    trafficSpeed: 1.62,
+    biome: 'gellhorn',
   },
 ];
 
 export const STREET_RACE_TRACK_MAP = Object.fromEntries(STREET_RACE_TRACKS.map((tr) => [tr.id, tr]));
 
-export function getVehicleRaceProfile(item = null) {
+export const VEHICLE_UPGRADE_PARTS = ['turbo', 'armor', 'nitro', 'tires'];
+export const MAX_VEHICLE_UPGRADE_LEVEL = 3;
+export const UNDERGLOW_COLORS = ['#ff4d8d', '#00e5c3', '#fbbf24', '#a855f7', '#38bdf8', '#34d399'];
+
+export function getVehicleUpgradeCostCents(vehicleId, part, currentLvl = 0) {
+  const item = CATALOG_MAP[vehicleId];
+  if (!item || item.category !== 'vehicles' || !VEHICLE_UPGRADE_PARTS.includes(part)) return 0;
+  const lvl = Math.max(0, Math.round(currentLvl));
+  if (lvl >= MAX_VEHICLE_UPGRADE_LEVEL) return 0;
+  return Math.max(150_000, Math.round(item.priceCents * 0.12 * (lvl + 1)));
+}
+
+export function upgradeVehiclePart(state, vehicleId, part, nowMs = Date.now()) {
+  if (!state.ownedItems?.[vehicleId]) return { ok: false, error: 'not_owned' };
+  const item = CATALOG_MAP[vehicleId];
+  if (!item || item.category !== 'vehicles') return { ok: false, error: 'invalid_vehicle' };
+  if (!VEHICLE_UPGRADE_PARTS.includes(part)) return { ok: false, error: 'invalid_part' };
+
+  state.vehicleTuning = state.vehicleTuning || {};
+  const tuning = state.vehicleTuning[vehicleId] || { turbo: 0, armor: 0, nitro: 0, tires: 0, underglow: null };
+  const curLvl = tuning[part] || 0;
+  if (curLvl >= MAX_VEHICLE_UPGRADE_LEVEL) return { ok: false, error: 'max_level' };
+
+  const costCents = getVehicleUpgradeCostCents(vehicleId, part, curLvl);
+  if (state.cashCents < costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
+  }
+
+  state.cashCents -= costCents;
+  tuning[part] = curLvl + 1;
+  state.vehicleTuning[vehicleId] = tuning;
+  state.ownedItems[vehicleId].upgradeInvestedCents =
+    (state.ownedItems[vehicleId].upgradeInvestedCents || 0) + costCents;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'vehicle_tuning',
+    amountCents: -costCents,
+    detail: `${vehicleId} · ${part.toUpperCase()} Lv.${tuning[part]}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, vehicleId, part, level: tuning[part], costCents, tuning, ...unlocked };
+}
+
+export function setVehicleUnderglow(state, vehicleId, color, nowMs = Date.now()) {
+  if (!state.ownedItems?.[vehicleId]) return { ok: false, error: 'not_owned' };
+  if (color && !UNDERGLOW_COLORS.includes(color)) return { ok: false, error: 'invalid_color' };
+  state.vehicleTuning = state.vehicleTuning || {};
+  const tuning = state.vehicleTuning[vehicleId] || { turbo: 0, armor: 0, nitro: 0, tires: 0, underglow: null };
+  const costCents = tuning.underglow ? 0 : 120_000; // $1,200 initial neon kit install, free color swaps afterwards
+  if (costCents > 0 && state.cashCents < costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
+  }
+  if (costCents > 0) {
+    state.cashCents -= costCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'vehicle_tuning',
+      amountCents: -costCents,
+      detail: `${vehicleId} · NEON`,
+    });
+  }
+  tuning.underglow = color || null;
+  state.vehicleTuning[vehicleId] = tuning;
+  return { ok: true, underglow: tuning.underglow, costCents };
+}
+
+export function getVehicleRaceProfile(item = null, tuning = null) {
   if (!item || item.category !== 'vehicles') {
     return {
       isRental: true,
@@ -1944,15 +2508,26 @@ export function getVehicleRaceProfile(item = null) {
       payoutMult: 1.0,
       maxShield: 2,
       handling: 1.0,
+      nitroMult: 1.0,
+      turboLvl: 0,
+      underglow: null,
       colors: ['#38bdf8', '#0ea5e9'],
     };
   }
-  const speed = Math.max(120, Number(item.specs?.speed || 200));
-  const power = Math.max(100, Number(item.specs?.power || 240));
-  const rawMult = 1 + Math.max(0, speed - 155) / 215;
-  const payoutMult = Number(Math.min(3.25, rawMult).toFixed(2));
-  const maxShield = item.rarity === 'legendary' || item.id === 'veh-aegis-monolith' ? 3 : 2;
-  const handling = Number(Math.min(1.8, 1.0 + (speed / 440) * 0.55).toFixed(2));
+  const t = tuning || {};
+  const turboLvl = Math.max(0, Math.min(3, t.turbo || 0));
+  const armorLvl = Math.max(0, Math.min(3, t.armor || 0));
+  const nitroLvl = Math.max(0, Math.min(3, t.nitro || 0));
+  const tiresLvl = Math.max(0, Math.min(3, t.tires || 0));
+
+  const speed = Math.max(120, Number(item.specs?.speed || 200)) + turboLvl * 18;
+  const power = Math.max(100, Number(item.specs?.power || 240)) + turboLvl * 65;
+  const rawMult = 1 + Math.max(0, speed - 155) / 215 + nitroLvl * 0.08;
+  const payoutMult = Number(Math.min(3.85, rawMult).toFixed(2));
+  const baseShield = item.rarity === 'legendary' || item.id === 'veh-aegis-monolith' ? 3 : 2;
+  const maxShield = Math.min(4, baseShield + (armorLvl >= 2 ? 1 : 0));
+  const handling = Number(Math.min(2.15, 1.0 + (speed / 440) * 0.55 + tiresLvl * 0.14).toFixed(2));
+  const nitroMult = Number((1 + nitroLvl * 0.18).toFixed(2));
   return {
     isRental: false,
     id: item.id,
@@ -1961,6 +2536,9 @@ export function getVehicleRaceProfile(item = null) {
     payoutMult,
     maxShield,
     handling,
+    nitroMult,
+    turboLvl,
+    underglow: t.underglow || null,
     colors: item.art?.colors || ['#ff4d8d', '#00e5c3'],
   };
 }
@@ -1976,7 +2554,7 @@ export function startStreetRunStake(state, trackId, vehicleId = null, nowMs = Da
     if (!item || item.category !== 'vehicles') return { ok: false, error: 'invalid_vehicle' };
   }
 
-  const profile = getVehicleRaceProfile(item);
+  const profile = getVehicleRaceProfile(item, vehicleId ? state.vehicleTuning?.[vehicleId] : null);
   if (profile.speed < track.minSpeed) {
     return { ok: false, error: 'vehicle_too_slow', minSpeed: track.minSpeed };
   }
@@ -2006,7 +2584,9 @@ export function resolveStreetRun(
   if (!track) return { ok: false, error: 'unknown_track' };
 
   const item = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
-  const profile = getVehicleRaceProfile(item);
+  const profile = getVehicleRaceProfile(item, vehicleId ? state.vehicleTuning?.[vehicleId] : null);
+  const perks = getContactPerks(state);
+  const raceBonusMult = 1 + (perks.racePayoutBonusPct || 0) / 100;
 
   const safePicked = Math.max(0, Math.round(Number(cashPickedCents) || 0));
   const safeNearMiss = Math.max(0, Math.round(Number(nearMisses) || 0));
@@ -2014,7 +2594,7 @@ export function resolveStreetRun(
   let payoutCents = 0;
   if (won) {
     const nearMissBonus = Math.round(safeNearMiss * (track.cashPickupUnitCents * 0.6));
-    payoutCents = Math.round((track.baseRewardCents + safePicked + nearMissBonus) * profile.payoutMult);
+    payoutCents = Math.round((track.baseRewardCents + safePicked + nearMissBonus) * profile.payoutMult * raceBonusMult);
     state.stats = state.stats || {};
     state.stats.racesWon = (state.stats.racesWon || 0) + 1;
   } else {
@@ -2046,8 +2626,62 @@ export function resolveStreetRun(
   };
 }
 
+export function resolvePoliceEscape(
+  state,
+  { vehicleId = null, won = false, cashPickedCents = 0, nearMisses = 0 },
+  nowMs = Date.now()
+) {
+  const item = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
+  const profile = getVehicleRaceProfile(item, vehicleId ? state.vehicleTuning?.[vehicleId] : null);
+  const safePicked = Math.max(0, Math.round(Number(cashPickedCents) || 0));
+  const safeNearMiss = Math.max(0, Math.round(Number(nearMisses) || 0));
+
+  const heatCleared = won ? 45 + Math.min(15, safeNearMiss * 3) : 12;
+  const prevHeat = state.heat || 0;
+  state.heat = Math.max(0, prevHeat - heatCleared);
+  const actualCleared = prevHeat - state.heat;
+
+  const payoutCents = won
+    ? Math.round((safePicked + 150_000 + safeNearMiss * 45_000) * profile.payoutMult)
+    : Math.round(safePicked * 0.5);
+
+  if (payoutCents > 0) {
+    state.cashCents += payoutCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'vcpd_escape',
+      amountCents: payoutCents,
+      detail: won ? 'EVADED VCPD' : 'PARTIAL ESCAPE',
+    });
+  }
+
+  if (won) {
+    state.stats = state.stats || {};
+    state.stats.escapesWon = (state.stats.escapesWon || 0) + 1;
+    pushBleeterPost(state, {
+      handle: '@VCPD_Scanner',
+      name: 'VCPD Dispatch',
+      color: '#38bdf8',
+      hr: 'Sva vozila izgubila vizualni kontakt s osumnjičenikom na autocesti I-97.',
+      en: 'All pursuit units lost visual on suspect vehicle northbound on I-97.',
+      ts: nowMs,
+    });
+  }
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won: Boolean(won),
+    heatCleared: actualCleared,
+    heat: state.heat,
+    payoutCents,
+    ...unlocked,
+  };
+}
+
 // =========================================================
-// PHASE 2: TURF TRIBUTE, WEAZEL FACT-CHECK, DARK DROPS & TAPE
+// PHASE 2 & 4: TURF TRIBUTE, RIVAL TURF RAIDS, CONTRACTS
 // =========================================================
 
 export const TURF_TRIBUTE_COOLDOWN_TICKS = 16;
@@ -2061,8 +2695,10 @@ export function getDistrictTributeStatus(state, districtId) {
   const lastTick = state.turfCooldowns?.[districtId] ?? -999;
   const ticksLeft = Math.max(0, lastTick + TURF_TRIBUTE_COOLDOWN_TICKS - curTick);
   const rankIdx = getRankForNetWorth(getNetWorthCents(state));
+  const perks = getContactPerks(state);
+  const basePayout = 150_000 * dist.influence + 50_000 * (rankIdx + 1);
   const payoutCents = dist.controlled
-    ? 150_000 * dist.influence + 50_000 * (rankIdx + 1)
+    ? Math.round(basePayout * (1 + (perks.tributeBonusPct || 0) / 100))
     : 0;
 
   return {
@@ -2100,6 +2736,140 @@ export function collectDistrictTribute(state, districtId, nowMs = Date.now()) {
   return { ok: true, districtId, payoutCents: status.payoutCents, heatGain: 2, ...unlocked };
 }
 
+export function syncTurfRaid(state, nowMs = Date.now()) {
+  const curTick = state.market?.tickIndex || 0;
+  const controlled = getDistrictStatus(state).districts.filter((d) => d.controlled);
+
+  if (state.turfRaid) {
+    if (curTick >= state.turfRaid.expiresTick) {
+      // Unresolved expired raid loses tribute for 1 cycle
+      const dId = state.turfRaid.districtId;
+      state.turfCooldowns = state.turfCooldowns || {};
+      state.turfCooldowns[dId] = curTick;
+      state.turfRaid = null;
+    }
+    return state.turfRaid;
+  }
+
+  if (controlled.length === 0) return null;
+  const lastCheck = state.lastTurfRaidCheckTick ?? curTick;
+  if (curTick - lastCheck < 28) return null;
+
+  state.lastTurfRaidCheckTick = curTick;
+  const roll = hashMix32(state.saveSeed || 1337, curTick, 404) % 100;
+  if (roll < 35) {
+    const target = controlled[roll % controlled.length];
+    state.turfRaid = {
+      id: `raid-${curTick}`,
+      districtId: target.id,
+      startedTick: curTick,
+      expiresTick: curTick + 14,
+      defendCostCents: 180_000 * target.influence,
+      rewardCents: 420_000 * target.influence,
+    };
+    pushBleeterPost(state, {
+      handle: '@LeonidaStreetWatch',
+      name: 'Turf Alert',
+      color: '#fb923c',
+      hr: `Rivalski kartel pokušava preuzeti kontrolu u zoni ${target.id.replace('_', ' ')}!`,
+      en: `Rival crew spotted testing turf borders in ${target.id.replace('_', ' ')}!`,
+      ts: nowMs,
+    });
+  }
+  return state.turfRaid;
+}
+
+export function resolveTurfRaid(state, { won = true, payEnforcers = false }, nowMs = Date.now()) {
+  const raid = state.turfRaid;
+  if (!raid) return { ok: false, error: 'no_active_raid' };
+
+  if (payEnforcers) {
+    if (state.cashCents < raid.defendCostCents) {
+      return { ok: false, error: 'insufficient_funds', neededCents: raid.defendCostCents - state.cashCents };
+    }
+    state.cashCents -= raid.defendCostCents;
+    state.turfRaid = null;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'turf_defense',
+      amountCents: -raid.defendCostCents,
+      detail: raid.districtId,
+    });
+    return { ok: true, defended: true, costCents: raid.defendCostCents, rewardCents: 0 };
+  }
+
+  state.turfRaid = null;
+  if (won) {
+    state.cashCents += raid.rewardCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'turf_defense',
+      amountCents: raid.rewardCents,
+      detail: `${raid.districtId} · DEFENDED`,
+    });
+    recordNetWorthSnapshot(state, nowMs);
+    const unlocked = evaluateProgression(state);
+    return { ok: true, defended: true, rewardCents: raid.rewardCents, ...unlocked };
+  }
+
+  const curTick = state.market?.tickIndex || 0;
+  state.turfCooldowns = state.turfCooldowns || {};
+  state.turfCooldowns[raid.districtId] = curTick;
+  return { ok: true, defended: false, rewardCents: 0 };
+}
+
+export const SYNDICATE_CONTRACTS = [
+  { id: 'con_heists_3', metric: 'heistsWon', target: 3, rewardCents: 2_500_000 },
+  { id: 'con_races_5', metric: 'racesWon', target: 5, rewardCents: 1_800_000 },
+  { id: 'con_turf_3', metric: 'controlledTurfs', target: 3, rewardCents: 8_500_000 },
+  { id: 'con_escapes_2', metric: 'escapesWon', target: 2, rewardCents: 3_200_000 },
+  { id: 'con_story_all', metric: 'storyChapters', target: 4, rewardCents: 12_000_000 },
+  { id: 'con_turf_7', metric: 'controlledTurfs', target: 7, rewardCents: 50_000_000 },
+];
+
+export function getSyndicateContracts(state) {
+  const claimed = state.contracts?.claimedIds || {};
+  const controlledTurfs = getDistrictStatus(state).controlledCount;
+  const storyChapters = state.burner?.story?.chapterIdx || 0;
+
+  return SYNDICATE_CONTRACTS.map((c) => {
+    let progress = 0;
+    if (c.metric === 'controlledTurfs') progress = controlledTurfs;
+    else if (c.metric === 'storyChapters') progress = storyChapters;
+    else progress = state.stats?.[c.metric] || 0;
+
+    return {
+      ...c,
+      progress: Math.min(c.target, progress),
+      completed: progress >= c.target,
+      claimed: Boolean(claimed[c.id]),
+    };
+  });
+}
+
+export function claimContractReward(state, contractId, nowMs = Date.now()) {
+  const list = getSyndicateContracts(state);
+  const c = list.find((x) => x.id === contractId);
+  if (!c) return { ok: false, error: 'not_found' };
+  if (!c.completed) return { ok: false, error: 'not_completed' };
+  if (c.claimed) return { ok: false, error: 'already_claimed' };
+
+  state.contracts = state.contracts || { claimedIds: {} };
+  state.contracts.claimedIds[contractId] = nowMs;
+  state.cashCents += c.rewardCents;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'contract_reward',
+    amountCents: c.rewardCents,
+    detail: contractId,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, contractId, rewardCents: c.rewardCents, ...unlocked };
+}
+
 export const WEAZEL_FACTCHECK_COST_CENTS = 75_000; // $750 (Free at Weazel Wire Pro II+)
 
 export function verifyWeazelRumor(state, eventId, nowMs = Date.now()) {
@@ -2123,7 +2893,8 @@ export function verifyWeazelRumor(state, eventId, nowMs = Date.now()) {
   }
 
   const wireLvl = getNewsWireLevel(state);
-  const costCents = wireLvl >= 2 ? 0 : WEAZEL_FACTCHECK_COST_CENTS;
+  const perks = getContactPerks(state);
+  const costCents = wireLvl >= 2 || perks.weazelExactIntel ? 0 : WEAZEL_FACTCHECK_COST_CENTS;
   if (state.cashCents < costCents) {
     return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
   }
@@ -2224,7 +2995,9 @@ export function executeDarkDrop(state, dropId, nowMs = Date.now()) {
   let payoutCents = 0;
   let washedBonusCents = 0;
   if (won) {
-    payoutCents = drop.rewardCents;
+    const perks = getContactPerks(state);
+    const dropMult = 1 + (perks.darkDropBonusPct || 0) / 100;
+    payoutCents = Math.round(drop.rewardCents * dropMult);
     if (drop.id === 'drop_wash_pass' && (state.dirtyCashCents || 0) > 0) {
       const washAmt = Math.min(state.dirtyCashCents, 1_500_000);
       state.dirtyCashCents -= washAmt;

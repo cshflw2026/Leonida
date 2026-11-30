@@ -3,8 +3,8 @@
 import { STARTING_CASH_CENTS } from './money.js';
 import { createMarketState, advanceMarketTicks } from './market.js';
 
-export const SAVE_SCHEMA_VERSION = 1;
-export const APP_VERSION = '1.0.0';
+export const SAVE_SCHEMA_VERSION = 2;
+export const APP_VERSION = '2.0.0';
 export const WARMUP_TICKS = 1200; // ~5 hours of 15s ticks so 1H/1D charts start rich
 
 /**
@@ -36,21 +36,30 @@ export function createInitialState(seed, nowMs = Date.now()) {
     shortPositions: {},
     ownedItems: {},
     equipped: {},
+    vehicleTuning: {},
     watchlist: ['VPD', 'JOH', 'BTP'],
     limitOrders: [],
     activeOps: [],
     lastDividendCycle: Math.floor(WARMUP_TICKS / 16),
     burner: {
       messages: [],
-      rep: { cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 },
+      rep: { lucia: 15, cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 },
       lastCycle: Math.floor(WARMUP_TICKS / 10),
       lastPingTick: {},
+      story: {
+        chapterIdx: 0,
+        choices: {},
+        completed: false,
+      },
     },
     darkMarket: {
       prices: { VICE: 1200, GATOR: 240, BLOW: 18500 },
       history: { VICE: [1200], GATOR: [240], BLOW: [18500] },
       holdings: {},
       pumpBoosts: {},
+      lastPumpTick: {},
+      pumpStreak: {},
+      lastRugTick: {},
       lastTick: WARMUP_TICKS,
     },
     hustle: {
@@ -58,7 +67,13 @@ export function createInitialState(seed, nowMs = Date.now()) {
       baseline: { trades: 0, claims: 0, buys: 0 },
       claimedIds: {},
     },
+    contracts: {
+      claimedIds: {},
+    },
+    bleeterFeed: [],
     turfCooldowns: {},
+    turfRaid: null,
+    lastTurfRaidCheckTick: WARMUP_TICKS,
     verifiedRumors: {},
     darkDropsClaimed: {},
     achievements: {},
@@ -75,6 +90,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
       burnerDeals: 0,
       heistsWon: 0,
       racesWon: 0,
+      escapesWon: 0,
     },
     ledger: [],
     netWorthHistory: [{ ts: nowMs, value: STARTING_CASH_CENTS }],
@@ -105,6 +121,7 @@ export function migrateSaveState(raw) {
   }
 
   const state = structuredClone(raw);
+  state.schemaVersion = SAVE_SCHEMA_VERSION;
 
   // Ensure integer cents & safe defaults
   state.cashCents = Math.max(0, Math.round(Number(state.cashCents ?? 0)));
@@ -119,6 +136,7 @@ export function migrateSaveState(raw) {
   state.shortPositions = state.shortPositions && typeof state.shortPositions === 'object' ? state.shortPositions : {};
   state.ownedItems = state.ownedItems && typeof state.ownedItems === 'object' ? state.ownedItems : {};
   state.equipped = state.equipped && typeof state.equipped === 'object' ? state.equipped : {};
+  state.vehicleTuning = state.vehicleTuning && typeof state.vehicleTuning === 'object' ? state.vehicleTuning : {};
   state.watchlist = Array.isArray(state.watchlist) ? state.watchlist : [];
   state.limitOrders = Array.isArray(state.limitOrders)
     ? state.limitOrders.filter(
@@ -144,10 +162,13 @@ export function migrateSaveState(raw) {
   state.lastDividendCycle = Number.isInteger(state.lastDividendCycle)
     ? state.lastDividendCycle
     : Math.floor((state.market?.tickIndex || 0) / 16);
+
   const rawBurner = state.burner && typeof state.burner === 'object' ? state.burner : {};
+  const rawStory = rawBurner.story && typeof rawBurner.story === 'object' ? rawBurner.story : {};
   state.burner = {
     messages: Array.isArray(rawBurner.messages) ? rawBurner.messages.slice(0, 24) : [],
     rep: {
+      lucia: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.lucia ?? 15)))),
       cal: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.cal ?? 10)))),
       boobie: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.boobie ?? 5)))),
       drequan: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.drequan ?? 5)))),
@@ -158,7 +179,13 @@ export function migrateSaveState(raw) {
       ? rawBurner.lastCycle
       : Math.floor((state.market?.tickIndex || 0) / 10),
     lastPingTick: rawBurner.lastPingTick && typeof rawBurner.lastPingTick === 'object' ? rawBurner.lastPingTick : {},
+    story: {
+      chapterIdx: Math.max(0, Math.round(Number(rawStory.chapterIdx ?? 0))),
+      choices: rawStory.choices && typeof rawStory.choices === 'object' ? rawStory.choices : {},
+      completed: Boolean(rawStory.completed),
+    },
   };
+
   const rawDark = state.darkMarket && typeof state.darkMarket === 'object' ? state.darkMarket : {};
   state.darkMarket = {
     prices: {
@@ -173,8 +200,12 @@ export function migrateSaveState(raw) {
     },
     holdings: rawDark.holdings && typeof rawDark.holdings === 'object' ? rawDark.holdings : {},
     pumpBoosts: rawDark.pumpBoosts && typeof rawDark.pumpBoosts === 'object' ? rawDark.pumpBoosts : {},
+    lastPumpTick: rawDark.lastPumpTick && typeof rawDark.lastPumpTick === 'object' ? rawDark.lastPumpTick : {},
+    pumpStreak: rawDark.pumpStreak && typeof rawDark.pumpStreak === 'object' ? rawDark.pumpStreak : {},
+    lastRugTick: rawDark.lastRugTick && typeof rawDark.lastRugTick === 'object' ? rawDark.lastRugTick : {},
     lastTick: Number.isInteger(rawDark.lastTick) ? rawDark.lastTick : state.market?.tickIndex || 0,
   };
+
   state.hustle =
     state.hustle && typeof state.hustle === 'object'
       ? {
@@ -190,7 +221,23 @@ export function migrateSaveState(raw) {
               : {},
         }
       : { cycleIdx: -1, baseline: { trades: 0, claims: 0, buys: 0 }, claimedIds: {} };
+
+  state.contracts =
+    state.contracts && typeof state.contracts === 'object'
+      ? {
+          claimedIds:
+            state.contracts.claimedIds && typeof state.contracts.claimedIds === 'object'
+              ? state.contracts.claimedIds
+              : {},
+        }
+      : { claimedIds: {} };
+
+  state.bleeterFeed = Array.isArray(state.bleeterFeed) ? state.bleeterFeed.slice(0, 24) : [];
   state.turfCooldowns = state.turfCooldowns && typeof state.turfCooldowns === 'object' ? state.turfCooldowns : {};
+  state.turfRaid = state.turfRaid && typeof state.turfRaid === 'object' ? state.turfRaid : null;
+  state.lastTurfRaidCheckTick = Number.isInteger(state.lastTurfRaidCheckTick)
+    ? state.lastTurfRaidCheckTick
+    : state.market?.tickIndex || 0;
   state.verifiedRumors = state.verifiedRumors && typeof state.verifiedRumors === 'object' ? state.verifiedRumors : {};
   state.darkDropsClaimed = state.darkDropsClaimed && typeof state.darkDropsClaimed === 'object' ? state.darkDropsClaimed : {};
   state.achievements = state.achievements && typeof state.achievements === 'object' ? state.achievements : {};
@@ -202,6 +249,7 @@ export function migrateSaveState(raw) {
   };
   state.stats = state.stats && typeof state.stats === 'object' ? state.stats : { totalTrades: 0, bestTradeProfitCents: 0, claimsCount: 0 };
   state.stats.racesWon = Math.max(0, Math.round(Number(state.stats.racesWon ?? 0)));
+  state.stats.escapesWon = Math.max(0, Math.round(Number(state.stats.escapesWon ?? 0)));
   state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
   state.netWorthHistory = Array.isArray(state.netWorthHistory) ? state.netWorthHistory : [{ ts: Date.now(), value: state.cashCents }];
 

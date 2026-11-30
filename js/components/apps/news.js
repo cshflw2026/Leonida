@@ -5,6 +5,7 @@ import { formatMoney, formatPctChange } from '../../engine/money.js';
 import { getDayChangeRatio } from '../../engine/market.js';
 import {
   getNewsWireLevel,
+  syncBleeterFeed,
   verifyWeazelRumor,
   WEAZEL_FACTCHECK_COST_CENTS,
 } from '../../engine/economy.js';
@@ -57,6 +58,7 @@ export class NewsApp {
       { id: 'live', label: t(lang, 'news.filterLive') },
       { id: 'market', label: t(lang, 'news.filterMarket') },
       { id: 'company', label: t(lang, 'news.filterCompany') },
+      { id: 'bleeter', label: t(lang, 'news.filterBleeter') },
     ];
 
     const filtered = news.filter((entry) => {
@@ -76,6 +78,40 @@ export class NewsApp {
           .join('')}
       </div>
     `;
+
+    if (this.filter === 'bleeter') {
+      const posts = syncBleeterFeed(state, Date.now());
+      this.bodyEl.innerHTML = `
+        ${filterBarHtml}
+        <div style="display:flex;flex-direction:column;gap:var(--sp-2)">
+          ${posts
+            .map(
+              (p, idx) => `
+              <div class="glass-card bleeter-post anim-stagger" style="--stagger-i:${Math.min(idx, 8)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+                  <div style="display:flex;align-items:center;gap:var(--sp-2)">
+                    <span style="font-weight:700;font-size:var(--text-xs);color:${p.color}">${p.name}</span>
+                    <span class="text-muted" style="font-size:11px">${p.handle}</span>
+                  </div>
+                  <span class="text-muted" style="font-size:10px">${formatRelTime(p.ts || Date.now(), lang)}</span>
+                </div>
+                <div style="font-size:var(--text-xs);line-height:1.45">${p[lang] || p.en || p.hr}</div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+      this.bodyEl.querySelectorAll('[data-news-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playTap();
+          hapticLight();
+          this.filter = btn.dataset.newsFilter;
+          this.refresh();
+        });
+      });
+      return;
+    }
 
     const feedHtml =
       filtered.length === 0

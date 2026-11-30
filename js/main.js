@@ -18,15 +18,21 @@ import {
   processDividends,
   processLimitOrders,
   recordNetWorthSnapshot,
+  resolvePoliceEscape,
   resolveStreetRun,
+  resolveTurfRaid,
   startStreetRunStake,
+  STREET_RACE_TRACK_MAP,
+  syncBleeterFeed,
   syncBurnerMessages,
   syncDarkMarketTick,
+  syncTurfRaid,
 } from './engine/economy.js';
 import { CATALOG_MAP } from './data/catalog.js';
+import { DISTRICT_MAP } from './data/districts.js';
 import { formatMoney } from './engine/money.js';
 import { getInsiderHint, syncMarketToWallClock, TICK_MS } from './engine/market.js';
-import { setSoundEnabled, playCoinChime, playRingtone } from './audio.js';
+import { setSoundEnabled, playCoinChime, playPoliceSirenBlip, playRingtone } from './audio.js';
 import { setHapticsEnabled, hapticSuccess } from './haptics.js';
 import { t } from './data/i18n.js';
 import { FxCanvas, startPerformanceMonitor } from './motion.js';
@@ -35,6 +41,7 @@ import { SheetController } from './components/sheet.js';
 import { OverlayManager } from './components/overlays.js';
 import { OnboardingFlow } from './components/onboarding.js';
 import { StreetRaceModal } from './components/raceGame.js';
+import { HackModal } from './components/hackGame.js';
 
 import { BankApp } from './components/apps/bank.js';
 import { StocksApp } from './components/apps/stocks.js';
@@ -151,11 +158,31 @@ function boot() {
     },
   });
 
+  const hackModal = new HackModal({
+    phoneFrameEl: shell.phoneFrame,
+    fxCanvas: fx,
+  });
+
+  const getFastestOwnedVehicleId = () => {
+    const owned = Object.keys(state.ownedItems || {})
+      .map((id) => CATALOG_MAP[id])
+      .filter((it) => it?.category === 'vehicles')
+      .sort((a, b) => (b.specs?.speed || 0) - (a.specs?.speed || 0));
+    return owned[0]?.id || null;
+  };
+
   const raceModal = new StreetRaceModal({
     phoneFrameEl: shell.phoneFrame,
     fxCanvas: fx,
     onRunEnd: (payload) => {
-      const res = resolveStreetRun(state, payload, Date.now());
+      let res;
+      if (payload.mode === 'escape') {
+        res = resolvePoliceEscape(state, payload, Date.now());
+      } else if (payload.mode === 'turf_defense') {
+        res = resolveTurfRaid(state, { won: payload.won, payEnforcers: false }, Date.now());
+      } else {
+        res = resolveStreetRun(state, payload, Date.now());
+      }
       ctx.persist();
       shell.updateLiveIsland(state);
       if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
@@ -164,8 +191,14 @@ function boot() {
       ctx.handleProgression(res);
       return res;
     },
-    onReplayRequest: (trackId, vehicleId) => {
-      ctx.startStreetRun(trackId, vehicleId);
+    onReplayRequest: (trackId, vehicleId, mode) => {
+      if (mode === 'escape') {
+        ctx.startPoliceEscape(vehicleId);
+      } else if (mode === 'turf_defense' && state.turfRaid?.districtId) {
+        ctx.startTurfDefense(state.turfRaid.districtId);
+      } else {
+        ctx.startStreetRun(trackId, vehicleId);
+      }
     },
   });
 
@@ -176,13 +209,60 @@ function boot() {
     overlays,
     fx,
     startOnboarding: (opts) => onboarding.start(opts),
+    openHackModal: (opts) => hackModal.open(opts),
     startStreetRun: (trackId, vehicleId = null) => {
       const res = startStreetRunStake(state, trackId, vehicleId, Date.now());
       if (!res.ok) return res;
       ctx.persist();
       const vehicleItem = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
-      raceModal.open({ track: res.track, vehicleItem, lang: state.settings.lang });
+      const tuning = vehicleId ? state.vehicleTuning?.[vehicleId] || null : null;
+      raceModal.open({ track: res.track, vehicleItem, tuning, mode: 'race', lang: state.settings.lang });
       return res;
+    },
+    startPoliceEscape: (vehicleId = null) => {
+      const chosenId = vehicleId && state.ownedItems?.[vehicleId] ? vehicleId : getFastestOwnedVehicleId();
+      const vehicleItem = chosenId ? CATALOG_MAP[chosenId] : null;
+      const tuning = chosenId ? state.vehicleTuning?.[chosenId] || null : null;
+      playPoliceSirenBlip();
+      raceModal.open({
+        track: {
+          id: 'vcpd_escape',
+          durationSec: 20,
+          trafficSpeed: 1.48,
+          cashPickupUnitCents: 60_000,
+          biome: 'starfish',
+          isEscape: true,
+        },
+        vehicleItem,
+        tuning,
+        mode: 'escape',
+        lang: state.settings.lang,
+      });
+      return { ok: true };
+    },
+    startTurfDefense: (districtId) => {
+      const dist = DISTRICT_MAP[districtId];
+      const biome = STREET_RACE_TRACK_MAP[dist?.trackId]?.biome || 'gellhorn';
+      const chosenId = getFastestOwnedVehicleId();
+      const vehicleItem = chosenId ? CATALOG_MAP[chosenId] : null;
+      const tuning = chosenId ? state.vehicleTuning?.[chosenId] || null : null;
+      playPoliceSirenBlip();
+      raceModal.open({
+        track: {
+          id: 'turf_defense',
+          districtId,
+          durationSec: 18,
+          trafficSpeed: 1.4,
+          cashPickupUnitCents: 80_000,
+          biome,
+          isTurfDefense: true,
+        },
+        vehicleItem,
+        tuning,
+        mode: 'turf_defense',
+        lang: state.settings.lang,
+      });
+      return { ok: true };
     },
     isLowPerfDetected: () => lowPerfDetected,
     getPwaInstall: () => ({
@@ -288,6 +368,8 @@ function boot() {
     }
     syncDarkMarketTick(state);
     syncBurnerMessages(state, Date.now());
+    syncBleeterFeed(state, Date.now());
+    syncTurfRaid(state, Date.now());
     shell.renderBanners(state, { storageWarning, swUpdateWaiting });
     shell.renderHome(state, true);
     overlays.hideOverlay();
@@ -315,6 +397,9 @@ function boot() {
     const ordRes = processLimitOrders(state, nowMs);
     const divRes = processDividends(state, nowMs);
     const burnerRes = syncBurnerMessages(state, nowMs);
+    syncBleeterFeed(state, nowMs);
+    const hadRaid = Boolean(state.turfRaid);
+    const raid = syncTurfRaid(state, nowMs);
     recordNetWorthSnapshot(state, nowMs);
     const prog = evaluateProgression(state);
     ctx.handleProgression(prog);
@@ -335,6 +420,14 @@ function boot() {
         text: t(state.settings.lang, 'home.orderFilledAlert', { ticker: filled.ticker }),
         positive: true,
         ticker: filled.ticker,
+      });
+    } else if (!hadRaid && raid) {
+      playPoliceSirenBlip();
+      shell.triggerIslandAlert({
+        text: t(state.settings.lang, 'home.turfRaidAlert'),
+        positive: false,
+        appId: 'map',
+        params: { districtId: raid.districtId },
       });
     } else if (readyOp) {
       playCoinChime();

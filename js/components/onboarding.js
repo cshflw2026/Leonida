@@ -4,7 +4,7 @@
 import { t } from '../data/i18n.js';
 import { CATALOG_MAP } from '../data/catalog.js';
 import { COMPANY_MAP } from '../data/companies.js';
-import { DISTRICTS, DISTRICT_MAP } from '../data/districts.js';
+import { DISTRICTS, DISTRICT_MAP, LAKE_LEONIDA_PATH, LEONIDA_COASTLINE_PATH } from '../data/districts.js';
 import { RANKS } from '../data/ranks.js';
 import { ONBOARDING_PATHS, completeOnboarding } from '../engine/economy.js';
 import { formatMoney, formatPctChange } from '../engine/money.js';
@@ -98,6 +98,8 @@ function renderMiniAtlasSvg(activeDistrictId) {
       </defs>
       <rect width="320" height="380" rx="16" fill="url(#onb-sea)" stroke="rgba(255,255,255,0.08)"/>
       <path d="M 0 110 H 320 M 0 220 H 320 M 0 310 H 320 M 110 0 V 380 M 220 0 V 380" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+      <path d="${LEONIDA_COASTLINE_PATH}" fill="rgba(16, 36, 56, 0.7)" stroke="rgba(56, 189, 248, 0.3)" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="${LAKE_LEONIDA_PATH}" fill="#07162a" stroke="rgba(56, 189, 248, 0.4)" stroke-width="1.2"/>
       ${DISTRICTS.map((d) => {
         const active = d.id === activeDistrictId;
         return `

@@ -10,6 +10,8 @@ import {
   getBribeCostCents,
   getDarkDropsStatus,
   getDarkPortfolioValueCents,
+  getDarkPumpStatus,
+  getDarkTradeQuote,
   getLaunderFeePct,
   getWantedStars,
   launderDirtyCash,
@@ -72,6 +74,9 @@ export class DarknetApp {
       })
       .join('');
 
+    const hasCarwash = Boolean(state.ownedItems?.['prop-gellhorn-carwash']);
+    const hasCryptoRig = Boolean(state.ownedItems?.['prop-cryptorig-farm']);
+
     const coinsHtml = DARK_COINS.map((coin, idx) => {
       const price = dm.prices?.[coin.symbol] || coin.basePriceCents;
       const holding = dm.holdings?.[coin.symbol];
@@ -81,15 +86,24 @@ export class DarknetApp {
       const series = dm.history?.[coin.symbol] || [price];
       const prev = series.length >= 2 ? series[series.length - 2] : price;
       const isUp = price >= prev;
+      const pumpStatus = getDarkPumpStatus(state, coin.symbol);
+      const q100 = getDarkTradeQuote(state, coin.symbol, 100, 'buy');
+      const canPump = pumpStatus.canPump && state.cashCents >= pumpStatus.costCents;
+      const pumpLabel = pumpStatus.fedsFrozen
+        ? t(lang, 'darknet.pumpFrozen')
+        : pumpStatus.ticksLeft > 0
+          ? t(lang, 'darknet.pumpCooldown', { n: pumpStatus.ticksLeft })
+          : `${t(lang, 'darknet.pumpBtn', { cost: formatMoney(pumpStatus.costCents, lang, { compact: true }) })} (+8 Heat)`;
 
       return `
         <div class="glass-card darkcoin-card anim-stagger ${boost > 0 ? 'is-pumping' : ''}" style="--stagger-i:${idx + 2}">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">
             <div>
-              <div style="display:flex;align-items:center;gap:var(--sp-2)">
+              <div style="display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap">
                 <span style="font-weight:700;font-size:var(--text-md)">${coin.symbol}</span>
                 <span class="text-muted" style="font-size:var(--text-xs)">${coin.name}</span>
                 ${boost > 0 ? `<span class="chip text-pos num" style="font-size:10px">${t(lang, 'darknet.pumpingBadge', { n: boost })}</span>` : ''}
+                ${pumpStatus.overheated ? `<span class="chip text-neg" style="font-size:10px">${t(lang, 'darknet.overheatedBadge')}</span>` : ''}
               </div>
               <div class="num" style="font-size:var(--text-lg);font-weight:700;margin-top:2px">
                 <span class="${isUp ? 'text-pos' : 'text-neg'}">${formatMoney(price, lang)}</span>
@@ -106,14 +120,15 @@ export class DarknetApp {
           <div class="darkcoin-actions">
             <button type="button" class="btn btn-ghost tactile" data-dc-buy="${coin.symbol}:1" ${state.cashCents >= price ? '' : 'disabled'}>${t(lang, 'darknet.buy1')}</button>
             <button type="button" class="btn btn-ghost tactile" data-dc-buy="${coin.symbol}:10" ${state.cashCents >= price * 10 ? '' : 'disabled'}>${t(lang, 'darknet.buy10')}</button>
-            <button type="button" class="btn btn-ghost tactile" data-dc-buy="${coin.symbol}:100" ${state.cashCents >= price * 100 ? '' : 'disabled'}>${t(lang, 'darknet.buy100')}</button>
+            <button type="button" class="btn btn-ghost tactile" data-dc-buy="${coin.symbol}:100" ${state.cashCents >= q100.totalCents ? '' : 'disabled'}>${t(lang, 'darknet.buy100')}</button>
             <button type="button" class="btn btn-positive tactile" data-dc-sell="${coin.symbol}" ${qty > 0 ? '' : 'disabled'}>${t(lang, 'darknet.sellAll')}</button>
           </div>
 
-          <button type="button" class="btn btn-primary tactile" data-dc-pump="${coin.symbol}" ${state.cashCents >= coin.pumpCostCents ? '' : 'disabled'}>
+          <button type="button" class="btn ${pumpStatus.fedsFrozen ? 'btn-ghost' : 'btn-primary'} tactile" data-dc-pump="${coin.symbol}" ${canPump ? '' : 'disabled'}>
             ${icon('spark', 15)}
-            <span>${t(lang, 'darknet.pumpBtn', { cost: formatMoney(coin.pumpCostCents, lang, { compact: true }) })} (+8 Heat)</span>
+            <span>${pumpLabel}</span>
           </button>
+          ${qty > 150 ? `<div class="text-muted" style="font-size:10px">${t(lang, 'darknet.whaleSlippageHint')}</div>` : ''}
         </div>
       `;
     }).join('');
@@ -123,6 +138,14 @@ export class DarknetApp {
         <div style="min-width:0">
           <div style="font-weight:700;font-size:var(--text-sm)">${t(lang, 'darknet.portfolioVal')}</div>
           <div class="text-muted" style="font-size:11px">${t(lang, 'darknet.sub')}</div>
+          ${
+            hasCarwash || hasCryptoRig
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                  ${hasCarwash ? `<span class="chip text-pos" style="font-size:10px">${t(lang, 'darknet.carwashBonus')}</span>` : ''}
+                  ${hasCryptoRig ? `<span class="chip text-accent-2" style="font-size:10px">${t(lang, 'darknet.cryptoRigBonus')}</span>` : ''}
+                </div>`
+              : ''
+          }
         </div>
         <span class="num text-accent-2" style="font-weight:700;font-size:var(--text-lg);flex-shrink:0">${formatMoney(darkVal, lang)}</span>
       </div>
@@ -153,11 +176,20 @@ export class DarknetApp {
           <span class="num" style="font-size:var(--text-sm);letter-spacing:2px">${starGlyphs} <strong class="text-neg">${heat}%</strong></span>
         </div>
         <div class="progress-track"><div class="progress-fill" style="transform:scaleX(${(heat / 100).toFixed(2)});background:linear-gradient(90deg, var(--warning), var(--negative))"></div></div>
-        <div class="text-muted" style="font-size:11px">${t(lang, 'darknet.heatSub')}</div>
-        <button type="button" class="btn btn-ghost tactile" id="dark-bribe-btn" ${heat > 0 && state.cashCents >= bribeCost ? '' : 'disabled'}>
-          ${icon('shield', 16)}
-          <span>${heat > 0 ? t(lang, 'darknet.bribeBtn', { cost: formatMoney(bribeCost, lang, { compact: true }) }) : t(lang, 'darknet.noHeat')}</span>
-        </button>
+        <div class="text-muted" style="font-size:11px">${heat >= 85 ? t(lang, 'darknet.fedsFreezeWarn') : t(lang, 'darknet.heatSub')}</div>
+        <div style="display:flex;gap:var(--sp-2);flex-wrap:wrap">
+          <button type="button" class="btn btn-ghost tactile" style="flex:1" id="dark-bribe-btn" ${heat > 0 && state.cashCents >= bribeCost ? '' : 'disabled'}>
+            ${icon('shield', 16)}
+            <span>${heat > 0 ? t(lang, 'darknet.bribeBtn', { cost: formatMoney(bribeCost, lang, { compact: true }) }) : t(lang, 'darknet.noHeat')}</span>
+          </button>
+          ${
+            heat >= 20
+              ? `<button type="button" class="btn btn-primary tactile" style="flex:1" id="dark-escape-3d-btn">
+                  ${icon('flame', 16)}<span>${t(lang, 'darknet.escape3dBtn')}</span>
+                </button>`
+              : ''
+          }
+        </div>
       </div>
 
       <div class="section-header">
@@ -226,6 +258,12 @@ export class DarknetApp {
       this.ctx.persist();
       this.ctx.handleProgression(res);
       this.refresh();
+    });
+
+    document.getElementById('dark-escape-3d-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticHeavy();
+      this.ctx.startPoliceEscape?.();
     });
 
     this.bodyEl.querySelectorAll('[data-dc-buy]').forEach((btn) => {

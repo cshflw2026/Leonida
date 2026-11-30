@@ -2,6 +2,11 @@
 
 import { t } from '../../data/i18n.js';
 import { CATALOG_MAP } from '../../data/catalog.js';
+import {
+  HIGHWAY_PATHS,
+  LAKE_LEONIDA_PATH,
+  LEONIDA_COASTLINE_PATH,
+} from '../../data/districts.js';
 import { formatMoney } from '../../engine/money.js';
 import {
   claimPropertyIncome,
@@ -10,9 +15,11 @@ import {
   getDistrictTributeStatus,
   getPropertyAccrual,
   getWantedStars,
+  resolveTurfRaid,
+  STREET_RACE_TRACK_MAP,
 } from '../../engine/economy.js';
 import { icon } from '../../icons.js';
-import { playCoinChime, playRadarSweep, playTap } from '../../audio.js';
+import { playCashRegister, playCoinChime, playRadarSweep, playTap } from '../../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 
 export class MapApp {
@@ -47,9 +54,12 @@ export class MapApp {
       }
     }
 
+    const raid = state.turfRaid || null;
+    const activeTrack = activeDist.trackId ? STREET_RACE_TRACK_MAP[activeDist.trackId] : null;
+
     this.ctx.shell.setAppHeader(
       t(lang, 'map.title'),
-      `<span class="chip num ${controlledCount > 0 ? 'text-pos' : 'text-muted'}" style="font-size:var(--text-xs)">${controlledCount}/5</span>`
+      `<span class="chip num ${controlledCount > 0 ? 'text-pos' : 'text-muted'}" style="font-size:var(--text-xs)">${controlledCount}/${districts.length}</span>`
     );
 
     const svgPolygons = districts
@@ -126,6 +136,34 @@ export class MapApp {
       })
       .join('');
 
+    const raidBannerHtml = raid
+      ? `
+        <div class="glass-card turf-raid-banner">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+            <span class="text-neg" style="font-weight:700;font-size:var(--text-sm)">${icon('alert', 14)} ${t(lang, 'map.raidBannerTitle', { district: t(lang, `map.districts.${raid.districtId}.name`) })}</span>
+            <span class="chip text-pos num" style="font-size:10px">+${formatMoney(raid.rewardCents, lang, { compact: true })}</span>
+          </div>
+          <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2)">
+            <button type="button" class="btn btn-primary tactile" style="flex:1;min-height:38px;font-size:var(--text-xs)" id="map-defend-3d-btn">
+              ${icon('flame', 14)}<span>${t(lang, 'map.raidDefend3d')}</span>
+            </button>
+            <button type="button" class="btn btn-ghost tactile" style="flex:1;min-height:38px;font-size:var(--text-xs)" id="map-pay-enforcers-btn" ${state.cashCents < raid.defendCostCents ? 'disabled' : ''}>
+              <span>${t(lang, 'map.raidPayBtn', { cost: formatMoney(raid.defendCostCents, lang, { compact: true }) })}</span>
+            </button>
+          </div>
+        </div>
+      `
+      : '';
+
+    const peninsulaSvg = `
+      <path d="${LEONIDA_COASTLINE_PATH}" fill="rgba(16, 36, 56, 0.72)" stroke="rgba(56, 189, 248, 0.35)" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="${LAKE_LEONIDA_PATH}" fill="#081c36" stroke="rgba(56, 189, 248, 0.45)" stroke-width="1.4"/>
+      <text x="142" y="121" text-anchor="middle" fill="rgba(125,211,252,0.72)" font-size="6.5" font-weight="700" style="pointer-events:none;letter-spacing:0.08em">LAKE LEONIDA</text>
+      <g fill="none" stroke="rgba(251, 191, 36, 0.28)" stroke-width="1.4" stroke-dasharray="4 3" style="pointer-events:none">
+        ${HIGHWAY_PATHS.map((d) => `<path d="${d}"/>`).join('')}
+      </g>
+    `;
+
     this.bodyEl.innerHTML = `
       <div class="glass-card" style="padding:var(--sp-3);display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
         <div>
@@ -138,6 +176,8 @@ export class MapApp {
             : `<span class="chip text-accent-2" style="font-size:10px">${t(lang, 'map.sub').split('.')[0]}</span>`
         }
       </div>
+
+      ${raidBannerHtml}
 
       <div class="glass-card-raised map-canvas-card">
         <svg viewBox="0 0 320 370" class="leonida-map-svg" role="img" aria-label="${t(lang, 'map.title')}">
@@ -161,6 +201,7 @@ export class MapApp {
             <line x1="160" y1="0" x2="160" y2="370"/>
             <line x1="240" y1="0" x2="240" y2="370"/>
           </g>
+          ${peninsulaSvg}
           ${svgPolygons}
           ${radarSvg}
         </svg>
@@ -179,7 +220,7 @@ export class MapApp {
         <div class="progress-track"><div class="progress-fill" style="transform:scaleX(${(pct / 100).toFixed(2)});background:${activeDist.color}"></div></div>
 
         ${
-          districtRentCents > 0 || activeDist.controlled
+          districtRentCents > 0 || activeDist.controlled || activeTrack
             ? `<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;padding-top:var(--sp-1)">
                 ${
                   districtRentCents > 0
@@ -196,6 +237,13 @@ export class MapApp {
                             ? t(lang, 'map.tributeBtn', { amount: formatMoney(tribute.payoutCents, lang, { compact: true }) })
                             : t(lang, 'map.tributeCooldown', { n: tribute.ticksLeft })
                         }</span>
+                      </button>`
+                    : ''
+                }
+                ${
+                  activeTrack
+                    ? `<button type="button" class="btn btn-ghost tactile" style="flex:1 1 100%;min-height:38px;font-size:var(--text-xs)" id="map-launch-race-btn">
+                        ${icon('flame', 15)}<span>${t(lang, 'map.launchDistrictRace', { track: t(lang, `assets.race.tracks.${activeTrack.id}.name`) })}</span>
                       </button>`
                     : ''
                 }
@@ -256,6 +304,42 @@ export class MapApp {
       this.ctx.handleProgression(res);
       this.ctx.shell.updateLiveIsland(state);
       this.refresh();
+    });
+
+    document.getElementById('map-defend-3d-btn')?.addEventListener('click', () => {
+      if (!raid) return;
+      playTap();
+      hapticHeavy();
+      this.ctx.startTurfDefense?.(raid.districtId);
+    });
+
+    document.getElementById('map-pay-enforcers-btn')?.addEventListener('click', () => {
+      const res = resolveTurfRaid(state, { payEnforcers: true }, Date.now());
+      if (!res.ok) return;
+      playCashRegister();
+      hapticSuccess();
+      this.ctx.persist();
+      this.ctx.shell.updateLiveIsland(state);
+      this.refresh();
+    });
+
+    document.getElementById('map-launch-race-btn')?.addEventListener('click', () => {
+      if (!activeTrack) return;
+      playTap();
+      hapticLight();
+      const ownedVehicles = Object.keys(state.ownedItems || {})
+        .map((id) => CATALOG_MAP[id])
+        .filter((it) => it?.category === 'vehicles')
+        .sort((a, b) => (b.specs?.speed || 0) - (a.specs?.speed || 0));
+      const best = ownedVehicles.find((v) => {
+        const turbo = (state.vehicleTuning?.[v.id]?.turbo || 0) * 18;
+        return (v.specs?.speed || 0) + turbo >= activeTrack.minSpeed;
+      });
+      if (!best && activeTrack.minSpeed > 0) {
+        this.ctx.shell.openApp('assets', null, { tab: 'garage' });
+        return;
+      }
+      this.ctx.startStreetRun?.(activeTrack.id, best?.id || null);
     });
 
     document.getElementById('map-goto-bazaar')?.addEventListener('click', () => {

@@ -219,6 +219,77 @@ export const CATALOG_ITEMS = [
     perk: { type: 'insider_contact' },
     art: { type: 'perk', icon: 'eye', colors: ['#a855f7', '#00e5c3'] },
   },
+  // TACTICAL HEIST GEAR (5 items)
+  {
+    id: 'gear-thermal-drill',
+    category: 'upgrades',
+    subcategory: 'heist_gear',
+    rarity: 'common',
+    priceCents: 850_000, // $8,500
+    resellable: false,
+    unique: true,
+    gearSlot: 'tactical',
+    tacticalBonusPct: 6,
+    haulBonusPct: 8,
+    heatReduction: 0,
+    art: { type: 'perk', icon: 'drill', colors: ['#fb923c', '#fde047'] },
+  },
+  {
+    id: 'gear-emp-jammer',
+    category: 'upgrades',
+    subcategory: 'heist_gear',
+    rarity: 'rare',
+    priceCents: 2_200_000, // $22,000
+    resellable: false,
+    unique: true,
+    gearSlot: 'tactical',
+    tacticalBonusPct: 9,
+    haulBonusPct: 4,
+    heatReduction: 6,
+    art: { type: 'perk', icon: 'jammer', colors: ['#38bdf8', '#00e5c3'] },
+  },
+  {
+    id: 'gear-signal-decryptor',
+    category: 'upgrades',
+    subcategory: 'heist_gear',
+    rarity: 'epic',
+    priceCents: 4_500_000, // $45,000
+    resellable: false,
+    unique: true,
+    gearSlot: 'tactical',
+    tacticalBonusPct: 11,
+    haulBonusPct: 10,
+    heatReduction: 4,
+    art: { type: 'perk', icon: 'decryptor', colors: ['#00e5c3', '#a855f7'] },
+  },
+  {
+    id: 'gear-kevlar-vest',
+    category: 'upgrades',
+    subcategory: 'heist_gear',
+    rarity: 'epic',
+    priceCents: 6_500_000, // $65,000
+    resellable: false,
+    unique: true,
+    gearSlot: 'tactical',
+    tacticalBonusPct: 13,
+    haulBonusPct: 6,
+    heatReduction: 10,
+    art: { type: 'perk', icon: 'kevlar', colors: ['#94a3b8', '#f43f5e'] },
+  },
+  {
+    id: 'gear-recon-drone',
+    category: 'upgrades',
+    subcategory: 'heist_gear',
+    rarity: 'legendary',
+    priceCents: 15_000_000, // $150,000
+    resellable: false,
+    unique: true,
+    gearSlot: 'tactical',
+    tacticalBonusPct: 16,
+    haulBonusPct: 15,
+    heatReduction: 8,
+    art: { type: 'perk', icon: 'drone', colors: ['#fbbf24', '#00e5c3'] },
+  },
 
   // =========================================================
   // 2. WARDROBE: OUTFITS, WATCHES & JEWELRY (9 items, $500 to $2M)
@@ -324,7 +395,7 @@ export const CATALOG_ITEMS = [
   },
 
   // =========================================================
-  // 3. VEHICLES (12 vehicles, $8,000 to $15,000,000)
+  // 3. VEHICLES (15 vehicles, $8,000 to $15,000,000)
   // =========================================================
   {
     id: 'veh-kuro-compact',
@@ -360,6 +431,17 @@ export const CATALOG_ITEMS = [
     art: { type: 'vehicle', shape: 'buggy', colors: ['#fbbf24', '#7c2d12'] },
   },
   {
+    id: 'veh-airboat-swamp',
+    category: 'vehicles',
+    subcategory: 'boat',
+    rarity: 'rare',
+    priceCents: 4_800_000, // $48,000
+    resellable: true,
+    unique: true,
+    specs: { speed: 185, power: 460 },
+    art: { type: 'vehicle', shape: 'airboat', colors: ['#34d399', '#064e3b'] },
+  },
+  {
     id: 'veh-bravura-v8',
     category: 'vehicles',
     subcategory: 'muscle',
@@ -369,6 +451,17 @@ export const CATALOG_ITEMS = [
     unique: true,
     specs: { speed: 255, power: 490 },
     art: { type: 'vehicle', shape: 'muscle', colors: ['#f43f5e', '#111827'] },
+  },
+  {
+    id: 'veh-vice-superbike',
+    category: 'vehicles',
+    subcategory: 'bike',
+    rarity: 'epic',
+    priceCents: 9_500_000, // $95,000
+    resellable: true,
+    unique: true,
+    specs: { speed: 310, power: 410 },
+    art: { type: 'vehicle', shape: 'bike', colors: ['#ff4d8d', '#0f172a'] },
   },
   {
     id: 'veh-veltrix-e-gt',
@@ -391,6 +484,17 @@ export const CATALOG_ITEMS = [
     unique: true,
     specs: { speed: 205, power: 780 },
     art: { type: 'vehicle', shape: 'truck', colors: ['#94a3b8', '#1e293b'] },
+  },
+  {
+    id: 'veh-banshee-gt',
+    category: 'vehicles',
+    subcategory: 'super',
+    rarity: 'epic',
+    priceCents: 28_500_000, // $285,000
+    resellable: true,
+    unique: true,
+    specs: { speed: 348, power: 880 },
+    art: { type: 'vehicle', shape: 'super', colors: ['#38bdf8', '#f8fafc'] },
   },
   {
     id: 'veh-valencia-spider',
@@ -460,8 +564,7 @@ export const CATALOG_ITEMS = [
   },
 
   // =========================================================
-  // 4. PROPERTIES (10 properties, $60,000 to $250,000,000)
-  // Passive income ~0.5% / day, upkeep/tax ~0.1% / day (net +0.4% / day), 24h cap
+  // 4. PROPERTIES (14 properties, $60,000 to $250,000,000)
   // =========================================================
   {
     id: 'prop-bayview-studio',
@@ -476,6 +579,18 @@ export const CATALOG_ITEMS = [
     art: { type: 'property', shape: 'studio', colors: ['#38bdf8', '#1e293b'] },
   },
   {
+    id: 'prop-gellhorn-pawn',
+    category: 'properties',
+    subcategory: 'commercial',
+    rarity: 'common',
+    priceCents: 12_000_000, // $120,000
+    dailyGrossCents: 62_000,
+    dailyUpkeepCents: 12_000,
+    resellable: true,
+    unique: true,
+    art: { type: 'property', shape: 'pawn', colors: ['#f43f5e', '#1e293b'] },
+  },
+  {
     id: 'prop-wynwood-loft',
     category: 'properties',
     subcategory: 'residential',
@@ -486,6 +601,18 @@ export const CATALOG_ITEMS = [
     resellable: true,
     unique: true,
     art: { type: 'property', shape: 'loft', colors: ['#ff8a4c', '#2e1065'] },
+  },
+  {
+    id: 'prop-grassrivers-lab',
+    category: 'properties',
+    subcategory: 'marina',
+    rarity: 'rare',
+    priceCents: 28_000_000, // $280,000
+    dailyGrossCents: 155_000,
+    dailyUpkeepCents: 28_000,
+    resellable: true,
+    unique: true,
+    art: { type: 'property', shape: 'marina', colors: ['#34d399', '#064e3b'] },
   },
   {
     id: 'prop-harbor-depot',
@@ -500,6 +627,19 @@ export const CATALOG_ITEMS = [
     art: { type: 'property', shape: 'depot', colors: ['#00e5c3', '#0f172a'] },
   },
   {
+    id: 'prop-gellhorn-carwash',
+    category: 'properties',
+    subcategory: 'commercial',
+    rarity: 'epic',
+    priceCents: 75_000_000, // $750,000 -> Extra +10% wash bonus & heat reduction
+    dailyGrossCents: 390_000,
+    dailyUpkeepCents: 75_000,
+    launderMaster: true,
+    resellable: true,
+    unique: true,
+    art: { type: 'property', shape: 'carwash', colors: ['#38bdf8', '#f43f5e'] },
+  },
+  {
     id: 'prop-ocean-boutique',
     category: 'properties',
     subcategory: 'commercial',
@@ -510,6 +650,19 @@ export const CATALOG_ITEMS = [
     resellable: true,
     unique: true,
     art: { type: 'property', shape: 'boutique', colors: ['#ff4d7d', '#4c1d95'] },
+  },
+  {
+    id: 'prop-cryptorig-farm',
+    category: 'properties',
+    subcategory: 'tech',
+    rarity: 'epic',
+    priceCents: 320_000_000, // $3,200,000 -> Boosts ViceCoin mining income
+    dailyGrossCents: 1_750_000,
+    dailyUpkeepCents: 320_000,
+    cryptoMiner: true,
+    resellable: true,
+    unique: true,
+    art: { type: 'property', shape: 'cryptorig', colors: ['#00e5c3', '#1e1b4b'] },
   },
   {
     id: 'prop-neon-lounge',

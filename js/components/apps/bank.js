@@ -266,7 +266,8 @@ export class BankApp {
           tx.type === 'claim_income' ||
           tx.type === 'upkeep_tax' ||
           tx.type === 'upgrade_property' ||
-          tx.type === 'turf_tribute'
+          tx.type === 'turf_tribute' ||
+          tx.type === 'turf_defense'
         );
       }
       if (this.ledgerFilter === 'bazaar') {
@@ -279,6 +280,10 @@ export class BankApp {
           tx.type === 'heist_stake' ||
           tx.type === 'heist_win' ||
           tx.type === 'street_race' ||
+          tx.type === 'vcpd_escape' ||
+          tx.type === 'story_chapter' ||
+          tx.type === 'contract_reward' ||
+          tx.type === 'vehicle_tuning' ||
           tx.type === 'launder' ||
           tx.type === 'bribe' ||
           tx.type === 'achievement_bounty' ||

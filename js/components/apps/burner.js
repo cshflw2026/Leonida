@@ -1,13 +1,21 @@
 // App 8: Burner Messenger (Encrypted Chats, Contact Rep, Interactive Choices & Direct Pings)
 
 import { t } from '../../data/i18n.js';
-import { BURNER_CONTACT_MAP, BURNER_CONTACTS, BURNER_SCENARIO_MAP } from '../../data/burner.js';
+import {
+  BURNER_CONTACT_MAP,
+  BURNER_CONTACTS,
+  BURNER_SCENARIO_MAP,
+  CONTACT_PERK_TIERS,
+} from '../../data/burner.js';
 import { formatMoney } from '../../engine/money.js';
 import {
   BURNER_PING_COOLDOWN_TICKS,
+  getActiveStoryChapter,
   markAllBurnerRead,
   pingBurnerContact,
   resolveBurnerChoice,
+  resolveStoryChoice,
+  syncBleeterFeed,
   syncBurnerMessages,
 } from '../../engine/economy.js';
 import { icon } from '../../icons.js';
@@ -19,6 +27,7 @@ export class BurnerApp {
   constructor(ctx) {
     this.ctx = ctx;
     this.selectedContact = 'all'; // 'all' | contactId
+    this.viewMode = 'inbox'; // 'inbox' | 'story' | 'bleeter'
     this.freshPingUid = null;
   }
 
@@ -88,19 +97,149 @@ export class BurnerApp {
         ? renderEmptyState('empty', t(lang, 'burner.inbox'), t(lang, 'burner.empty'))
         : msgs.map((m, idx) => this._renderThread(state, m, lang, idx)).join('');
 
+    const viewTabsHtml = `
+      <div class="seg-bar" role="tablist">
+        <button type="button" class="seg-btn ${this.viewMode === 'inbox' ? 'is-active' : ''}" data-burner-view="inbox">${t(lang, 'burner.viewInbox')}</button>
+        <button type="button" class="seg-btn ${this.viewMode === 'story' ? 'is-active' : ''}" data-burner-view="story">${t(lang, 'burner.viewStory')}</button>
+        <button type="button" class="seg-btn ${this.viewMode === 'bleeter' ? 'is-active' : ''}" data-burner-view="bleeter">${t(lang, 'burner.viewBleeter')}</button>
+      </div>
+    `;
+
+    let modeBodyHtml = '';
+    if (this.viewMode === 'story') {
+      const storyInfo = getActiveStoryChapter(state);
+      const ch = storyInfo.chapter;
+      const storyCardHtml = storyInfo.completed
+        ? `
+          <div class="glass-card-raised story-card">
+            <div class="chip text-pos" style="align-self:flex-start;font-size:10px">${t(lang, 'burner.storyDoneBadge')}</div>
+            <h3 style="margin:0;font-size:var(--text-base)">${t(lang, 'burner.storyCompleteTitle')}</h3>
+            <p class="text-muted" style="margin:0;font-size:var(--text-xs)">${t(lang, 'burner.storyCompleteSub')}</p>
+          </div>
+        `
+        : `
+          <div class="glass-card-raised story-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+              <span class="chip text-accent-2 num" style="font-size:10px">${t(lang, 'burner.storyProgress', { cur: storyInfo.progress + 1, total: storyInfo.total })}</span>
+              <span class="text-muted" style="font-size:11px">${BURNER_CONTACT_MAP[ch.contactId]?.name || ''}</span>
+            </div>
+            <h3 style="margin:0;font-size:var(--text-base)">${ch.title[lang] || ch.title.en}</h3>
+            <p style="margin:0;font-size:var(--text-xs);line-height:1.45">${ch.summary[lang] || ch.summary.en}</p>
+            ${
+              storyInfo.lockedByRank
+                ? `<div class="chip text-warn" style="font-size:11px;align-self:flex-start">${icon('lock', 12)}<span>${t(lang, 'burner.storyRankLock', { rank: storyInfo.requiredRankName })}</span></div>`
+                : `<div style="display:flex;flex-direction:column;gap:var(--sp-2);margin-top:var(--sp-1)">
+                    ${ch.choices
+                      .map(
+                        (c) => `
+                        <button type="button" class="btn btn-primary tactile" style="justify-content:space-between;text-align:left;min-height:42px;padding:var(--sp-2) var(--sp-3)" data-story-choice="${c.id}">
+                          <span style="font-size:var(--text-xs);font-weight:700">${c.label[lang] || c.label.en}</span>
+                          ${icon('chevronRight', 15)}
+                        </button>
+                      `
+                      )
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        `;
+
+      const perksContact = this.selectedContact !== 'all' && CONTACT_PERK_TIERS[this.selectedContact]
+        ? this.selectedContact
+        : BURNER_CONTACTS[0].id;
+      const contactMeta = BURNER_CONTACT_MAP[perksContact];
+      const curRep = state.burner?.rep?.[perksContact] || 0;
+      const tiers = CONTACT_PERK_TIERS[perksContact] || [];
+
+      const perksCardHtml = `
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-weight:700;font-size:var(--text-sm)">${t(lang, 'burner.perksTitle', { name: contactMeta.name })}</span>
+            <span class="chip num text-accent-2" style="font-size:10px">${t(lang, 'burner.rep', { n: curRep })}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            ${tiers
+              .map((tier) => {
+                const unlocked = curRep >= tier.rep;
+                return `
+                  <div class="perk-tier-row ${unlocked ? 'is-unlocked' : ''}">
+                    <span class="chip num ${unlocked ? 'text-pos' : 'text-muted'}" style="font-size:10px;padding:1px 6px">REP ${tier.rep}</span>
+                    <span style="font-size:var(--text-xs);flex:1">${tier[lang] || tier.en}</span>
+                    <span class="${unlocked ? 'text-pos' : 'text-muted'}">${icon(unlocked ? 'check' : 'lock', 13)}</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `;
+
+      modeBodyHtml = `${storyCardHtml}${perksCardHtml}`;
+    } else if (this.viewMode === 'bleeter') {
+      const posts = syncBleeterFeed(state, Date.now());
+      modeBodyHtml = `
+        <div style="display:flex;flex-direction:column;gap:var(--sp-2)">
+          ${posts
+            .map(
+              (p, idx) => `
+              <div class="glass-card bleeter-post anim-stagger" style="--stagger-i:${Math.min(idx, 8)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+                  <div style="display:flex;align-items:center;gap:var(--sp-2)">
+                    <span style="font-weight:700;font-size:var(--text-xs);color:${p.color}">${p.name}</span>
+                    <span class="text-muted" style="font-size:11px">${p.handle}</span>
+                  </div>
+                  <span class="chip text-muted" style="font-size:9px">BLEETER</span>
+                </div>
+                <div style="font-size:var(--text-xs);line-height:1.45">${p[lang] || p.en || p.hr}</div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+    } else {
+      modeBodyHtml = `
+        ${filterRowHtml}
+        <div style="display:flex;flex-direction:column;gap:var(--sp-3)">
+          ${threadsHtml}
+        </div>
+      `;
+    }
+
     this.bodyEl.innerHTML = `
       <div class="glass-card" style="padding:var(--sp-3);font-size:var(--text-xs);color:var(--text-secondary)">
         ${t(lang, 'burner.sub')}
       </div>
 
+      ${viewTabsHtml}
+
       <div class="burner-contacts-strip">${contactsHtml}</div>
 
-      ${filterRowHtml}
-
-      <div style="display:flex;flex-direction:column;gap:var(--sp-3)">
-        ${threadsHtml}
-      </div>
+      ${modeBodyHtml}
     `;
+
+    this.bodyEl.querySelectorAll('[data-burner-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        hapticLight();
+        this.viewMode = btn.dataset.burnerView;
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-story-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = resolveStoryChoice(state, btn.dataset.storyChoice, Date.now());
+        if (!res.ok) return;
+        playCoinChime();
+        hapticSuccess();
+        this.ctx.fx.burstAtElement(btn, ['#ff4d8d', '#fbbf24', '#00e5c3'], 28);
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.ctx.shell.updateLiveIsland(state);
+        this.refresh();
+      });
+    });
 
     this.bodyEl.querySelectorAll('[data-select-contact]').forEach((btn) => {
       btn.addEventListener('click', () => {

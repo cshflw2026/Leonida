@@ -1875,5 +1875,149 @@
   font-weight: var(--wt-bold);
 }
 
+.race-popup-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 26px;
+}
+
+.race-float-tag {
+  font-size: var(--text-base);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
+  animation: race-float-up 750ms var(--ease-out) forwards;
+}
+
+@keyframes race-float-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -34px, 0) scale(1);
+  }
+}
+
+/* =========================================================
+   HEIST SIGNAL BREACH (HACK MODAL)
+   ========================================================= */
+
+.hack-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 68;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  background: rgba(7, 9, 19, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.hack-card {
+  width: 100%;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  border-color: rgba(0, 229, 195, 0.38);
+}
+
+.hack-channels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-2);
+}
+
+.hack-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--sp-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.hack-col.is-active {
+  border-color: var(--accent-2);
+  background: rgba(0, 229, 195, 0.08);
+}
+
+.hack-col.is-hit {
+  border-color: var(--positive);
+  background: rgba(46, 229, 157, 0.12);
+}
+
+.hack-col.is-miss {
+  border-color: var(--negative);
+  background: rgba(255, 92, 119, 0.12);
+}
+
+.hack-col-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.hack-track {
+  position: relative;
+  width: 34px;
+  height: 140px;
+  border-radius: var(--radius-sm);
+  background: rgba(7, 9, 19, 0.88);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+}
+
+.hack-target-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100px;
+  transform-origin: top center;
+  background: rgba(46, 229, 157, 0.25);
+  border-top: 1px solid rgba(46, 229, 157, 0.72);
+  border-bottom: 1px solid rgba(46, 229, 157, 0.72);
+}
+
+.hack-cursor {
+  position: absolute;
+  top: -2px;
+  left: 2px;
+  right: 2px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-2);
+}
+
+.hack-col-status {
+  font-size: 11px;
+  font-weight: 700;
+  min-height: 16px;
+}
+
+.hack-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+
 
 

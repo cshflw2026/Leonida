@@ -152,6 +152,37 @@ function drawVehicleArtwork(item, gid, c1, c2) {
         <path d="M25 43h21M29 36v7M41 36v7" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round"/>
         <circle cx="11" cy="34" r="3" stroke="#fff" stroke-width="1.4"/>`;
 
+    case 'veh-airboat-swamp':
+      // Grassrivers Swamp Fan Airboat — flat hull + twin stern turbine fan cage
+      return `
+        <path d="M8 46c6-2 12 2 18 0s12 2 18 0 6 1 12 0" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>
+        <path d="M12 40l8-6h26l8 5-3 4H12z" fill="${c2}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/>
+        <circle cx="19" cy="27" r="7" fill="#090b14" stroke="${c1}" stroke-width="2"/>
+        <path d="M19 20v14M12 27h14" stroke="#f8fafc" stroke-width="1.4"/>
+        <rect x="29" y="29" width="9" height="5" rx="1.5" fill="${c1}" stroke="#fff" stroke-width="1.1"/>`;
+
+    case 'veh-vice-superbike':
+      // Nagasaki Shinobi Vice Superbike — aggressive crouched sportbike
+      return floor + `
+        <path d="M18 41l10-12 14-3 7 8-7 5H18z" fill="${c1}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M27 27l7-4 6 4" stroke="#38bdf8" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="17" cy="42" r="5.6" fill="#090b14" stroke="#f8fafc" stroke-width="2"/>
+        <circle cx="17" cy="42" r="2.2" fill="${c1}"/>
+        <circle cx="46" cy="42" r="5.6" fill="#090b14" stroke="#f8fafc" stroke-width="2"/>
+        <circle cx="46" cy="42" r="2.2" fill="${c1}"/>
+        <path d="M47 31l4 2" stroke="#fef08a" stroke-width="2" stroke-linecap="round"/>`;
+
+    case 'veh-banshee-gt':
+      // Bravado Banshee 900R GT — widebody twin-stripe roadster
+      return floor + `
+        <path d="M8 39l6-8 10-5h14l9 6 9 3v5H8z" fill="${c1}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M23 27h12l5 5H20z" fill="#090d16" stroke="#bae6fd" stroke-width="1.1"/>
+        <path d="M11 36h42" stroke="${c2}" stroke-width="2"/>
+        <circle cx="19" cy="42" r="5.2" fill="#090b14" stroke="#fff" stroke-width="1.8"/>
+        <circle cx="19" cy="42" r="2" fill="${c1}"/>
+        <circle cx="45" cy="42" r="5.2" fill="#090b14" stroke="#fff" stroke-width="1.8"/>
+        <circle cx="45" cy="42" r="2" fill="${c1}"/>`;
+
     case 'veh-zenith-jet':
     default:
       // Buckingham Private Jet — swept-wing VIP jet climbing through dusk
@@ -326,6 +357,46 @@ function drawPropertyArtwork(item, gid, c1, c2) {
         <path d="M44 43V18" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
         <path d="M44 18l8 3.5-8 3.5z" fill="${c2}"/>`;
 
+    case 'prop-gellhorn-pawn':
+      // Uncle Jack's Pawn & Loan — Port Gellhorn neon pawn sign & barred storefront
+      return `
+        <rect x="14" y="21" width="36" height="28" rx="2" fill="${c2}" stroke="#fff" stroke-width="1.5"/>
+        <rect x="18" y="12" width="28" height="7" rx="2" fill="${c1}" stroke="#fff" stroke-width="1.2"/>
+        <circle cx="24" cy="15.5" r="1.8" fill="#fde047"/>
+        <circle cx="32" cy="15.5" r="1.8" fill="#fde047"/>
+        <circle cx="40" cy="15.5" r="1.8" fill="#fde047"/>
+        <rect x="19" y="31" width="11" height="10" fill="#fde047" fill-opacity="0.35" stroke="#fff" stroke-width="1.1"/>
+        <rect x="35" y="33" width="9" height="16" fill="${c1}" fill-opacity="0.5" stroke="#fff" stroke-width="1.2"/>`;
+
+    case 'prop-grassrivers-lab':
+      // Grassrivers Airboat Marina — stilt shack on swamp dock + reeds
+      return `
+        <path d="M9 47h46M16 47v-6M48 47v-6" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
+        <rect x="16" y="25" width="32" height="16" rx="2" fill="${c2}" stroke="#fff" stroke-width="1.4"/>
+        <path d="M13 25l19-9 19 9z" fill="${c1}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/>
+        <rect x="27" y="31" width="10" height="10" fill="#fde047" fill-opacity="0.55" stroke="#fff" stroke-width="1.1"/>`;
+
+    case 'prop-gellhorn-carwash':
+      // Hands-Free Car Wash — neon wash arch + foam bubbles
+      return `
+        <path d="M10 49h44" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>
+        <path d="M16 49V23a5 5 0 0 1 5-5h22a5 5 0 0 1 5 5v26" stroke="#fff" stroke-width="2" fill="${c2}" fill-opacity="0.7"/>
+        <path d="M22 25h20" stroke="${c1}" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="25" cy="35" r="3" fill="#bae6fd"/>
+        <circle cx="33" cy="39" r="3.5" fill="#fff"/>
+        <circle cx="39" cy="33" r="2.5" fill="${c1}"/>`;
+
+    case 'prop-cryptorig-farm':
+      // Vice Port Underground GPU Rig — stacked neon server blades & cooler
+      return `
+        <rect x="14" y="14" width="36" height="36" rx="3" fill="${c2}" stroke="${c1}" stroke-width="1.6"/>
+        <rect x="19" y="19" width="26" height="6" rx="1.5" fill="#090b14" stroke="#fff" stroke-width="1.1"/>
+        <rect x="19" y="29" width="26" height="6" rx="1.5" fill="#090b14" stroke="#fff" stroke-width="1.1"/>
+        <rect x="19" y="39" width="26" height="6" rx="1.5" fill="#090b14" stroke="#fff" stroke-width="1.1"/>
+        <circle cx="23" cy="22" r="1.4" fill="${c1}"/>
+        <circle cx="23" cy="32" r="1.4" fill="#a855f7"/>
+        <circle cx="23" cy="42" r="1.4" fill="#fbbf24"/>`;
+
     case 'prop-key-coral-island':
     default:
       // Key Lento Private Island — coral atoll, villa, palms & turquoise water
@@ -441,6 +512,41 @@ function drawUpgradeArtwork(item, gid, c1, c2) {
       <circle cx="44" cy="23" r="4.5" fill="${c2}"/>
       ${lvl >= 2 ? `<path d="M38 14c5 0 9 4 9 9" stroke="${c1}" stroke-width="1.6" stroke-linecap="round"/>` : ''}
       ${lvl >= 3 ? `<path d="M38 10c7.5 0 13 5.5 13 13" stroke="${c2}" stroke-width="1.6" stroke-linecap="round"/>` : ''}`;
+  }
+
+  if (item.subcategory === 'heist_gear') {
+    switch (item.id) {
+      case 'gear-thermal-drill':
+        return `
+          <path d="M15 26h20v11H15z" fill="#090b14" stroke="${c1}" stroke-width="1.8"/>
+          <path d="M35 30h14l4 1.5-4 1.5H35z" fill="${c2}" stroke="#fff" stroke-width="1.2"/>
+          <path d="M20 37v11h6V37" fill="${c1}" stroke="#fff" stroke-width="1.3"/>
+          <circle cx="51" cy="31.5" r="2.2" fill="#fef08a"/>`;
+      case 'gear-emp-jammer':
+        return `
+          <rect x="18" y="22" width="28" height="24" rx="4" fill="#090b14" stroke="${c1}" stroke-width="1.8"/>
+          <path d="M26 22v-8M38 22v-10" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+          <path d="M25 34c2-4 5-4 7 0s5 4 7 0" stroke="${c2}" stroke-width="2.2" stroke-linecap="round"/>`;
+      case 'gear-signal-decryptor':
+        return `
+          <rect x="19" y="13" width="26" height="38" rx="4" fill="#090b14" stroke="${c1}" stroke-width="1.8"/>
+          <rect x="23" y="18" width="18" height="14" rx="2" fill="${c1}" fill-opacity="0.28" stroke="${c2}" stroke-width="1.2"/>
+          <path d="M26 25l4 4 6-7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+          <path d="M24 38h16M24 43h11" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>`;
+      case 'gear-kevlar-vest':
+        return `
+          <path d="M21 15h7l4 5 4-5h7l3 10-4 2v21H22V27l-4-2z" fill="#1e293b" stroke="${c1}" stroke-width="1.8" stroke-linejoin="round"/>
+          <rect x="26" y="27" width="12" height="14" rx="2" fill="${c2}" fill-opacity="0.35" stroke="${c2}" stroke-width="1.3"/>`;
+      case 'gear-recon-drone':
+      default:
+        return `
+          <path d="M17 20l30 24M47 20L17 44" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="17" cy="20" r="5" stroke="${c1}" stroke-width="1.6"/>
+          <circle cx="47" cy="20" r="5" stroke="${c1}" stroke-width="1.6"/>
+          <circle cx="17" cy="44" r="5" stroke="${c2}" stroke-width="1.6"/>
+          <circle cx="47" cy="44" r="5" stroke="${c2}" stroke-width="1.6"/>
+          <rect x="26" y="27" width="12" height="10" rx="3" fill="${c1}" stroke="#fff" stroke-width="1.4"/>`;
+    }
   }
 
   // Insider contact (Cal Hampton)

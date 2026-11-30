@@ -2,9 +2,11 @@
 
 import { t } from '../../data/i18n.js';
 import { CATALOG_ITEMS, CATALOG_MAP } from '../../data/catalog.js';
+import { BURNER_CONTACT_MAP } from '../../data/burner.js';
 import { calcResaleCents, formatMoney } from '../../engine/money.js';
 import {
   claimAllProperties,
+  claimContractReward,
   claimPropertyIncome,
   claimViceOp,
   executeHeist,
@@ -14,15 +16,23 @@ import {
   getPropertyAccrual,
   getPropertyUpgradeCostCents,
   getSetBonuses,
+  getSyndicateContracts,
   getVehicleRaceProfile,
+  getVehicleUpgradeCostCents,
+  HEIST_CREW,
   HEIST_MAP,
   HEISTS,
   MAX_ACTIVE_OPS,
   MAX_PROPERTY_LEVEL,
+  MAX_VEHICLE_UPGRADE_LEVEL,
   sellCatalogItem,
+  setVehicleUnderglow,
   startViceOp,
   STREET_RACE_TRACKS,
+  UNDERGLOW_COLORS,
   upgradeProperty,
+  upgradeVehiclePart,
+  VEHICLE_UPGRADE_PARTS,
   VICE_OPS,
   VICE_OP_MAP,
 } from '../../engine/economy.js';
@@ -39,8 +49,11 @@ export class AssetsApp {
     this.lastOpBanner = null;
     this.lastHeistBanner = null;
     this.selectedHeistId = HEISTS[0].id;
+    this.selectedHeistApproach = 'standard'; // 'standard' | 'stealth' | 'loud'
+    this.selectedHeistCrewId = '';
     this.selectedHeistVehicleId = '';
     this.selectedHeistWardrobeId = '';
+    this.selectedHeistGearId = '';
     this.selectedGarageVehicleId = null;
   }
 
@@ -132,6 +145,7 @@ export class AssetsApp {
 
   _renderGarage(state, vehicles, lang) {
     const racesWon = state.stats?.racesWon || 0;
+    const heat = state.heat || 0;
 
     if (vehicles.length === 0) {
       const rentalProf = getVehicleRaceProfile(null);
@@ -164,6 +178,13 @@ export class AssetsApp {
               <span>${t(lang, 'apps.bazaar')}</span>
             </button>
           </div>
+          ${
+            heat >= 20
+              ? `<button type="button" class="btn btn-ghost tactile" id="showroom-escape-btn" style="border-color:rgba(255,92,119,0.5);color:var(--negative)">
+                  ${icon('alert', 15)}<span>${t(lang, 'assets.showroom.escapeBtn')}</span>
+                </button>`
+              : ''
+          }
         </div>
       `;
     }
@@ -174,10 +195,35 @@ export class AssetsApp {
       this.selectedGarageVehicleId = hero.id;
     }
 
-    const prof = getVehicleRaceProfile(hero);
+    const heroTuning = state.vehicleTuning?.[hero.id] || { turbo: 0, armor: 0, nitro: 0, tires: 0, underglow: null };
+    const prof = getVehicleRaceProfile(hero, heroTuning);
     const [hc1, hc2] = prof.colors;
-    const speedFill = Math.min(1, prof.speed / 420);
-    const powerFill = Math.min(1, prof.power / 1200);
+    const speedFill = Math.min(1, prof.speed / 440);
+    const powerFill = Math.min(1, prof.power / 1400);
+    const neonInstallCost = heroTuning.underglow ? 0 : 120_000;
+
+    const tuningRowsHtml = VEHICLE_UPGRADE_PARTS.map((part) => {
+      const curLvl = heroTuning[part] || 0;
+      const isMax = curLvl >= MAX_VEHICLE_UPGRADE_LEVEL;
+      const cost = getVehicleUpgradeCostCents(hero.id, part, curLvl);
+      const canBuy = !isMax && state.cashCents >= cost;
+      return `
+        <div class="tuning-part-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-size:var(--text-xs);font-weight:700">${t(lang, `assets.tuning.${part}`)}</span>
+            <span class="chip num text-accent-2" style="font-size:10px;padding:1px 6px">Lv.${curLvl}/${MAX_VEHICLE_UPGRADE_LEVEL}</span>
+          </div>
+          <button type="button" class="btn ${isMax ? 'btn-ghost' : 'btn-primary'} tactile" style="min-height:32px;font-size:11px;padding:4px 8px" data-tune-vehicle="${hero.id}" data-tune-part="${part}" ${canBuy ? '' : 'disabled'}>
+            ${isMax ? t(lang, 'assets.tuning.maxLvl') : formatMoney(cost, lang, { compact: true })}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    const swatchesHtml = UNDERGLOW_COLORS.map((hex) => {
+      const active = heroTuning.underglow === hex;
+      return `<button type="button" class="underglow-swatch tactile ${active ? 'is-active' : ''}" data-neon-vehicle="${hero.id}" data-neon-color="${hex}" style="background:${hex}" aria-label="Neon ${hex}"></button>`;
+    }).join('');
 
     return `
       <div class="glass-card showroom-stage-card ${hero.rarity === 'legendary' ? 'is-legendary' : ''} anim-stagger" id="showroom-stage-card" style="--stagger-i:0">
@@ -186,7 +232,7 @@ export class AssetsApp {
           <span class="chip num" style="font-size:10px">${t(lang, 'assets.showroom.racesWonStat', { n: racesWon })}</span>
         </div>
 
-        <div class="showroom-podium" id="showroom-podium" style="background:radial-gradient(circle at 50% 48%, ${hc1}40, ${hc2}aa 72%, rgba(9,12,24,0.92))">
+        <div class="showroom-podium" id="showroom-podium" style="background:radial-gradient(circle at 50% 48%, ${prof.underglow ? `${prof.underglow}55` : `${hc1}40`}, ${hc2}aa 72%, rgba(9,12,24,0.92))">
           <div class="showroom-turntable" aria-hidden="true"></div>
           <div class="showroom-vehicle-wrap" id="showroom-vehicle-wrap">
             ${itemArtworkSvg(hero, 134)}
@@ -231,16 +277,37 @@ export class AssetsApp {
             <span>${t(lang, 'assets.showroom.raceBtn')}</span>
           </button>
         </div>
+
+        ${
+          heat >= 20
+            ? `<button type="button" class="btn btn-ghost tactile" id="showroom-escape-btn" style="border-color:rgba(255,92,119,0.5);color:var(--negative)">
+                ${icon('alert', 15)}<span>${t(lang, 'assets.showroom.escapeBtn')}</span>
+              </button>`
+            : ''
+        }
+
+        <div class="tuning-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="widget-label" style="font-weight:700">${t(lang, 'assets.tuning.title')}</span>
+            <span class="text-muted num" style="font-size:10px">Nitro x${prof.nitroMult.toFixed(2)}</span>
+          </div>
+          <div class="tuning-grid">${tuningRowsHtml}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2);margin-top:4px">
+            <span class="text-muted" style="font-size:11px">${t(lang, 'assets.tuning.underglow')} · ${neonInstallCost > 0 ? formatMoney(neonInstallCost, lang, { compact: true }) : t(lang, 'assets.tuning.freeSwap')}</span>
+            <div class="underglow-row">${swatchesHtml}</div>
+          </div>
+        </div>
       </div>
 
       <div class="garage-carousel" id="garage-carousel">
         ${vehicles
           .map((v, idx) => {
             const [c1, c2] = v.art?.colors || ['#ff4d8d', '#0f172a'];
-            const resale = calcResaleCents(v.priceCents);
+            const ownedV = state.ownedItems?.[v.id];
+            const resale = calcResaleCents(v.priceCents + (ownedV?.upgradeInvestedCents || 0));
             const rarityCls = v.rarity === 'epic' ? 'is-epic' : v.rarity === 'legendary' ? 'is-legendary' : '';
             const isSelected = v.id === hero.id;
-            const vProf = getVehicleRaceProfile(v);
+            const vProf = getVehicleRaceProfile(v, state.vehicleTuning?.[v.id]);
             return `
               <div class="glass-card garage-card ${rarityCls} ${isSelected ? 'is-selected-ride' : ''} anim-stagger" style="--stagger-i:${Math.min(idx + 1, 8)}" data-select-vehicle="${v.id}">
                 <div style="display:flex;align-items:center;justify-content:space-between">
@@ -254,7 +321,7 @@ export class AssetsApp {
                 </div>
                 <div>
                   <h3 style="margin:0;font-size:var(--text-base)">${t(lang, `items.${v.id}.name`)}</h3>
-                  <div class="text-muted num" style="font-size:var(--text-xs)">${v.specs?.speed || 200} km/h · ${v.specs?.power || 300} HP</div>
+                  <div class="text-muted num" style="font-size:var(--text-xs)">${vProf.speed} km/h · ${vProf.power} HP</div>
                 </div>
                 <button type="button" class="btn btn-ghost tactile" data-sell-asset="${v.id}">
                   ${t(lang, 'assets.sellAsset', { amount: formatMoney(resale, lang, { compact: true }) })}
@@ -402,6 +469,30 @@ export class AssetsApp {
       `;
     }).join('');
 
+    const contracts = getSyndicateContracts(state);
+    const contractsHtml = contracts
+      .map((c) => {
+        const ratio = Math.min(1, c.progress / Math.max(1, c.target));
+        return `
+          <div class="contract-row">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+              <span style="font-weight:700;font-size:var(--text-xs)">${t(lang, `assets.contracts.list.${c.id}`)}</span>
+              <span class="num text-pos" style="font-size:11px;font-weight:700">+${formatMoney(c.rewardCents, lang, { compact: true })}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:var(--sp-2)">
+              <div class="progress-track" style="flex:1"><div class="progress-fill" style="transform:scaleX(${ratio.toFixed(2)})"></div></div>
+              <span class="num text-muted" style="font-size:10px">${c.progress}/${c.target}</span>
+              ${
+                c.claimed
+                  ? `<span class="chip text-muted" style="font-size:10px;padding:1px 6px">${t(lang, 'assets.contracts.claimed')}</span>`
+                  : `<button type="button" class="btn btn-positive tactile" style="min-height:28px;font-size:10px;padding:2px 8px" data-claim-contract="${c.id}" ${c.completed ? '' : 'disabled'}>${t(lang, 'assets.contracts.claim')}</button>`
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
     return `
       <div class="glass-card" style="padding:var(--sp-3);font-size:var(--text-xs);color:var(--text-secondary)">
         <div style="font-weight:700;color:var(--text);margin-bottom:2px">${t(lang, 'assets.opTitle')} (${active.length}/${MAX_ACTIVE_OPS})</div>
@@ -411,10 +502,20 @@ export class AssetsApp {
       ${activeHtml}
       ${opsFull ? `<div class="text-warn" style="font-size:var(--text-xs)">${t(lang, 'assets.opMaxReached')}</div>` : ''}
       ${catalogHtml}
+      <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+        <div style="font-weight:700;font-size:var(--text-sm)">${t(lang, 'assets.contracts.title')}</div>
+        <div class="text-muted" style="font-size:11px">${t(lang, 'assets.contracts.sub')}</div>
+        <div style="display:flex;flex-direction:column;gap:8px">${contractsHtml}</div>
+      </div>
     `;
   }
 
   _renderHeists(state, vehicles, wardrobe, lang) {
+    const ownedIds = Object.keys(state.ownedItems || {});
+    const tacticalGear = ownedIds
+      .map((id) => CATALOG_MAP[id])
+      .filter((it) => it?.subcategory === 'heist_gear');
+
     if (this.selectedHeistVehicleId && !state.ownedItems?.[this.selectedHeistVehicleId]) {
       this.selectedHeistVehicleId = '';
     }
@@ -427,23 +528,44 @@ export class AssetsApp {
     if (!this.selectedHeistWardrobeId && wardrobe.length > 0) {
       this.selectedHeistWardrobeId = wardrobe[0].id;
     }
+    if (this.selectedHeistGearId && !state.ownedItems?.[this.selectedHeistGearId]) {
+      this.selectedHeistGearId = '';
+    }
+    if (!this.selectedHeistGearId && tacticalGear.length > 0) {
+      this.selectedHeistGearId = tacticalGear[0].id;
+    }
 
     const heist = HEIST_MAP[this.selectedHeistId] || HEISTS[0];
     const odds = getHeistOdds(
       state,
       heist.id,
       this.selectedHeistVehicleId || null,
-      this.selectedHeistWardrobeId || null
+      this.selectedHeistWardrobeId || null,
+      {
+        approach: this.selectedHeistApproach,
+        crewId: this.selectedHeistCrewId || null,
+        tacticalGearId: this.selectedHeistGearId || null,
+      }
     );
     const heat = state.heat || 0;
     const heatBlocked = heat >= 90;
     const canLaunch = !heatBlocked && state.cashCents >= heist.stakeCents;
 
     const bannerHtml = this.lastHeistBanner
-      ? `<div class="glass-card" style="padding:var(--sp-3);border-color:${this.lastHeistBanner.won ? 'var(--positive)' : 'var(--negative)'}">
+      ? `<div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:6px;border-color:${this.lastHeistBanner.won ? 'var(--positive)' : 'var(--negative)'}">
           <div style="font-size:var(--text-xs);font-weight:700" class="${this.lastHeistBanner.won ? 'text-pos' : 'text-neg'}">${this.lastHeistBanner.msg}</div>
+          ${this.lastHeistBanner.shockMsg ? `<div class="text-warn num" style="font-size:11px">${this.lastHeistBanner.shockMsg}</div>` : ''}
+          ${
+            this.lastHeistBanner.needsEscape
+              ? `<button type="button" class="btn btn-primary tactile" style="min-height:36px;font-size:var(--text-xs)" id="heist-escape-3d-btn">
+                  ${icon('flame', 14)}<span>${t(lang, 'assets.heists.escapeLaunchBtn')}</span>
+                </button>`
+              : ''
+          }
         </div>`
       : '';
+
+    const approaches = ['standard', 'stealth', 'loud'];
 
     return `
       <div class="glass-card" style="padding:var(--sp-3);font-size:var(--text-xs);color:var(--text-secondary)">
@@ -476,7 +598,26 @@ export class AssetsApp {
       </div>
 
       <div class="glass-card heist-stage-card">
-        <div class="widget-label" style="font-weight:700">${t(lang, 'assets.heists.stepVehicle')}</div>
+        <div class="widget-label" style="font-weight:700">${t(lang, 'assets.heists.stepApproach')}</div>
+        <div class="heist-approach-row">
+          ${approaches
+            .map(
+              (ap) => `<button type="button" class="chip chip-btn tactile ${this.selectedHeistApproach === ap ? 'btn-primary' : 'text-muted'}" style="flex:1;justify-content:center;font-size:11px" data-heist-approach="${ap}">${t(lang, `assets.heists.approaches.${ap}`)}</button>`
+            )
+            .join('')}
+        </div>
+
+        <div class="widget-label" style="font-weight:700;margin-top:var(--sp-2)">${t(lang, 'assets.heists.stepCrew')}</div>
+        <select class="heist-select" id="heist-crew-select">
+          <option value="">${t(lang, 'assets.heists.noCrew')}</option>
+          ${HEIST_CREW.map((c) => {
+            const name = BURNER_CONTACT_MAP[c.id]?.name || c.id;
+            const rep = state.burner?.rep?.[c.id] || 0;
+            return `<option value="${c.id}" ${this.selectedHeistCrewId === c.id ? 'selected' : ''}>${name} (Rep ${rep} · -${c.cutPct}% ${t(lang, 'assets.heists.cutLabel')})</option>`;
+          }).join('')}
+        </select>
+
+        <div class="widget-label" style="font-weight:700;margin-top:var(--sp-2)">${t(lang, 'assets.heists.stepVehicle')}</div>
         <select class="heist-select" id="heist-vehicle-select">
           <option value="">${t(lang, 'assets.heists.noVehicle')}</option>
           ${vehicles
@@ -497,15 +638,29 @@ export class AssetsApp {
             )
             .join('')}
         </select>
+
+        <div class="widget-label" style="font-weight:700;margin-top:var(--sp-2)">${t(lang, 'assets.heists.stepTactical')}</div>
+        <select class="heist-select" id="heist-tactical-select">
+          <option value="">${t(lang, 'assets.heists.noTactical')}</option>
+          ${tacticalGear
+            .map(
+              (g) =>
+                `<option value="${g.id}" ${this.selectedHeistGearId === g.id ? 'selected' : ''}>${t(lang, `items.${g.id}.name`)}</option>`
+            )
+            .join('')}
+        </select>
       </div>
 
       <div class="glass-card-raised heist-stage-card">
         <div style="display:flex;justify-content:space-between;align-items:center">
-          <span class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'assets.heists.oddsLabel')}</span>
+          <div>
+            <div class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'assets.heists.oddsLabel')}</div>
+            <div class="text-pos num" style="font-size:12px;font-weight:700">~${formatMoney(odds.estimatedHaulCents, lang, { compact: true })}</div>
+          </div>
           <span class="num text-pos" style="font-weight:700;font-size:var(--text-xl)">${odds.chancePct}%</span>
         </div>
         <div class="text-muted num" style="font-size:11px">
-          Base ${heist.baseChancePct}% · Vehicle +${odds.vehicleBonus}% · Gear +${odds.gearBonus}% · Turf +${odds.turfBonus}%
+          Base ${heist.baseChancePct}% · Veh +${odds.vehicleBonus}% · Gear +${odds.gearBonus + odds.tacticalBonus}% · Crew +${odds.crewBonus}% · Turf +${odds.turfBonus}%
         </div>
         ${heatBlocked ? `<div class="text-neg" style="font-size:var(--text-xs);font-weight:600">${t(lang, 'assets.heists.heatBlocked')}</div>` : ''}
         <button type="button" class="btn btn-primary tactile" id="execute-heist-btn" ${canLaunch ? '' : 'disabled'}>
@@ -574,7 +729,8 @@ export class AssetsApp {
   _openTrackPickerSheet(state, vehicleId) {
     const lang = state.settings.lang;
     const item = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
-    const profile = getVehicleRaceProfile(item);
+    const tuning = vehicleId ? state.vehicleTuning?.[vehicleId] || null : null;
+    const profile = getVehicleRaceProfile(item, tuning);
     const vehicleName = item ? t(lang, `items.${item.id}.name`) : t(lang, 'assets.showroom.rentalTitle');
 
     const rowsHtml = STREET_RACE_TRACKS.map((tr) => {
@@ -704,6 +860,44 @@ export class AssetsApp {
       });
     });
 
+    this.bodyEl.querySelectorAll('[data-claim-contract]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = claimContractReward(state, btn.dataset.claimContract, Date.now());
+        if (!res.ok) return;
+        playCoinChime();
+        hapticSuccess();
+        this.ctx.fx.burstAtElement(btn, ['#2ee59d', '#fbbf24', '#00e5c3'], 28);
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.ctx.shell.updateLiveIsland(state);
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-tune-vehicle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = upgradeVehiclePart(state, btn.dataset.tuneVehicle, btn.dataset.tunePart, Date.now());
+        if (!res.ok) return;
+        playCashRegister();
+        hapticSuccess();
+        this.ctx.fx.burstAtElement(btn, ['#00e5c3', '#fbbf24'], 18);
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-neon-vehicle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = setVehicleUnderglow(state, btn.dataset.neonVehicle, btn.dataset.neonColor, Date.now());
+        if (!res.ok) return;
+        playTap();
+        hapticLight();
+        this.ctx.persist();
+        this.refresh();
+      });
+    });
+
     this.bodyEl.querySelectorAll('[data-heist-target]').forEach((btn) => {
       btn.addEventListener('click', () => {
         playTap();
@@ -711,6 +905,20 @@ export class AssetsApp {
         this.selectedHeistId = btn.dataset.heistTarget;
         this.refresh();
       });
+    });
+
+    this.bodyEl.querySelectorAll('[data-heist-approach]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        hapticLight();
+        this.selectedHeistApproach = btn.dataset.heistApproach;
+        this.refresh();
+      });
+    });
+
+    document.getElementById('heist-crew-select')?.addEventListener('change', (e) => {
+      this.selectedHeistCrewId = e.target.value;
+      this.refresh();
     });
 
     document.getElementById('heist-vehicle-select')?.addEventListener('change', (e) => {
@@ -723,40 +931,84 @@ export class AssetsApp {
       this.refresh();
     });
 
-    document.getElementById('execute-heist-btn')?.addEventListener('click', (e) => {
-      const res = executeHeist(
-        state,
-        {
-          heistId: this.selectedHeistId,
-          vehicleId: this.selectedHeistVehicleId || null,
-          wardrobeId: this.selectedHeistWardrobeId || null,
-        },
-        Date.now()
-      );
-      if (!res.ok) return;
-      const lang = state.settings.lang;
-      if (res.won) {
-        playCoinChime();
-        hapticSuccess();
-        this.ctx.fx.burstAtElement(e.currentTarget, ['#fbbf24', '#2ee59d', '#00e5c3'], 34);
-        this.lastHeistBanner = {
-          won: true,
-          msg: t(lang, 'assets.heists.winMsg', {
-            amount: formatMoney(res.haulCents, lang, { compact: true }),
-            heat: res.heatGain,
-          }),
-        };
-      } else {
-        hapticHeavy();
-        this.lastHeistBanner = {
-          won: false,
-          msg: t(lang, 'assets.heists.bustMsg', { heat: res.heatGain }),
-        };
-      }
-      this.ctx.persist();
-      this.ctx.handleProgression(res);
-      this.ctx.shell.updateLiveIsland(state);
+    document.getElementById('heist-tactical-select')?.addEventListener('change', (e) => {
+      this.selectedHeistGearId = e.target.value;
       this.refresh();
+    });
+
+    document.getElementById('heist-escape-3d-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticHeavy();
+      this.ctx.startPoliceEscape?.(this.selectedHeistVehicleId || null);
+    });
+
+    document.getElementById('execute-heist-btn')?.addEventListener('click', (e) => {
+      const btnEl = e.currentTarget;
+      const lang = state.settings.lang;
+      const runHeistWithBonus = (hackBonusPct = 0) => {
+        const res = executeHeist(
+          state,
+          {
+            heistId: this.selectedHeistId,
+            vehicleId: this.selectedHeistVehicleId || null,
+            wardrobeId: this.selectedHeistWardrobeId || null,
+            approach: this.selectedHeistApproach,
+            crewId: this.selectedHeistCrewId || null,
+            tacticalGearId: this.selectedHeistGearId || null,
+            hackBonusPct,
+          },
+          Date.now()
+        );
+        if (!res.ok) return;
+        const shockMsg = res.marketShock
+          ? t(lang, 'assets.heists.shockBanner', {
+              ticker: res.marketShock.ticker,
+              pct: (res.marketShock.dropBps / 100).toFixed(1),
+            })
+          : null;
+        if (res.won) {
+          playCoinChime();
+          hapticSuccess();
+          if (btnEl.isConnected) {
+            this.ctx.fx.burstAtElement(btnEl, ['#fbbf24', '#2ee59d', '#00e5c3'], 34);
+          }
+          this.lastHeistBanner = {
+            won: true,
+            shockMsg,
+            needsEscape: Boolean(res.needsEscape),
+            msg: t(lang, 'assets.heists.winMsg', {
+              amount: formatMoney(res.haulCents, lang, { compact: true }),
+              heat: res.heatGain,
+            }),
+          };
+        } else {
+          hapticHeavy();
+          this.lastHeistBanner = {
+            won: false,
+            shockMsg: null,
+            needsEscape: false,
+            msg: t(lang, 'assets.heists.bustMsg', { heat: res.heatGain }),
+          };
+        }
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.ctx.shell.updateLiveIsland(state);
+        this.refresh();
+      };
+
+      if (this.ctx.openHackModal) {
+        const heistName = t(lang, `assets.heists.list.${this.selectedHeistId}.name`);
+        this.ctx.openHackModal({
+          heistName,
+          lang,
+          onComplete: ({ cancelled, hackBonusPct }) => {
+            if (cancelled) return;
+            runHeistWithBonus(hackBonusPct || 0);
+          },
+        });
+      } else {
+        runHeistWithBonus(0);
+      }
     });
 
     this.bodyEl.querySelectorAll('[data-equip-id]').forEach((btn) => {
@@ -792,6 +1044,12 @@ export class AssetsApp {
       playTap();
       hapticLight();
       this._openTrackPickerSheet(state, this.selectedGarageVehicleId);
+    });
+
+    document.getElementById('showroom-escape-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticHeavy();
+      this.ctx.startPoliceEscape?.(this.selectedGarageVehicleId || null);
     });
 
     this.bodyEl.querySelectorAll('[data-select-vehicle]').forEach((card) => {

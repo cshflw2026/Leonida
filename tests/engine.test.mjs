@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import { COMPANIES } from '../js/data/companies.js';
 import { CATALOG_ITEMS, CATALOG_MAP } from '../js/data/catalog.js';
+import { DISTRICTS } from '../js/data/districts.js';
+import { STORY_CHAPTERS } from '../js/data/burner.js';
 import { EVENT_TEMPLATES } from '../js/data/events.js';
 import { calcFeeCents, calcResaleCents, STARTING_CASH_CENTS } from '../js/engine/money.js';
 import {
@@ -55,21 +57,38 @@ import {
   getHeistOdds,
   executeHeist,
   DARK_COINS,
+  DARK_PUMP_COOLDOWN_TICKS,
+  getDarkPumpStatus,
+  getDarkTradeQuote,
   syncDarkMarketTick,
   getDarkPortfolioValueCents,
   buyDarkCoin,
   sellDarkCoin,
   pumpDarkCoin,
+  getContactPerks,
+  getActiveStoryChapter,
+  resolveStoryChoice,
+  syncBleeterFeed,
   getMaxWatchlistSlots,
   ONBOARDING_PATHS,
   completeOnboarding,
   STREET_RACE_TRACKS,
+  VEHICLE_UPGRADE_PARTS,
+  UNDERGLOW_COLORS,
+  upgradeVehiclePart,
+  setVehicleUnderglow,
   getVehicleRaceProfile,
   startStreetRunStake,
   resolveStreetRun,
+  resolvePoliceEscape,
   TURF_TRIBUTE_COOLDOWN_TICKS,
   getDistrictTributeStatus,
   collectDistrictTribute,
+  syncTurfRaid,
+  resolveTurfRaid,
+  SYNDICATE_CONTRACTS,
+  getSyndicateContracts,
+  claimContractReward,
   WEAZEL_FACTCHECK_COST_CENTS,
   verifyWeazelRumor,
   DARK_DROP_CYCLE_TICKS,
@@ -1083,3 +1102,194 @@ test('empire cashflow summary forecasts daily property net and BAWSAQ dividend c
   assert.equal(cf.dividendCycleCents > 0, true);
   assert.equal(cf.ticksToNextDividend > 0, true);
 });
+
+test('darkweb anti-exploit enforces pump cooldown, streak cost escalation, heat freeze, whale slippage, and rug pull risk', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9910, t0);
+  state.cashCents = 500_000_000;
+
+  // Pump #1 succeeds and triggers cooldown
+  const p1 = pumpDarkCoin(state, 'VICE', t0);
+  assert.equal(p1.ok, true);
+  assert.equal(pumpDarkCoin(state, 'VICE', t0 + 10).error, 'pump_cooldown');
+
+  const stCd = getDarkPumpStatus(state, 'VICE');
+  assert.equal(stCd.canPump, false);
+  assert.equal(stCd.ticksLeft, DARK_PUMP_COOLDOWN_TICKS);
+  assert.equal(stCd.costCents > DARK_COINS[0].pumpCostCents, true);
+
+  // Advance past cooldown and verify second pump costs more due to streak
+  state.market.tickIndex += DARK_PUMP_COOLDOWN_TICKS;
+  syncDarkMarketTick(state);
+  const stReady = getDarkPumpStatus(state, 'VICE');
+  assert.equal(stReady.canPump, true);
+  assert.equal(stReady.streak >= 1, true);
+  assert.equal(pumpDarkCoin(state, 'VICE', t0 + 200).ok, true);
+
+  // Heat >= 85 triggers FEDS FREEZE
+  state.market.tickIndex += DARK_PUMP_COOLDOWN_TICKS;
+  syncDarkMarketTick(state);
+  state.heat = 86;
+  assert.equal(pumpDarkCoin(state, 'VICE', t0 + 300).error, 'feds_freeze');
+
+  // Whale orders >150 incur slippage up to 18%, while <=150 have 0 slippage
+  const cleanQ = getDarkTradeQuote(state, 'VICE', 100, 'buy');
+  const whaleQ = getDarkTradeQuote(state, 'VICE', 5000, 'buy');
+  assert.equal(cleanQ.slippageBps, 0);
+  assert.equal(whaleQ.slippageBps > 0 && whaleQ.slippageBps <= 1800, true);
+  assert.equal(whaleQ.execPriceCents > cleanQ.execPriceCents, true);
+
+  // Overheated bubble (>2.15x base) can trigger rug pull crash
+  state.darkMarket.prices.VICE = Math.round(DARK_COINS[0].basePriceCents * 3.0);
+  let rugged = false;
+  for (let i = 0; i < 40; i++) {
+    state.market.tickIndex += 1;
+    syncDarkMarketTick(state);
+    if (state.darkMarket.lastRugTick.VICE) {
+      rugged = true;
+      break;
+    }
+    state.darkMarket.prices.VICE = Math.round(DARK_COINS[0].basePriceCents * 3.0);
+  }
+  assert.equal(rugged, true);
+});
+
+test('Rideout Customs vehicle tuning & neon underglow upgrade specs and race payouts', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9911, t0);
+  state.cashCents = 100_000_000;
+
+  assert.equal(buyCatalogItem(state, 'veh-banshee-gt', t0).ok, true);
+  const baseProf = getVehicleRaceProfile(CATALOG_MAP['veh-banshee-gt'], state.vehicleTuning['veh-banshee-gt']);
+
+  for (const part of VEHICLE_UPGRADE_PARTS) {
+    assert.equal(upgradeVehiclePart(state, 'veh-banshee-gt', part, t0 + 10).ok, true);
+  }
+  // Armor Lv.2 unlocks +1 shield
+  assert.equal(upgradeVehiclePart(state, 'veh-banshee-gt', 'armor', t0 + 15).ok, true);
+
+  const neonRes = setVehicleUnderglow(state, 'veh-banshee-gt', UNDERGLOW_COLORS[1], t0 + 20);
+  assert.equal(neonRes.ok, true);
+  assert.equal(neonRes.costCents, 120_000);
+  // Second swap is free
+  const swapRes = setVehicleUnderglow(state, 'veh-banshee-gt', UNDERGLOW_COLORS[2], t0 + 30);
+  assert.equal(swapRes.ok, true);
+  assert.equal(swapRes.costCents, 0);
+
+  const tunedProf = getVehicleRaceProfile(CATALOG_MAP['veh-banshee-gt'], state.vehicleTuning['veh-banshee-gt']);
+  assert.equal(tunedProf.speed > baseProf.speed, true);
+  assert.equal(tunedProf.power > baseProf.power, true);
+  assert.equal(tunedProf.maxShield, baseProf.maxShield + 1);
+  assert.equal(tunedProf.nitroMult > baseProf.nitroMult, true);
+  assert.equal(tunedProf.underglow, UNDERGLOW_COLORS[2]);
+});
+
+test('contact rep perks, Lucia sequential storyline chapters, and Bleeter feed integrate cleanly', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9912, t0);
+  state.burner.rep.lucia = 100;
+  state.burner.rep.raul = 75;
+
+  const perks = getContactPerks(state);
+  assert.equal(perks.luciaFreeCut, true);
+  assert.equal(perks.heistHeatDiscountPct, 20);
+  assert.equal(perks.heistHaulBonusPct >= 10, true);
+  assert.equal(perks.heistOddsBonusPct >= 8, true);
+
+  const ch0 = getActiveStoryChapter(state);
+  assert.equal(ch0.completed, false);
+  assert.equal(ch0.chapter.id, STORY_CHAPTERS[0].id);
+
+  const res0 = resolveStoryChoice(state, ch0.chapter.choices[0].id, t0);
+  assert.equal(res0.ok, true);
+  assert.equal(state.burner.story.chapterIdx, 1);
+
+  const feed = syncBleeterFeed(state, t0 + 50);
+  assert.equal(feed.length >= 1, true);
+});
+
+test('multi-stage heists support approaches, crew, tactical gear, hack bonus, BAWSAQ shock, and 3D police escapes', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9913, t0);
+  state.cashCents = 250_000_000;
+  state.burner.rep.lucia = 100;
+
+  assert.equal(buyCatalogItem(state, 'veh-vice-superbike', t0).ok, true);
+  assert.equal(buyCatalogItem(state, 'gear-recon-drone', t0 + 10).ok, true);
+
+  const odds = getHeistOdds(state, 'heist_hanks_waffles', 'veh-vice-superbike', null, {
+    approach: 'loud',
+    crewId: 'lucia',
+    tacticalGearId: 'gear-recon-drone',
+    hackBonusPct: 18,
+  });
+  assert.equal(odds.crewCutPct, 0); // Lucia 100 rep unlocks 0% cut
+  assert.equal(odds.hackBonusPct, 18);
+  assert.equal(odds.tacticalBonus, CATALOG_MAP['gear-recon-drone'].tacticalBonusPct);
+  assert.equal(odds.chancePct, 96); // clamped high odds guarantees win for test
+
+  const johBefore = state.market.prices.JOH;
+  const hRes = executeHeist(
+    state,
+    {
+      heistId: 'heist_hanks_waffles',
+      vehicleId: 'veh-vice-superbike',
+      approach: 'loud',
+      crewId: 'lucia',
+      tacticalGearId: 'gear-recon-drone',
+      hackBonusPct: 18,
+    },
+    t0 + 20
+  );
+  assert.equal(hRes.ok, true);
+  assert.equal(hRes.won, true);
+  assert.equal(hRes.needsEscape, true);
+  assert.equal(state.market.prices.JOH < johBefore, true);
+
+  state.heat = 75;
+  const esc = resolvePoliceEscape(state, { vehicleId: 'veh-vice-superbike', won: true, cashPickedCents: 200_000, nearMisses: 3 }, t0 + 50);
+  assert.equal(esc.ok, true);
+  assert.equal(esc.heatCleared >= 45, true);
+  assert.equal(state.heat < 75, true);
+  assert.equal(state.stats.escapesWon, 1);
+});
+
+test('7-district Leonida peninsula handles rival turf raids and syndicate contracts', () => {
+  const t0 = 1_700_000_000_000;
+  assert.equal(DISTRICTS.length, 7);
+
+  const state = createInitialState(9914, t0);
+  state.cashCents = 200_000_000;
+  assert.equal(buyCatalogItem(state, 'prop-gellhorn-pawn', t0).ok, true);
+  assert.equal(upgradeProperty(state, 'prop-gellhorn-pawn', t0 + 10).ok, true);
+  assert.equal(upgradeProperty(state, 'prop-gellhorn-pawn', t0 + 20).ok, true);
+
+  // Force deterministic turf raid window check
+  const curTick = state.market?.tickIndex || 0;
+  state.turfRaid = {
+    id: 'raid-test',
+    districtId: 'port_gellhorn',
+    startedTick: curTick,
+    expiresTick: curTick + 14,
+    defendCostCents: 540_000,
+    rewardCents: 1_260_000,
+  };
+  assert.equal(syncTurfRaid(state, t0 + 30).id, 'raid-test');
+  const raidWin = resolveTurfRaid(state, { won: true }, t0 + 40);
+  assert.equal(raidWin.ok, true);
+  assert.equal(raidWin.defended, true);
+  assert.equal(raidWin.rewardCents, 1_260_000);
+  assert.equal(state.turfRaid, null);
+
+  // Syndicate contract claim
+  state.stats.heistsWon = 3;
+  const contracts = getSyndicateContracts(state);
+  const cHeist = contracts.find((c) => c.id === 'con_heists_3');
+  assert.equal(cHeist.completed, true);
+  const cashBefore = state.cashCents;
+  const claimRes = claimContractReward(state, 'con_heists_3', t0 + 50);
+  assert.equal(claimRes.ok, true);
+  assert.equal(state.cashCents, cashBefore + cHeist.rewardCents);
+  assert.equal(SYNDICATE_CONTRACTS.length, 6);
+});
+

@@ -18,6 +18,7 @@ export class BazaarApp {
   constructor(ctx) {
     this.ctx = ctx;
     this.category = 'upgrades';
+    this.upgradeSubfilter = 'all'; // 'all' | 'app_perks' | 'heist_gear'
     this.justBoughtId = null;
   }
 
@@ -39,13 +40,31 @@ export class BazaarApp {
       `<span class="chip num" style="font-size:var(--text-xs)">${formatMoney(state.cashCents, lang, { compact: true })}</span>`
     );
 
-    const items = CATALOG_ITEMS.filter((it) => it.category === this.category);
+    let items = CATALOG_ITEMS.filter((it) => it.category === this.category);
+    if (this.category === 'upgrades') {
+      if (this.upgradeSubfilter === 'heist_gear') {
+        items = items.filter((it) => it.subcategory === 'heist_gear');
+      } else if (this.upgradeSubfilter === 'app_perks') {
+        items = items.filter((it) => it.subcategory !== 'heist_gear');
+      }
+    }
 
     const tabsHtml = CATEGORIES.map((cat) => `
       <button type="button" class="chip chip-btn tactile ${this.category === cat ? 'btn-primary' : 'text-muted'}" data-cat="${cat}">
         ${t(lang, `bazaar.categories.${cat}`)}
       </button>
     `).join('');
+
+    const subFilterHtml =
+      this.category === 'upgrades'
+        ? `
+          <div class="seg-bar">
+            <button type="button" class="seg-btn ${this.upgradeSubfilter === 'all' ? 'is-active' : ''}" data-up-sub="all">${t(lang, 'bazaar.subfilters.all')}</button>
+            <button type="button" class="seg-btn ${this.upgradeSubfilter === 'app_perks' ? 'is-active' : ''}" data-up-sub="app_perks">${t(lang, 'bazaar.subfilters.perks')}</button>
+            <button type="button" class="seg-btn ${this.upgradeSubfilter === 'heist_gear' ? 'is-active' : ''}" data-up-sub="heist_gear">${t(lang, 'bazaar.subfilters.gear')}</button>
+          </div>
+        `
+        : '';
 
     const cardsHtml =
       items.length === 0
@@ -54,6 +73,7 @@ export class BazaarApp {
 
     this.bodyEl.innerHTML = `
       <div class="bazaar-tabs" role="tablist">${tabsHtml}</div>
+      ${subFilterHtml}
       ${cardsHtml}
     `;
 
@@ -62,6 +82,15 @@ export class BazaarApp {
         playTap();
         hapticLight();
         this.category = btn.dataset.cat;
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-up-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        hapticLight();
+        this.upgradeSubfilter = btn.dataset.upSub;
         this.refresh();
       });
     });
@@ -98,7 +127,18 @@ export class BazaarApp {
     let extraInfo = '';
     if (item.category === 'properties') {
       const netDaily = item.dailyGrossCents - item.dailyUpkeepCents;
-      extraInfo = `<div class="text-pos num" style="font-size:var(--text-xs);font-weight:600">+${formatMoney(netDaily, lang, { compact: true })} / 24h</div>`;
+      const specTag = item.launderBonusPct
+        ? ` · +${item.launderBonusPct}% Wash`
+        : item.cryptoMiner
+          ? ' · +VICE Miner'
+          : '';
+      extraInfo = `<div class="text-pos num" style="font-size:var(--text-xs);font-weight:600">+${formatMoney(netDaily, lang, { compact: true })} / 24h${specTag}</div>`;
+    } else if (item.subcategory === 'heist_gear') {
+      const parts = [];
+      if (item.tacticalBonusPct) parts.push(`+${item.tacticalBonusPct}% Odds`);
+      if (item.haulBonusPct) parts.push(`+${item.haulBonusPct}% Haul`);
+      if (item.heatReduction) parts.push(`-${item.heatReduction} Heat`);
+      extraInfo = `<div class="text-accent-2 num" style="font-size:var(--text-xs);font-weight:600">${parts.join(' · ')}</div>`;
     } else if (item.resellable) {
       extraInfo = `<div class="text-muted num" style="font-size:var(--text-xs)">${t(lang, 'bazaar.sellPrice')}: ${formatMoney(calcResaleCents(item.priceCents), lang, { compact: true })}</div>`;
     }
