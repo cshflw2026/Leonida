@@ -77,6 +77,13 @@ import {
   getDarkDropsStatus,
   executeDarkDrop,
   getStockOrderTape,
+  ACHIEVEMENT_BOUNTIES_CENTS,
+  getAchievementBountyStatus,
+  claimAllAchievementBounties,
+  SYNDICATE_CHECKIN_TICKS,
+  getSyndicateCheckInStatus,
+  claimSyndicateCheckIn,
+  getEmpireCashflowSummary,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -992,9 +999,87 @@ test('getStockOrderTape returns 4 deterministic prints with valid sides and pric
   }
 });
 
+test('achievement cash bounties calculate tier payouts and claim idempotently', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9905, t0);
+  state.cashCents = 10_000_000;
 
+  assert.equal(getAchievementBountyStatus(state).totalClaimableCents, 0);
+  assert.equal(claimAllAchievementBounties(state, t0).error, 'nothing_to_claim');
 
+  // Buy an item -> unlocks first_bazaar (common = $1,500 = 150,000 cents)
+  assert.equal(buyCatalogItem(state, 'watchlist-plus-1', t0).ok, true);
+  const st = getAchievementBountyStatus(state);
+  assert.equal(st.claimableIds.includes('first_bazaar'), true);
+  assert.equal(st.totalClaimableCents >= ACHIEVEMENT_BOUNTIES_CENTS.common, true);
 
+  const cashBefore = state.cashCents;
+  const claimRes = claimAllAchievementBounties(state, t0 + 100);
+  assert.equal(claimRes.ok, true);
+  assert.equal(claimRes.payoutCents, st.totalClaimableCents);
+  assert.equal(state.cashCents, cashBefore + st.totalClaimableCents);
+  assert.equal(state.ledger[0].type, 'achievement_bounty');
 
+  // Cannot double-claim same achievements
+  assert.equal(getAchievementBountyStatus(state).totalClaimableCents, 0);
+  assert.equal(claimAllAchievementBounties(state, t0 + 200).error, 'nothing_to_claim');
+});
 
+test('syndicate check-in streak progresses up to Day 7, enforces cooldown, and resets when skipped', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9906, t0);
 
+  const s0 = getSyndicateCheckInStatus(state);
+  assert.equal(s0.ready, true);
+  assert.equal(s0.nextStreak, 1);
+
+  const cash0 = state.cashCents;
+  const c1 = claimSyndicateCheckIn(state, t0);
+  assert.equal(c1.ok, true);
+  assert.equal(c1.streakCount, 1);
+  assert.equal(state.cashCents, cash0 + c1.payoutCents);
+  assert.equal(state.ledger[0].type, 'syndicate_checkin');
+
+  // Cooldown active within same 24-tick cycle
+  assert.equal(claimSyndicateCheckIn(state, t0 + 100).error, 'cooldown');
+
+  // Next consecutive cycle advances streak to Day 2 with higher payout
+  state.market.tickIndex += SYNDICATE_CHECKIN_TICKS;
+  const c2 = claimSyndicateCheckIn(state, t0 + 200);
+  assert.equal(c2.ok, true);
+  assert.equal(c2.streakCount, 2);
+  assert.equal(c2.payoutCents >= c1.payoutCents * 2, true);
+
+  // Skipping a full cycle resets streak back to 1
+  state.market.tickIndex += SYNDICATE_CHECKIN_TICKS * 2;
+  const sSkip = getSyndicateCheckInStatus(state);
+  assert.equal(sSkip.ready, true);
+  assert.equal(sSkip.nextStreak, 1);
+
+  // Consecutive claims cap cleanly at Day 7
+  state.syndicateStreak = { count: 7, lastCycleIdx: Math.floor(state.market.tickIndex / SYNDICATE_CHECKIN_TICKS) - 1 };
+  const cCap = claimSyndicateCheckIn(state, t0 + 300);
+  assert.equal(cCap.ok, true);
+  assert.equal(cCap.streakCount, 7);
+});
+
+test('empire cashflow summary forecasts daily property net and BAWSAQ dividend cycle with Board Seats', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9907, t0);
+  state.cashCents = 250_000_000;
+
+  assert.equal(buyCatalogItem(state, 'prop-bayview-studio', t0).ok, true);
+  // Buy enough VPD shares to hold >= $50,000 (BOARD_SEAT_THRESHOLD_CENTS)
+  const vpdPrice = state.market.prices.VPD;
+  const sharesForBoard = Math.ceil(BOARD_SEAT_THRESHOLD_CENTS / vpdPrice) + 20;
+  assert.equal(buyStock(state, 'VPD', sharesForBoard, t0 + 10).ok, true);
+
+  const cf = getEmpireCashflowSummary(state);
+  assert.equal(cf.propertyCount, 1);
+  assert.equal(cf.dailyPropertyNetCents > 0, true);
+  assert.equal(cf.dailyPropertyNetCents, cf.dailyPropertyGrossCents - cf.dailyPropertyUpkeepCents);
+  assert.equal(cf.boardSeatCount, 1);
+  assert.equal(cf.eligibleHoldingsCount, 1);
+  assert.equal(cf.dividendCycleCents > 0, true);
+  assert.equal(cf.ticksToNextDividend > 0, true);
+});

@@ -5,6 +5,9 @@ import { RANKS, ACHIEVEMENTS } from '../../data/ranks.js';
 import { CATALOG_MAP } from '../../data/catalog.js';
 import { formatMoney } from '../../engine/money.js';
 import {
+  claimAllAchievementBounties,
+  getAchievementBountyCents,
+  getAchievementBountyStatus,
   getNetWorthCents,
   getRankForNetWorth,
   PRESTIGE_THRESHOLD_CENTS,
@@ -12,8 +15,9 @@ import {
 } from '../../engine/economy.js';
 import { icon, itemArtworkSvg } from '../../icons.js';
 import { renderCharacterAvatar } from '../../avatar.js';
-import { playFanfare, playTap } from '../../audio.js';
-import { hapticHeavy, hapticLight } from '../../haptics.js';
+import { playCoinChime, playFanfare, playTap } from '../../audio.js';
+import { hapticHeavy, hapticSuccess } from '../../haptics.js';
+import { attachHoloTilt } from '../../motion.js';
 
 export class ProfileApp {
   constructor(ctx) {
@@ -50,6 +54,8 @@ export class ProfileApp {
 
     const canPrestige = nw >= PRESTIGE_THRESHOLD_CENTS;
     const prestigeCount = state.prestigeCount || 0;
+    const bountyStatus = getAchievementBountyStatus(state);
+    const stats = state.stats || {};
 
     this.bodyEl.innerHTML = `
       <div class="glass-card-raised avatar-stage anim-stagger" style="--stagger-i:0">
@@ -65,6 +71,28 @@ export class ProfileApp {
           <div class="progress-track"><div class="progress-fill" style="transform:scaleX(${progress.toFixed(3)})"></div></div>
           <div class="text-muted num" style="font-size:var(--text-xs)">
             ${nextRank ? `${t(lang, 'profile.nextRank')}: ${t(lang, `ranks.${nextRank.id}`)} (${formatMoney(nextRank.thresholdCents, lang, { compact: true })})` : t(lang, 'profile.maxRank')}
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+        <div class="section-title">${t(lang, 'profile.careerTitle')}</div>
+        <div class="career-grid">
+          <div class="career-stat">
+            <span class="widget-label">${t(lang, 'profile.statTrades')}</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-base)">${stats.totalTrades || 0}</span>
+          </div>
+          <div class="career-stat">
+            <span class="widget-label">${t(lang, 'profile.statRaces')}</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-base)">${stats.racesWon || 0}</span>
+          </div>
+          <div class="career-stat">
+            <span class="widget-label">${t(lang, 'profile.statHeists')}</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-base)">${stats.heistsWon || 0}</span>
+          </div>
+          <div class="career-stat">
+            <span class="widget-label">${t(lang, 'profile.statOps')}</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-base)">${stats.opsWon || 0}</span>
           </div>
         </div>
       </div>
@@ -93,14 +121,27 @@ export class ProfileApp {
         <span class="num text-muted" style="font-size:var(--text-xs)">${Object.keys(state.achievements).length}/${ACHIEVEMENTS.length}</span>
       </div>
 
+      ${
+        bountyStatus.totalClaimableCents > 0
+          ? `<button type="button" class="btn btn-positive tactile" id="claim-bounties-btn" style="width:100%">
+              ${t(lang, 'profile.claimBounties', { amount: formatMoney(bountyStatus.totalClaimableCents, lang, { compact: true }) })}
+            </button>`
+          : ''
+      }
+
       <div class="ach-grid">
         ${ACHIEVEMENTS.map((a, idx) => {
           const unlocked = Boolean(state.achievements[a.id]);
+          const claimed = Boolean(state.claimedAchievements?.[a.id]);
+          const bountyCents = getAchievementBountyCents(state, a.id);
+          const bountyLabel = claimed
+            ? `✓ ${t(lang, 'profile.bountyClaimed')}`
+            : `+${formatMoney(bountyCents, lang, { compact: true })}`;
           return `
             <div class="glass-card ach-card ${unlocked ? '' : 'is-locked'} anim-stagger" style="--stagger-i:${Math.min(idx, 10)}">
-              <div style="display:flex;align-items:center;justify-content:space-between">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1)">
                 <span class="${unlocked ? 'text-warn' : 'text-muted'}">${icon(a.icon, 18)}</span>
-                ${unlocked ? `<span class="text-pos">${icon('check', 14)}</span>` : `<span class="text-muted">${icon('lock', 14)}</span>`}
+                <span class="num ${unlocked && !claimed ? 'text-pos' : 'text-muted'}" style="font-size:11px;font-weight:700">${bountyLabel}</span>
               </div>
               <div style="font-weight:700;font-size:var(--text-xs)">${t(lang, `achievements.${a.id}.name`)}</div>
               <div class="text-muted" style="font-size:var(--text-xs)">${t(lang, `achievements.${a.id}.desc`)}</div>
@@ -109,6 +150,21 @@ export class ProfileApp {
         }).join('')}
       </div>
     `;
+
+    const stageEl = this.bodyEl.querySelector('.avatar-stage');
+    if (stageEl) attachHoloTilt(stageEl, 6);
+
+    document.getElementById('claim-bounties-btn')?.addEventListener('click', (e) => {
+      const res = claimAllAchievementBounties(state, Date.now());
+      if (!res.ok) return;
+      playCoinChime();
+      hapticSuccess();
+      this.ctx.fx.burstAtElement(e.currentTarget, ['#2ee59d', '#fbbf24', '#00e5c3'], 28);
+      this.ctx.persist();
+      this.ctx.shell.updateLiveIsland(state);
+      this.ctx.handleProgression(res);
+      this.refresh();
+    });
 
     document.getElementById('edit-alias-btn')?.addEventListener('click', () => {
       playTap();

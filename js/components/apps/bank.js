@@ -7,6 +7,7 @@ import {
   getAssetsResaleValueCents,
   getBribeCostCents,
   getDarkPortfolioValueCents,
+  getEmpireCashflowSummary,
   getLaunderFeePct,
   getNetWorthCents,
   getPortfolioValueCents,
@@ -54,6 +55,7 @@ export class BankApp {
     const stocksPct = Math.round((stocksVal / totalAlloc) * 100);
     const assetsPct = Math.max(0, 100 - cashPct - stocksPct);
     const last4 = String(state.saveSeed % 10000).padStart(4, '0');
+    const cashflow = getEmpireCashflowSummary(state);
 
     const filterDefs = [
       { id: 'all', label: t(lang, 'bank.filters.all') },
@@ -140,6 +142,29 @@ export class BankApp {
             </div>`
           : ''
       }
+
+      <div class="glass-card cashflow-card anim-stagger" id="bank-cashflow-card" style="--stagger-i:2">
+        <div class="section-header">
+          <h2 class="section-title">${t(lang, 'bank.cashflowTitle')}</h2>
+          ${cashflow.boardSeatCount > 0 ? `<span class="num text-accent-2" style="font-size:var(--text-xs);font-weight:700">${t(lang, 'bank.cashflowBoards', { n: cashflow.boardSeatCount })}</span>` : ''}
+        </div>
+        ${
+          cashflow.propertyCount > 0 || cashflow.eligibleHoldingsCount > 0
+            ? `<div class="metric-grid-2">
+                <div class="metric-box">
+                  <span class="widget-label">${t(lang, 'bank.cashflowDailyProp')}</span>
+                  <span class="num text-pos" id="bank-cf-prop" style="font-weight:700">+${formatMoney(cashflow.dailyPropertyNetCents, lang, { compact: true })}</span>
+                  <span class="num text-muted" style="font-size:11px">+${formatMoney(cashflow.dailyPropertyGrossCents, lang, { compact: true })} · -${formatMoney(cashflow.dailyPropertyUpkeepCents, lang, { compact: true })}</span>
+                </div>
+                <div class="metric-box">
+                  <span class="widget-label">${t(lang, 'bank.cashflowDividend')}</span>
+                  <span class="num text-accent-2" id="bank-cf-div" style="font-weight:700">+${formatMoney(cashflow.dividendCycleCents, lang, { compact: true })}</span>
+                  <span class="num text-muted" id="bank-cf-ticks" style="font-size:11px">${t(lang, 'bank.cashflowTicks', { n: cashflow.ticksToNextDividend })}</span>
+                </div>
+              </div>`
+            : `<div class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'bank.cashflowZero')}</div>`
+        }
+      </div>
 
       <div class="glass-card chart-card anim-stagger" style="--stagger-i:2">
         <div class="section-header">
@@ -255,7 +280,9 @@ export class BankApp {
           tx.type === 'heist_win' ||
           tx.type === 'street_race' ||
           tx.type === 'launder' ||
-          tx.type === 'bribe'
+          tx.type === 'bribe' ||
+          tx.type === 'achievement_bounty' ||
+          tx.type === 'syndicate_checkin'
         );
       }
       return true;
@@ -309,6 +336,13 @@ export class BankApp {
     if (cashEl) cashEl.textContent = formatMoney(state.cashCents, lang);
     if (stocksEl) stocksEl.textContent = formatMoney(getPortfolioValueCents(state) + getDarkPortfolioValueCents(state), lang);
     if (assetsEl) assetsEl.textContent = formatMoney(getAssetsResaleValueCents(state), lang);
+    const cf = getEmpireCashflowSummary(state);
+    const cfPropEl = document.getElementById('bank-cf-prop');
+    const cfDivEl = document.getElementById('bank-cf-div');
+    const cfTicksEl = document.getElementById('bank-cf-ticks');
+    if (cfPropEl) cfPropEl.textContent = `+${formatMoney(cf.dailyPropertyNetCents, lang, { compact: true })}`;
+    if (cfDivEl) cfDivEl.textContent = `+${formatMoney(cf.dividendCycleCents, lang, { compact: true })}`;
+    if (cfTicksEl) cfTicksEl.textContent = t(lang, 'bank.cashflowTicks', { n: cf.ticksToNextDividend });
     if (this.chart) {
       const pts = state.netWorthHistory.map((p) => p.value);
       this.chart.setData(pts.length >= 2 ? pts : [nw, nw], [], { animateDraw: false });

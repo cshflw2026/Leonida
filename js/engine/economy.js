@@ -4,7 +4,7 @@ import { CATALOG_MAP } from '../data/catalog.js';
 import { COMPANIES } from '../data/companies.js';
 import { DISTRICTS, PROPERTY_TO_DISTRICT } from '../data/districts.js';
 import { BURNER_CONTACT_MAP, BURNER_SCENARIOS, BURNER_SCENARIO_MAP } from '../data/burner.js';
-import { RANKS } from '../data/ranks.js';
+import { RANKS, ACHIEVEMENTS } from '../data/ranks.js';
 import { calcFeeCents, calcResaleCents, STARTING_CASH_CENTS } from './money.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -2295,6 +2295,183 @@ export function getStockOrderTape(state, ticker) {
   }
   return prints;
 }
+
+// =========================================================
+// PHASE 3: ACHIEVEMENT BOUNTIES, STREAK CHECK-IN & CASHFLOW
+// =========================================================
+
+export const ACHIEVEMENT_BOUNTIES_CENTS = {
+  common: 150_000, // $1,500
+  rare: 750_000, // $7,500
+  epic: 3_500_000, // $35,000
+  legendary: 15_000_000, // $150,000
+};
+
+const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
+
+export function getAchievementBountyCents(state, achId) {
+  const def = ACHIEVEMENT_MAP[achId];
+  if (!def) return 0;
+  const base = ACHIEVEMENT_BOUNTIES_CENTS[def.tier] || ACHIEVEMENT_BOUNTIES_CENTS.common;
+  return base * (1 + Math.max(0, state.prestigeCount || 0));
+}
+
+export function getAchievementBountyStatus(state) {
+  const unlocked = state.achievements || {};
+  const claimed = state.claimedAchievements || {};
+  const claimableIds = [];
+  let totalClaimableCents = 0;
+
+  for (const a of ACHIEVEMENTS) {
+    if (unlocked[a.id] && !claimed[a.id]) {
+      claimableIds.push(a.id);
+      totalClaimableCents += getAchievementBountyCents(state, a.id);
+    }
+  }
+
+  return {
+    claimableIds,
+    totalClaimableCents,
+    claimedCount: Object.keys(claimed).length,
+  };
+}
+
+export function claimAllAchievementBounties(state, nowMs = Date.now()) {
+  const status = getAchievementBountyStatus(state);
+  if (status.claimableIds.length === 0 || status.totalClaimableCents <= 0) {
+    return { ok: false, error: 'nothing_to_claim' };
+  }
+
+  state.claimedAchievements = state.claimedAchievements || {};
+  for (const id of status.claimableIds) {
+    state.claimedAchievements[id] = nowMs;
+  }
+
+  state.cashCents += status.totalClaimableCents;
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'achievement_bounty',
+    amountCents: status.totalClaimableCents,
+    detail: `×${status.claimableIds.length}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    claimedIds: status.claimableIds,
+    payoutCents: status.totalClaimableCents,
+    ...unlocked,
+  };
+}
+
+export const SYNDICATE_CHECKIN_TICKS = 24;
+
+export function getSyndicateCheckInStatus(state) {
+  const curTick = state.market?.tickIndex || 0;
+  const cycleIdx = Math.floor(curTick / SYNDICATE_CHECKIN_TICKS);
+  const streakObj = state.syndicateStreak || { count: 0, lastCycleIdx: -1 };
+  const lastIdx = Number.isInteger(streakObj.lastCycleIdx) ? streakObj.lastCycleIdx : -1;
+  const ready = lastIdx < cycleIdx;
+  const ticksLeft = ready ? 0 : SYNDICATE_CHECKIN_TICKS - (curTick % SYNDICATE_CHECKIN_TICKS);
+
+  const curCount = Math.max(0, Math.min(7, streakObj.count || 0));
+  let nextStreak = curCount || 1;
+  if (ready) {
+    nextStreak = lastIdx === cycleIdx - 1 ? Math.min(7, curCount + 1) : 1;
+  }
+
+  const rankIdx = getRankForNetWorth(getNetWorthCents(state));
+  const rankMult = 1 + Math.floor(rankIdx / 2);
+  const prestigeMult = 1 + Math.max(0, state.prestigeCount || 0);
+  const rewardCents = 150_000 * nextStreak * rankMult * prestigeMult;
+
+  return {
+    cycleIdx,
+    streakCount: curCount,
+    nextStreak,
+    ready,
+    ticksLeft,
+    rewardCents,
+  };
+}
+
+export function claimSyndicateCheckIn(state, nowMs = Date.now()) {
+  const status = getSyndicateCheckInStatus(state);
+  if (!status.ready) {
+    return { ok: false, error: 'cooldown', ticksLeft: status.ticksLeft };
+  }
+
+  state.syndicateStreak = {
+    count: status.nextStreak,
+    lastCycleIdx: status.cycleIdx,
+  };
+
+  state.cashCents += status.rewardCents;
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'syndicate_checkin',
+    amountCents: status.rewardCents,
+    detail: `DAY ${status.nextStreak}/7`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    streakCount: status.nextStreak,
+    payoutCents: status.rewardCents,
+    ...unlocked,
+  };
+}
+
+export function getEmpireCashflowSummary(state) {
+  let dailyPropertyGrossCents = 0;
+  let dailyPropertyUpkeepCents = 0;
+  let dailyPropertyNetCents = 0;
+  let propertyCount = 0;
+
+  for (const [itemId, owned] of Object.entries(state.ownedItems || {})) {
+    const item = CATALOG_MAP[itemId];
+    if (!item || item.category !== 'properties' || !owned) continue;
+    propertyCount++;
+    const baseTs = owned.lastClaimAt ?? owned.purchasedAt ?? 0;
+    const acc = getPropertyAccrual(state, itemId, baseTs + DAY_MS);
+    dailyPropertyGrossCents += acc.grossCents;
+    dailyPropertyUpkeepCents += acc.upkeepCents;
+    dailyPropertyNetCents += acc.netCents;
+  }
+
+  let dividendCycleCents = 0;
+  let boardSeatCount = 0;
+  let eligibleHoldingsCount = 0;
+  for (const [ticker, pos] of Object.entries(state.holdings || {})) {
+    if (!pos || pos.shares < 10) continue;
+    const price = state.market?.prices?.[ticker] || 0;
+    const posVal = pos.shares * price;
+    if (posVal <= 0) continue;
+    eligibleHoldingsCount++;
+    const isBoard = posVal >= BOARD_SEAT_THRESHOLD_CENTS;
+    if (isBoard) boardSeatCount++;
+    const rateBps = isBoard ? 27 : 18;
+    dividendCycleCents += Math.round((posVal * rateBps) / 10000);
+  }
+
+  const curTick = state.market?.tickIndex || 0;
+  const ticksToNextDividend = DIVIDEND_INTERVAL_TICKS - (curTick % DIVIDEND_INTERVAL_TICKS);
+
+  return {
+    dailyPropertyGrossCents,
+    dailyPropertyUpkeepCents,
+    dailyPropertyNetCents,
+    propertyCount,
+    dividendCycleCents,
+    ticksToNextDividend,
+    boardSeatCount,
+    eligibleHoldingsCount,
+  };
+}
+
 
 
 

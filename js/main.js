@@ -11,6 +11,7 @@ import {
 import {
   claimAllProperties,
   claimHustleReward,
+  claimSyndicateCheckIn,
   decayHeatTick,
   getNewsWireLevel,
   evaluateProgression,
@@ -104,6 +105,17 @@ function boot() {
       playCoinChime();
       hapticSuccess();
       if (btnEl) fx.burstAtElement(btnEl, ['#2ee59d', '#fbbf24', '#00e5c3'], 22);
+      ctx.persist();
+      ctx.handleProgression(res);
+      shell.renderHome(state, false);
+    },
+    onClaimCheckIn: (btnEl) => {
+      const res = claimSyndicateCheckIn(state, Date.now());
+      if (!res.ok) return;
+      playCoinChime();
+      hapticSuccess();
+      const nwEl = document.getElementById('home-nw-val');
+      if (btnEl && nwEl) fx.flyCoins(btnEl, nwEl, 12);
       ctx.persist();
       ctx.handleProgression(res);
       shell.renderHome(state, false);

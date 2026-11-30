@@ -994,5 +994,61 @@
   border-color: rgba(46, 229, 157, 0.45);
 }
 
+/* Phase 3: Syndicate Check-In Streak, Empire Cashflow & Career Telemetry */
+.streak-bar-card {
+  width: 100%;
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
 
+.streak-bar-card.is-ready {
+  border-color: rgba(46, 229, 157, 0.42);
+}
 
+.streak-pips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.streak-pip {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.streak-pip.is-done {
+  background: var(--positive);
+}
+
+.streak-pip.is-next {
+  background: var(--accent-2);
+  opacity: 0.85;
+}
+
+.cashflow-card {
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  border-color: rgba(0, 229, 195, 0.25);
+}
+
+.career-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--sp-2);
+}
+
+.career-stat {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

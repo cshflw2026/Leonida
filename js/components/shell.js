@@ -10,12 +10,15 @@ import {
   CATALOG_MAP,
 } from '../data/catalog.js';
 import {
+  getAchievementBountyStatus,
   getAssetsResaleValueCents,
   getDarkPortfolioValueCents,
+  getEmpireCashflowSummary,
   getHustleMissions,
   getNetWorthCents,
   getPortfolioValueCents,
   getPropertyAccrual,
+  getSyndicateCheckInStatus,
   getUnreadBurnerCount,
   getWantedStars,
 } from '../engine/economy.js';
@@ -58,13 +61,14 @@ export function formatNewsBody(entry, lang) {
 }
 
 export class PhoneShell {
-  constructor(rootEl, { onOpenApp, onCloseApp, onReloadSw, onQuickClaim, onClaimHustle }) {
+  constructor(rootEl, { onOpenApp, onCloseApp, onReloadSw, onQuickClaim, onClaimHustle, onClaimCheckIn }) {
     this.rootEl = rootEl;
     this.onOpenApp = onOpenApp;
     this.onCloseApp = onCloseApp;
     this.onReloadSw = onReloadSw;
     this.onQuickClaim = onQuickClaim;
     this.onClaimHustle = onClaimHustle;
+    this.onClaimCheckIn = onClaimCheckIn;
     this.activeAppId = null;
     this.lastNetWorth = null;
     this.lastCash = null;
@@ -366,6 +370,9 @@ export class PhoneShell {
     const readyOps = (state.activeOps || []).filter((op) => curTick >= op.endTick);
 
     const hustles = getHustleMissions(state);
+    const cashflow = getEmpireCashflowSummary(state);
+    const checkIn = getSyndicateCheckInStatus(state);
+    const bountyStatus = getAchievementBountyStatus(state);
 
     this.updateLiveIsland(state);
 
@@ -438,6 +445,45 @@ export class PhoneShell {
       </div>
     `;
 
+    const bountyReadyHtml =
+      bountyStatus.totalClaimableCents > 0
+        ? `
+        <button type="button" class="glass-card home-claim-bar tactile" id="home-bounty-ready-btn" style="width:100%;border-color:rgba(0,229,195,0.45)">
+          <span style="display:flex;align-items:center;gap:var(--sp-2);font-size:var(--text-xs);font-weight:700" class="text-accent-2">
+            ${icon('trophy', 16)}
+            <span>${t(lang, 'home.bountyReady')} (${bountyStatus.claimableIds.length})</span>
+          </span>
+          <span class="num text-pos" style="font-weight:700;font-size:var(--text-sm)">+${formatMoney(bountyStatus.totalClaimableCents, lang, { compact: true })} →</span>
+        </button>
+      `
+        : '';
+
+    const activeStreak = checkIn.ready ? checkIn.streakCount : checkIn.streakCount;
+    const streakPipsHtml = Array.from({ length: 7 }, (_, i) => {
+      const done = i < activeStreak;
+      const isNext = checkIn.ready && i === checkIn.nextStreak - 1;
+      return `<span class="streak-pip ${done ? 'is-done' : ''} ${isNext ? 'is-next' : ''}" aria-hidden="true"></span>`;
+    }).join('');
+
+    const checkInHtml = `
+      <div class="glass-card streak-bar-card ${checkIn.ready ? 'is-ready' : ''}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:var(--sp-2)">
+              <span class="widget-label" style="font-weight:700;color:var(--text-secondary)">${t(lang, 'home.checkinTitle')}</span>
+              <span class="num text-accent-2" style="font-size:11px;font-weight:700">${t(lang, 'home.checkinStreak', { cur: checkIn.ready ? checkIn.nextStreak : checkIn.streakCount })}</span>
+            </div>
+            <div class="streak-pips" style="margin-top:6px">${streakPipsHtml}</div>
+          </div>
+          ${
+            checkIn.ready
+              ? `<button type="button" class="btn btn-positive tactile" id="home-checkin-btn" style="min-height:44px;padding:var(--sp-1) var(--sp-3);font-size:var(--text-xs);flex-shrink:0">${t(lang, 'home.checkinBtn', { amount: formatMoney(checkIn.rewardCents, lang, { compact: true }) })}</button>`
+              : `<span class="num text-muted" style="font-size:11px;font-weight:600;flex-shrink:0">${t(lang, 'home.checkinCooldown', { n: checkIn.ticksLeft })}</span>`
+          }
+        </div>
+      </div>
+    `;
+
     this.homeWidgets.innerHTML = `
       <button type="button" class="glass-card widget-hero tactile" id="widget-nw-btn" style="text-align:left;width:100%">
         <div class="widget-hero-top">
@@ -461,12 +507,17 @@ export class PhoneShell {
         </div>
         <div class="widget-subrow">
           <span>${t(lang, 'home.cash')}</span>
-          <span class="num" id="home-cash-val" style="font-weight:600">${formatMoney(cash, lang)}</span>
+          <span class="num" style="display:flex;align-items:center;gap:var(--sp-2)">
+            ${cashflow.dailyPropertyNetCents > 0 ? `<span class="text-pos" style="font-size:11px;font-weight:700">${t(lang, 'home.passive24h', { amount: formatMoney(cashflow.dailyPropertyNetCents, lang, { compact: true }) })}</span><span class="text-muted">·</span>` : ''}
+            <span id="home-cash-val" style="font-weight:600">${formatMoney(cash, lang)}</span>
+          </span>
         </div>
       </button>
 
       ${quickClaimHtml}
       ${opReadyHtml}
+      ${bountyReadyHtml}
+      ${checkInHtml}
 
       <div class="widget-dual">
         <button type="button" class="glass-card widget-mini tactile" id="widget-mover-btn">
@@ -572,6 +623,13 @@ export class PhoneShell {
     document.getElementById('home-op-ready-btn')?.addEventListener('click', () => {
       playTap();
       this.openApp('assets', null, { tab: 'ops' });
+    });
+    document.getElementById('home-bounty-ready-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('profile');
+    });
+    document.getElementById('home-checkin-btn')?.addEventListener('click', (e) => {
+      if (this.onClaimCheckIn) this.onClaimCheckIn(e.currentTarget);
     });
     this.homeWidgets.querySelectorAll('[data-claim-hustle]').forEach((btn) => {
       btn.addEventListener('click', (e) => {

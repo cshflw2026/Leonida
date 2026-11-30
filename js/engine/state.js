@@ -62,6 +62,11 @@ export function createInitialState(seed, nowMs = Date.now()) {
     verifiedRumors: {},
     darkDropsClaimed: {},
     achievements: {},
+    claimedAchievements: {},
+    syndicateStreak: {
+      count: 0,
+      lastCycleIdx: -1,
+    },
     stats: {
       totalTrades: 0,
       bestTradeProfitCents: 0,
@@ -189,6 +194,12 @@ export function migrateSaveState(raw) {
   state.verifiedRumors = state.verifiedRumors && typeof state.verifiedRumors === 'object' ? state.verifiedRumors : {};
   state.darkDropsClaimed = state.darkDropsClaimed && typeof state.darkDropsClaimed === 'object' ? state.darkDropsClaimed : {};
   state.achievements = state.achievements && typeof state.achievements === 'object' ? state.achievements : {};
+  state.claimedAchievements = state.claimedAchievements && typeof state.claimedAchievements === 'object' ? state.claimedAchievements : {};
+  const rawStreak = state.syndicateStreak && typeof state.syndicateStreak === 'object' ? state.syndicateStreak : {};
+  state.syndicateStreak = {
+    count: Math.max(0, Math.min(7, Math.round(Number(rawStreak.count ?? 0)))),
+    lastCycleIdx: Number.isInteger(rawStreak.lastCycleIdx) ? rawStreak.lastCycleIdx : -1,
+  };
   state.stats = state.stats && typeof state.stats === 'object' ? state.stats : { totalTrades: 0, bestTradeProfitCents: 0, claimsCount: 0 };
   state.stats.racesWon = Math.max(0, Math.round(Number(state.stats.racesWon ?? 0)));
   state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
