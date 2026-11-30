@@ -17,9 +17,12 @@ import {
   processDividends,
   processLimitOrders,
   recordNetWorthSnapshot,
+  resolveStreetRun,
+  startStreetRunStake,
   syncBurnerMessages,
   syncDarkMarketTick,
 } from './engine/economy.js';
+import { CATALOG_MAP } from './data/catalog.js';
 import { formatMoney } from './engine/money.js';
 import { getInsiderHint, syncMarketToWallClock, TICK_MS } from './engine/market.js';
 import { setSoundEnabled, playCoinChime, playRingtone } from './audio.js';
@@ -30,6 +33,7 @@ import { PhoneShell, formatNewsTitle } from './components/shell.js';
 import { SheetController } from './components/sheet.js';
 import { OverlayManager } from './components/overlays.js';
 import { OnboardingFlow } from './components/onboarding.js';
+import { StreetRaceModal } from './components/raceGame.js';
 
 import { BankApp } from './components/apps/bank.js';
 import { StocksApp } from './components/apps/stocks.js';
@@ -135,6 +139,24 @@ function boot() {
     },
   });
 
+  const raceModal = new StreetRaceModal({
+    phoneFrameEl: shell.phoneFrame,
+    fxCanvas: fx,
+    onRunEnd: (payload) => {
+      const res = resolveStreetRun(state, payload, Date.now());
+      ctx.persist();
+      shell.updateLiveIsland(state);
+      if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+        apps[shell.activeAppId].refresh();
+      }
+      ctx.handleProgression(res);
+      return res;
+    },
+    onReplayRequest: (trackId, vehicleId) => {
+      ctx.startStreetRun(trackId, vehicleId);
+    },
+  });
+
   const ctx = {
     getState: () => state,
     shell,
@@ -142,6 +164,14 @@ function boot() {
     overlays,
     fx,
     startOnboarding: (opts) => onboarding.start(opts),
+    startStreetRun: (trackId, vehicleId = null) => {
+      const res = startStreetRunStake(state, trackId, vehicleId, Date.now());
+      if (!res.ok) return res;
+      ctx.persist();
+      const vehicleItem = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
+      raceModal.open({ track: res.track, vehicleItem, lang: state.settings.lang });
+      return res;
+    },
     isLowPerfDetected: () => lowPerfDetected,
     getPwaInstall: () => ({
       isStandalone,

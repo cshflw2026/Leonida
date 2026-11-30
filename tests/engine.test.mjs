@@ -63,6 +63,10 @@ import {
   getMaxWatchlistSlots,
   ONBOARDING_PATHS,
   completeOnboarding,
+  STREET_RACE_TRACKS,
+  getVehicleRaceProfile,
+  startStreetRunStake,
+  resolveStreetRun,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -822,6 +826,47 @@ test('onboarding grants starter path rewards idempotently and migrates legacy ac
   const migrated = migrateSaveState(legacyRaw);
   assert.equal(migrated.onboarding.completed, true);
 });
+
+test('street racing validates vehicle speed/stake, applies vehicle payout multipliers, and records integer payouts', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(8888, t0);
+  state.cashCents = 200_000_000;
+
+  // Rental vehicle can enter Ocean Drive (minSpeed 0, free)
+  const rentalProf = getVehicleRaceProfile(null);
+  assert.equal(rentalProf.isRental, true);
+  assert.equal(rentalProf.payoutMult, 1.0);
+  assert.equal(startStreetRunStake(state, 'ocean_drive', null, t0).ok, true);
+
+  // Rental is too slow for Starfish Blitz (requires 280+ km/h)
+  const slowErr = startStreetRunStake(state, 'starfish_blitz', null, t0);
+  assert.equal(slowErr.ok, false);
+  assert.equal(slowErr.error, 'vehicle_too_slow');
+
+  // Buy high-speed supercar (Truffade Thrax, 340+ km/h) -> higher payout multiplier & unlocks Starfish Blitz
+  assert.equal(buyCatalogItem(state, 'veh-apex-stratos', t0).ok, true);
+  const superProf = getVehicleRaceProfile(CATALOG_MAP['veh-apex-stratos']);
+  assert.equal(superProf.payoutMult > 1.5, true);
+
+  const cashBefore = state.cashCents;
+  const startBlitz = startStreetRunStake(state, 'starfish_blitz', 'veh-apex-stratos', t0 + 100);
+  assert.equal(startBlitz.ok, true);
+  assert.equal(state.cashCents, cashBefore - STREET_RACE_TRACKS[2].stakeCents);
+
+  const winRes = resolveStreetRun(
+    state,
+    { trackId: 'starfish_blitz', vehicleId: 'veh-apex-stratos', won: true, cashPickedCents: 500_000, nearMisses: 2 },
+    t0 + 500
+  );
+  assert.equal(winRes.ok, true);
+  assert.equal(winRes.won, true);
+  assert.equal(Number.isInteger(winRes.payoutCents), true);
+  assert.equal(winRes.payoutCents > STREET_RACE_TRACKS[2].baseRewardCents, true);
+  assert.equal(state.stats.racesWon, 1);
+  assert.equal(state.heat, STREET_RACE_TRACKS[2].heatGain);
+  assert.equal(state.ledger[0].type, 'street_race');
+});
+
 
 
 

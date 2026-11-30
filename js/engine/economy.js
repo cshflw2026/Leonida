@@ -1895,5 +1895,157 @@ export function completeOnboarding(state, options = {}, nowMs = Date.now()) {
   };
 }
 
+// =========================================================
+// GARAGE STREET ESCAPE / RACING MINI-GAME ECONOMY
+// =========================================================
+
+export const STREET_RACE_TRACKS = [
+  {
+    id: 'ocean_drive',
+    stakeCents: 0,
+    baseRewardCents: 140_000, // $1,400
+    cashPickupUnitCents: 25_000, // $250
+    heatGain: 1,
+    minSpeed: 0,
+    durationSec: 18,
+    trafficSpeed: 1.0,
+  },
+  {
+    id: 'grassrivers_run',
+    stakeCents: 250_000, // $2,500
+    baseRewardCents: 620_000, // $6,200
+    cashPickupUnitCents: 75_000, // $750
+    heatGain: 4,
+    minSpeed: 210,
+    durationSec: 20,
+    trafficSpeed: 1.24,
+  },
+  {
+    id: 'starfish_blitz',
+    stakeCents: 1_500_000, // $15,000
+    baseRewardCents: 3_800_000, // $38,000
+    cashPickupUnitCents: 250_000, // $2,500
+    heatGain: 8,
+    minSpeed: 280,
+    durationSec: 22,
+    trafficSpeed: 1.48,
+  },
+];
+
+export const STREET_RACE_TRACK_MAP = Object.fromEntries(STREET_RACE_TRACKS.map((tr) => [tr.id, tr]));
+
+export function getVehicleRaceProfile(item = null) {
+  if (!item || item.category !== 'vehicles') {
+    return {
+      isRental: true,
+      id: null,
+      speed: 165,
+      power: 120,
+      payoutMult: 1.0,
+      maxShield: 2,
+      handling: 1.0,
+      colors: ['#38bdf8', '#0ea5e9'],
+    };
+  }
+  const speed = Math.max(120, Number(item.specs?.speed || 200));
+  const power = Math.max(100, Number(item.specs?.power || 240));
+  const rawMult = 1 + Math.max(0, speed - 155) / 215;
+  const payoutMult = Number(Math.min(3.25, rawMult).toFixed(2));
+  const maxShield = item.rarity === 'legendary' || item.id === 'veh-aegis-monolith' ? 3 : 2;
+  const handling = Number(Math.min(1.8, 1.0 + (speed / 440) * 0.55).toFixed(2));
+  return {
+    isRental: false,
+    id: item.id,
+    speed,
+    power,
+    payoutMult,
+    maxShield,
+    handling,
+    colors: item.art?.colors || ['#ff4d8d', '#00e5c3'],
+  };
+}
+
+export function startStreetRunStake(state, trackId, vehicleId = null, nowMs = Date.now()) {
+  const track = STREET_RACE_TRACK_MAP[trackId];
+  if (!track) return { ok: false, error: 'unknown_track' };
+
+  let item = null;
+  if (vehicleId) {
+    if (!state.ownedItems?.[vehicleId]) return { ok: false, error: 'vehicle_not_owned' };
+    item = CATALOG_MAP[vehicleId];
+    if (!item || item.category !== 'vehicles') return { ok: false, error: 'invalid_vehicle' };
+  }
+
+  const profile = getVehicleRaceProfile(item);
+  if (profile.speed < track.minSpeed) {
+    return { ok: false, error: 'vehicle_too_slow', minSpeed: track.minSpeed };
+  }
+  if (state.cashCents < track.stakeCents) {
+    return { ok: false, error: 'insufficient_cash' };
+  }
+
+  if (track.stakeCents > 0) {
+    state.cashCents -= track.stakeCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'street_race',
+      amountCents: -track.stakeCents,
+      detail: `${trackId} · ENTRY`,
+    });
+  }
+
+  return { ok: true, track, profile };
+}
+
+export function resolveStreetRun(
+  state,
+  { trackId, vehicleId = null, won = false, cashPickedCents = 0, nearMisses = 0 },
+  nowMs = Date.now()
+) {
+  const track = STREET_RACE_TRACK_MAP[trackId];
+  if (!track) return { ok: false, error: 'unknown_track' };
+
+  const item = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
+  const profile = getVehicleRaceProfile(item);
+
+  const safePicked = Math.max(0, Math.round(Number(cashPickedCents) || 0));
+  const safeNearMiss = Math.max(0, Math.round(Number(nearMisses) || 0));
+
+  let payoutCents = 0;
+  if (won) {
+    const nearMissBonus = Math.round(safeNearMiss * (track.cashPickupUnitCents * 0.6));
+    payoutCents = Math.round((track.baseRewardCents + safePicked + nearMissBonus) * profile.payoutMult);
+    state.stats = state.stats || {};
+    state.stats.racesWon = (state.stats.racesWon || 0) + 1;
+  } else {
+    payoutCents = Math.round(safePicked * 0.35);
+  }
+
+  if (payoutCents > 0) {
+    state.cashCents += payoutCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'street_race',
+      amountCents: payoutCents,
+      detail: `${trackId} · ${won ? 'WIN' : 'ESCAPE'}`,
+    });
+  }
+
+  const heatGain = won ? track.heatGain : Math.ceil(track.heatGain / 2) + 2;
+  state.heat = Math.min(100, (state.heat || 0) + heatGain);
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won: Boolean(won),
+    payoutCents,
+    heatGain,
+    payoutMult: profile.payoutMult,
+    ...unlocked,
+  };
+}
+
+
 
 

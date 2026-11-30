@@ -14,20 +14,22 @@ import {
   getPropertyAccrual,
   getPropertyUpgradeCostCents,
   getSetBonuses,
+  getVehicleRaceProfile,
   HEIST_MAP,
   HEISTS,
   MAX_ACTIVE_OPS,
   MAX_PROPERTY_LEVEL,
   sellCatalogItem,
   startViceOp,
+  STREET_RACE_TRACKS,
   upgradeProperty,
   VICE_OPS,
   VICE_OP_MAP,
 } from '../../engine/economy.js';
 import { icon, itemArtworkSvg } from '../../icons.js';
 import { renderEmptyState } from '../overlays.js';
-import { isReducedMotion } from '../../motion.js';
-import { playCashRegister, playCoinChime, playTap } from '../../audio.js';
+import { attachHoloTilt, isReducedMotion } from '../../motion.js';
+import { playCashRegister, playCoinChime, playEngineRev, playTap } from '../../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 
 export class AssetsApp {
@@ -39,6 +41,7 @@ export class AssetsApp {
     this.selectedHeistId = HEISTS[0].id;
     this.selectedHeistVehicleId = '';
     this.selectedHeistWardrobeId = '';
+    this.selectedGarageVehicleId = null;
   }
 
   mount(bodyEl, params = {}) {
@@ -128,45 +131,130 @@ export class AssetsApp {
   }
 
   _renderGarage(state, vehicles, lang) {
+    const racesWon = state.stats?.racesWon || 0;
+
     if (vehicles.length === 0) {
-      return renderEmptyState(
-        'empty',
-        t(lang, 'assets.emptyGarage'),
-        t(lang, 'assets.emptyGarageSub'),
-        `<button type="button" class="btn btn-primary tactile" data-goto-bazaar="vehicles">${t(lang, 'apps.bazaar')}</button>`
-      );
+      const rentalProf = getVehicleRaceProfile(null);
+      return `
+        <div class="glass-card showroom-stage-card anim-stagger" id="showroom-stage-card" style="--stagger-i:0">
+          <div class="showroom-top-row">
+            <span class="showroom-badge">${t(lang, 'assets.showroom.stageLabel')}</span>
+            <span class="chip num" style="font-size:10px">${t(lang, 'assets.showroom.racesWonStat', { n: racesWon })}</span>
+          </div>
+          <div class="showroom-podium" id="showroom-podium">
+            <div class="showroom-turntable" aria-hidden="true"></div>
+            <div class="showroom-vehicle-wrap" id="showroom-vehicle-wrap">
+              ${icon('car', 68)}
+            </div>
+          </div>
+          <div>
+            <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, 'assets.showroom.rentalTitle')}</h3>
+            <p class="text-muted" style="margin:4px 0 0;font-size:var(--text-xs)">${t(lang, 'assets.showroom.rentalSub')}</p>
+          </div>
+          <div class="showroom-chips num">
+            <span class="chip text-pos" style="font-size:11px">${t(lang, 'assets.showroom.multLabel', { mult: rentalProf.payoutMult.toFixed(2) })}</span>
+            <span class="chip text-accent-2" style="font-size:11px">${t(lang, 'assets.showroom.shieldLabel', { n: rentalProf.maxShield })}</span>
+          </div>
+          <div class="metric-grid-2">
+            <button type="button" class="btn btn-primary tactile" id="showroom-race-btn">
+              ${icon('flame', 16)}
+              <span>${t(lang, 'assets.showroom.raceBtn')}</span>
+            </button>
+            <button type="button" class="btn btn-ghost tactile" data-goto-bazaar="vehicles">
+              <span>${t(lang, 'apps.bazaar')}</span>
+            </button>
+          </div>
+        </div>
+      `;
     }
 
+    let hero = vehicles.find((v) => v.id === this.selectedGarageVehicleId);
+    if (!hero) {
+      hero = [...vehicles].sort((a, b) => (b.specs?.speed || 0) - (a.specs?.speed || 0))[0];
+      this.selectedGarageVehicleId = hero.id;
+    }
+
+    const prof = getVehicleRaceProfile(hero);
+    const [hc1, hc2] = prof.colors;
+    const speedFill = Math.min(1, prof.speed / 420);
+    const powerFill = Math.min(1, prof.power / 1200);
+
     return `
+      <div class="glass-card showroom-stage-card ${hero.rarity === 'legendary' ? 'is-legendary' : ''} anim-stagger" id="showroom-stage-card" style="--stagger-i:0">
+        <div class="showroom-top-row">
+          <span class="showroom-badge">${t(lang, 'assets.showroom.stageLabel')}</span>
+          <span class="chip num" style="font-size:10px">${t(lang, 'assets.showroom.racesWonStat', { n: racesWon })}</span>
+        </div>
+
+        <div class="showroom-podium" id="showroom-podium" style="background:radial-gradient(circle at 50% 48%, ${hc1}40, ${hc2}aa 72%, rgba(9,12,24,0.92))">
+          <div class="showroom-turntable" aria-hidden="true"></div>
+          <div class="showroom-vehicle-wrap" id="showroom-vehicle-wrap">
+            ${itemArtworkSvg(hero, 134)}
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:var(--sp-2)">
+          <div>
+            <div class="rarity-line rarity-${hero.rarity}">${t(lang, `common.rarity.${hero.rarity}`)}</div>
+            <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, `items.${hero.id}.name`)}</h3>
+          </div>
+          <div class="showroom-chips num">
+            <span class="chip text-pos" style="font-size:11px">${t(lang, 'assets.showroom.multLabel', { mult: prof.payoutMult.toFixed(2) })}</span>
+            <span class="chip text-accent-2" style="font-size:11px">${t(lang, 'assets.showroom.shieldLabel', { n: prof.maxShield })}</span>
+          </div>
+        </div>
+
+        <div class="showroom-meters">
+          <div class="showroom-meter">
+            <div class="showroom-meter-head num">
+              <span class="text-muted">${t(lang, 'assets.speed')}</span>
+              <strong>${prof.speed} km/h</strong>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="transform:scaleX(${speedFill.toFixed(3)})"></div></div>
+          </div>
+          <div class="showroom-meter">
+            <div class="showroom-meter-head num">
+              <span class="text-muted">${t(lang, 'assets.power')}</span>
+              <strong>${prof.power} HP</strong>
+            </div>
+            <div class="progress-track"><div class="progress-fill is-power" style="transform:scaleX(${powerFill.toFixed(3)})"></div></div>
+          </div>
+        </div>
+
+        <div class="metric-grid-2">
+          <button type="button" class="btn btn-ghost tactile" id="showroom-rev-btn" data-rev-power="${prof.power}">
+            ${icon('radio', 16)}
+            <span>${t(lang, 'assets.showroom.revBtn')}</span>
+          </button>
+          <button type="button" class="btn btn-primary tactile" id="showroom-race-btn">
+            ${icon('flame', 16)}
+            <span>${t(lang, 'assets.showroom.raceBtn')}</span>
+          </button>
+        </div>
+      </div>
+
       <div class="garage-carousel" id="garage-carousel">
         ${vehicles
           .map((v, idx) => {
             const [c1, c2] = v.art?.colors || ['#ff4d8d', '#0f172a'];
             const resale = calcResaleCents(v.priceCents);
             const rarityCls = v.rarity === 'epic' ? 'is-epic' : v.rarity === 'legendary' ? 'is-legendary' : '';
+            const isSelected = v.id === hero.id;
+            const vProf = getVehicleRaceProfile(v);
             return `
-              <div class="glass-card garage-card ${rarityCls} anim-stagger" style="--stagger-i:${idx}">
+              <div class="glass-card garage-card ${rarityCls} ${isSelected ? 'is-selected-ride' : ''} anim-stagger" style="--stagger-i:${Math.min(idx + 1, 8)}" data-select-vehicle="${v.id}">
                 <div style="display:flex;align-items:center;justify-content:space-between">
                   <span class="showroom-badge">${t(lang, 'assets.showroomTag')} · #${String(idx + 1).padStart(2, '0')}</span>
-                  <span class="rarity-line rarity-${v.rarity}">${t(lang, `common.rarity.${v.rarity}`)}</span>
+                  <span class="chip text-pos num" style="font-size:10px;padding:1px 6px">x${vProf.payoutMult.toFixed(2)}</span>
                 </div>
                 <div class="garage-art" style="background:radial-gradient(circle at 50% 45%, ${c1}36, ${c2}aa)">
                   <div class="garage-art-inner" style="transition:transform 120ms linear">
-                    ${itemArtworkSvg(v, 118)}
+                    ${itemArtworkSvg(v, 108)}
                   </div>
                 </div>
                 <div>
-                  <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, `items.${v.id}.name`)}</h3>
-                </div>
-                <div class="metric-grid-2">
-                  <div class="metric-box">
-                    <span class="widget-label">${t(lang, 'assets.speed')}</span>
-                    <span class="num" style="font-weight:700">${v.specs?.speed || 200} km/h</span>
-                  </div>
-                  <div class="metric-box">
-                    <span class="widget-label">${t(lang, 'assets.power')}</span>
-                    <span class="num" style="font-weight:700">${v.specs?.power || 300} HP</span>
-                  </div>
+                  <h3 style="margin:0;font-size:var(--text-base)">${t(lang, `items.${v.id}.name`)}</h3>
+                  <div class="text-muted num" style="font-size:var(--text-xs)">${v.specs?.speed || 200} km/h · ${v.specs?.power || 300} HP</div>
                 </div>
                 <button type="button" class="btn btn-ghost tactile" data-sell-asset="${v.id}">
                   ${t(lang, 'assets.sellAsset', { amount: formatMoney(resale, lang, { compact: true }) })}
@@ -465,6 +553,9 @@ export class AssetsApp {
   }
 
   _wireGarageParallax() {
+    const heroCard = document.getElementById('showroom-stage-card');
+    if (heroCard) attachHoloTilt(heroCard, 5);
+
     const carousel = document.getElementById('garage-carousel');
     if (!carousel || isReducedMotion()) return;
     carousel.addEventListener('scroll', () => {
@@ -478,6 +569,60 @@ export class AssetsApp {
         }
       });
     }, { passive: true });
+  }
+
+  _openTrackPickerSheet(state, vehicleId) {
+    const lang = state.settings.lang;
+    const item = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
+    const profile = getVehicleRaceProfile(item);
+    const vehicleName = item ? t(lang, `items.${item.id}.name`) : t(lang, 'assets.showroom.rentalTitle');
+
+    const rowsHtml = STREET_RACE_TRACKS.map((tr) => {
+      const canSpeed = profile.speed >= tr.minSpeed;
+      const canCash = state.cashCents >= tr.stakeCents;
+      const disabled = !canSpeed || !canCash;
+      const estBase = Math.round(tr.baseRewardCents * profile.payoutMult);
+      const stakeTxt = tr.stakeCents > 0 ? formatMoney(tr.stakeCents, lang, { compact: true }) : t(lang, 'assets.showroom.stakeFree');
+
+      return `
+        <button type="button" class="glass-card heist-choice-btn tactile" data-launch-track="${tr.id}" ${disabled ? 'disabled' : ''}>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2);width:100%">
+            <strong style="font-size:var(--text-sm)">${t(lang, `assets.race.tracks.${tr.id}.name`)}</strong>
+            <span class="chip num ${canCash ? 'text-pos' : 'text-neg'}" style="font-size:10px">${stakeTxt}</span>
+          </div>
+          <div class="text-muted" style="font-size:var(--text-xs)">${t(lang, `assets.race.tracks.${tr.id}.desc`)}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;width:100%;font-size:11px;margin-top:2px" class="num">
+            <span class="text-pos">+${formatMoney(estBase, lang, { compact: true })}+</span>
+            ${
+              !canSpeed
+                ? `<span class="text-neg">${t(lang, 'assets.showroom.minSpeedReq', { speed: tr.minSpeed })}</span>`
+                : `<span class="text-muted">+${tr.heatGain}% Heat</span>`
+            }
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    this.ctx.sheet.open(`
+      <div>
+        <div class="showroom-badge">${vehicleName} · x${profile.payoutMult.toFixed(2)}</div>
+        <h3 style="margin:4px 0 2px;font-size:var(--text-lg)">${t(lang, 'assets.showroom.trackTitle')}</h3>
+        <p class="text-muted" style="margin:0;font-size:var(--text-xs)">${t(lang, 'assets.showroom.trackSub')}</p>
+      </div>
+      <div class="heist-target-list">${rowsHtml}</div>
+    `, {
+      onMount: (el) => {
+        el.querySelectorAll('[data-launch-track]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const trackId = btn.dataset.launchTrack;
+            this.ctx.sheet.close();
+            if (this.ctx.startStreetRun) {
+              this.ctx.startStreetRun(trackId, item?.id || null);
+            }
+          });
+        });
+      },
+    });
   }
 
   _wireActions() {
@@ -626,6 +771,35 @@ export class AssetsApp {
           state.equipped[item.slot] = item.id;
         }
         this.ctx.persist();
+        this.refresh();
+      });
+    });
+
+    document.getElementById('showroom-rev-btn')?.addEventListener('click', (e) => {
+      const hp = Number(e.currentTarget.dataset.revPower || 240);
+      playEngineRev(hp);
+      hapticSuccess();
+      const wrap = document.getElementById('showroom-vehicle-wrap');
+      if (wrap) {
+        wrap.classList.remove('is-revving');
+        void wrap.offsetWidth;
+        wrap.classList.add('is-revving');
+      }
+      this.ctx.fx.burstAtElement(e.currentTarget, ['#ff4d8d', '#ff8a4c', '#fbbf24'], 14);
+    });
+
+    document.getElementById('showroom-race-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticLight();
+      this._openTrackPickerSheet(state, this.selectedGarageVehicleId);
+    });
+
+    this.bodyEl.querySelectorAll('[data-select-vehicle]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-sell-asset]')) return;
+        playTap();
+        hapticLight();
+        this.selectedGarageVehicleId = card.dataset.selectVehicle;
         this.refresh();
       });
     });

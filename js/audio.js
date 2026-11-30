@@ -189,3 +189,100 @@ export function toggleRadio() {
   return station;
 }
 
+export function playEngineRev(powerHp = 220) {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const hp = Math.max(90, Math.min(1800, Number(powerHp) || 220));
+  const pitchFactor = 0.85 + Math.min(1.1, hp / 900);
+  const now = ac.currentTime;
+
+  try {
+    const osc1 = ac.createOscillator();
+    const osc2 = ac.createOscillator();
+    const filter = ac.createBiquadFilter();
+    const gain = ac.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+
+    const baseHz = 52 * pitchFactor;
+    const peakHz = 165 * pitchFactor;
+
+    osc1.frequency.setValueAtTime(baseHz, now);
+    osc1.frequency.exponentialRampToValueAtTime(peakHz, now + 0.24);
+    osc1.frequency.exponentialRampToValueAtTime(baseHz * 1.15, now + 0.52);
+
+    osc2.frequency.setValueAtTime(baseHz * 0.5, now);
+    osc2.frequency.exponentialRampToValueAtTime(peakHz * 0.5, now + 0.24);
+    osc2.frequency.exponentialRampToValueAtTime(baseHz * 0.6, now + 0.52);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(280, now);
+    filter.frequency.exponentialRampToValueAtTime(1450 * pitchFactor, now + 0.22);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.52);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.07, now + 0.05);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.26);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.56);
+    osc2.stop(now + 0.56);
+  } catch {
+    // Ignore audio context errors gracefully
+  }
+}
+
+export function playNitroBoost() {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  try {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(740, now + 0.28);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.36);
+  } catch {
+    // Ignore
+  }
+}
+
+export function playCrashHit() {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  try {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(130, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.2);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  } catch {
+    // Ignore
+  }
+}
+

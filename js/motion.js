@@ -485,3 +485,88 @@ export function startPerformanceMonitor(onLowPerf) {
     if (rafId !== null) cancelAnimationFrame(rafId);
   };
 }
+
+/**
+ * Interactive 3D perspective + holographic sheen for premium cards.
+ * Disabled cleanly under reduced motion.
+ */
+export function attachHoloTilt(el, maxDeg = 7) {
+  if (!el || isReducedMotion()) return () => {};
+  el.classList.add('holo-card');
+
+  let sheen = el.querySelector(':scope > .holo-sheen');
+  if (!sheen) {
+    sheen = document.createElement('div');
+    sheen.className = 'holo-sheen';
+    sheen.setAttribute('aria-hidden', 'true');
+    el.appendChild(sheen);
+  }
+
+  let rafId = null;
+  let targetX = 0;
+  let targetY = 0;
+  let pointerX = 50;
+  let pointerY = 50;
+  let active = false;
+
+  const commit = () => {
+    rafId = null;
+    if (isReducedMotion()) return;
+    if (!active) {
+      el.style.transform = '';
+      el.style.setProperty('--holo-opacity', '0');
+      return;
+    }
+    const rx = (-targetY * maxDeg).toFixed(2);
+    const ry = (targetX * maxDeg).toFixed(2);
+    el.style.transform = `perspective(720px) rotateX(${rx}deg) rotateY(${ry}deg) scale3d(1.012, 1.012, 1)`;
+    el.style.setProperty('--holo-x', `${pointerX.toFixed(1)}%`);
+    el.style.setProperty('--holo-y', `${pointerY.toFixed(1)}%`);
+    el.style.setProperty('--holo-opacity', '1');
+  };
+
+  const schedule = () => {
+    if (rafId === null) rafId = requestAnimationFrame(commit);
+  };
+
+  const onMove = (e) => {
+    if (isReducedMotion()) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    if (el.classList.contains('anim-stagger')) {
+      el.style.animation = 'none';
+      el.style.opacity = '1';
+    }
+    const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    targetX = (px - 0.5) * 2;
+    targetY = (py - 0.5) * 2;
+    pointerX = px * 100;
+    pointerY = py * 100;
+    active = true;
+    schedule();
+  };
+
+  const onLeave = () => {
+    active = false;
+    schedule();
+  };
+
+  el.addEventListener('pointerenter', onMove);
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerdown', onMove);
+  el.addEventListener('pointerleave', onLeave);
+  el.addEventListener('pointercancel', onLeave);
+  el.addEventListener('pointerup', onLeave);
+
+  return () => {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    el.removeEventListener('pointerenter', onMove);
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerdown', onMove);
+    el.removeEventListener('pointerleave', onLeave);
+    el.removeEventListener('pointercancel', onLeave);
+    el.removeEventListener('pointerup', onLeave);
+  };
+}
+

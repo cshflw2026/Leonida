@@ -66,6 +66,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
       opsWon: 0,
       burnerDeals: 0,
       heistsWon: 0,
+      racesWon: 0,
     },
     ledger: [],
     netWorthHistory: [{ ts: nowMs, value: STARTING_CASH_CENTS }],
@@ -183,6 +184,7 @@ export function migrateSaveState(raw) {
       : { cycleIdx: -1, baseline: { trades: 0, claims: 0, buys: 0 }, claimedIds: {} };
   state.achievements = state.achievements && typeof state.achievements === 'object' ? state.achievements : {};
   state.stats = state.stats && typeof state.stats === 'object' ? state.stats : { totalTrades: 0, bestTradeProfitCents: 0, claimsCount: 0 };
+  state.stats.racesWon = Math.max(0, Math.round(Number(state.stats.racesWon ?? 0)));
   state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
   state.netWorthHistory = Array.isArray(state.netWorthHistory) ? state.netWorthHistory : [{ ts: Date.now(), value: state.cashCents }];
 

@@ -84,6 +84,12 @@ export class PhoneShell {
               <div class="wp-orb wp-orb-a"></div>
               <div class="wp-orb wp-orb-b"></div>
             </div>
+            <div class="wp-mood-glow"></div>
+            <div class="wp-rain"></div>
+            <div class="wp-siren">
+              <div class="wp-siren-red"></div>
+              <div class="wp-siren-blue"></div>
+            </div>
             <svg class="wp-grain" width="100%" height="100%">
               <filter id="leonida-grain">
                 <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch"/>
@@ -307,20 +313,28 @@ export class PhoneShell {
       }
     }
     this.phoneFrame?.classList.toggle('is-wanted-high', stars >= 4);
+    this.phoneFrame?.classList.toggle('is-wanted-chase', stars >= 3);
 
-    if (Date.now() < this.islandAlertUntil) return;
     const lang = state.settings.lang;
     let topCompany = COMPANIES[0];
     let topAbs = -1;
     let topRatio = 0;
+    let sumRatio = 0;
     for (const c of COMPANIES) {
       const r = getDayChangeRatio(state.market, c.ticker);
+      sumRatio += r;
       if (Math.abs(r) > topAbs) {
         topAbs = Math.abs(r);
         topRatio = r;
         topCompany = c;
       }
     }
+    const avgRatio = sumRatio / Math.max(1, COMPANIES.length);
+    if (this.phoneFrame) {
+      this.phoneFrame.dataset.mood = avgRatio >= 0.006 ? 'bull' : avgRatio <= -0.006 ? 'bear' : 'normal';
+    }
+
+    if (Date.now() < this.islandAlertUntil) return;
     this.islandTarget = { ticker: topCompany.ticker };
     this.statusIslandText.textContent = `${topCompany.ticker} ${formatPctChange(topRatio, lang)}`;
     if (this.statusIslandDot) {

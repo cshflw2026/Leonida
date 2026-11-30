@@ -10,6 +10,7 @@ import { renderEmptyState } from '../overlays.js';
 import { renderHoldButton, renderNotEnoughCashHtml, wireHoldButton } from '../sheet.js';
 import { playCashRegister, playTap } from '../../audio.js';
 import { hapticLight, hapticSuccess } from '../../haptics.js';
+import { attachHoloTilt } from '../../motion.js';
 
 const CATEGORIES = ['upgrades', 'wardrobe', 'vehicles', 'properties', 'legacy'];
 
@@ -72,6 +73,10 @@ export class BazaarApp {
         const item = CATALOG_MAP[btn.dataset.buyId];
         if (item) this._openBuySheet(item);
       });
+    });
+
+    this.bodyEl.querySelectorAll('.item-card.is-legendary').forEach((card) => {
+      attachHoloTilt(card, 6);
     });
 
     if (this.justBoughtId) {

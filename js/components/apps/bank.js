@@ -17,6 +17,7 @@ import { renderEmptyState } from '../overlays.js';
 import { icon } from '../../icons.js';
 import { playCashRegister, playCoinChime } from '../../audio.js';
 import { hapticSuccess } from '../../haptics.js';
+import { attachHoloTilt } from '../../motion.js';
 
 function formatTxTime(ts, lang) {
   const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
@@ -210,6 +211,9 @@ export class BankApp {
     this.chart.setData(pts.length >= 2 ? pts : [netWorth, netWorth], labels, { animateDraw: true });
 
     this._renderLedger(state);
+
+    const blackCard = bodyEl.querySelector('.buckme-card');
+    if (blackCard) attachHoloTilt(blackCard, 7);
   }
 
   _renderLedger(state) {
@@ -242,6 +246,7 @@ export class BankApp {
           tx.type === 'burner_deal' ||
           tx.type === 'heist_stake' ||
           tx.type === 'heist_win' ||
+          tx.type === 'street_race' ||
           tx.type === 'launder' ||
           tx.type === 'bribe'
         );

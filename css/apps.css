@@ -763,3 +763,130 @@
   gap: var(--sp-2);
 }
 
+/* 3D Holofoil Tilt Cards (compositor-only transform + opacity) */
+.holo-card {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 220ms var(--ease-out);
+  will-change: transform;
+}
+
+.holo-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  opacity: var(--holo-opacity, 0);
+  transition: opacity 220ms var(--ease-out);
+  background: radial-gradient(
+    circle 180px at var(--holo-x, 50%) var(--holo-y, 50%),
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(0, 229, 195, 0.14) 36%,
+    rgba(255, 77, 141, 0.12) 64%,
+    transparent 82%
+  );
+  mix-blend-mode: screen;
+}
+
+/* Garage Showroom Stage */
+.showroom-stage-card {
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  border-color: rgba(0, 229, 195, 0.28);
+}
+
+.showroom-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.showroom-podium {
+  position: relative;
+  height: 164px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 48%, rgba(0, 229, 195, 0.24), rgba(14, 18, 34, 0.92) 74%);
+}
+
+.showroom-turntable {
+  position: absolute;
+  width: 220px;
+  height: 64px;
+  bottom: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 229, 195, 0.45);
+  background: radial-gradient(ellipse at center, rgba(0, 229, 195, 0.22), transparent 72%);
+  transform: perspective(180px) rotateX(55deg);
+  pointer-events: none;
+}
+
+.showroom-vehicle-wrap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.showroom-vehicle-wrap.is-revving {
+  animation: engine-rumble 520ms var(--ease-out);
+}
+
+@keyframes engine-rumble {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  15% { transform: translate3d(-2px, -2px, 0) scale(1.03); }
+  30% { transform: translate3d(3px, 1px, 0) scale(1.04); }
+  45% { transform: translate3d(-3px, -1px, 0) scale(1.03); }
+  65% { transform: translate3d(2px, 1px, 0) scale(1.02); }
+  85% { transform: translate3d(-1px, 0, 0) scale(1.01); }
+}
+
+.showroom-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+}
+
+.showroom-meters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+}
+
+.showroom-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.showroom-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+}
+
+.progress-fill.is-power {
+  background: linear-gradient(90deg, var(--accent-2), #38bdf8);
+}
+
+.garage-card.is-selected-ride {
+  border-color: var(--accent-2);
+}
+
+[data-effects="reduced"] .holo-card,
+[data-effects="reduced"] .showroom-vehicle-wrap.is-revving {
+  animation: none !important;
+  transform: none !important;
+}
+
+
