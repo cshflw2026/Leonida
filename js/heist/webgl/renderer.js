@@ -31,7 +31,7 @@ import {
 } from './math.js';
 
 const MAX_POINT_LIGHTS = 6;
-const SHADOW_RES = 512;
+const SHADOW_RES = 1024;
 
 const SKY_VERT = `
   attribute vec2 aQuad;
@@ -60,6 +60,28 @@ const SKY_FRAG = `
     return fract(p.x * p.y);
   }
 
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; i++) {
+      v += a * vnoise(p);
+      p = p * 2.07 + vec2(13.1, 7.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
     vec3 dir = normalize(
       uCamFwd +
@@ -68,32 +90,43 @@ const SKY_FRAG = `
     );
     float h = clamp(dir.y, -0.35, 1.0);
 
-    // Rich Vice-dusk sky gradient: horizon glow -> twilight magenta-violet -> deep indigo zenith
-    vec3 horizonCol = mix(uFogColor, vec3(0.42, 0.14, 0.34), 0.55);
-    vec3 midSky = vec3(0.09, 0.07, 0.20);
-    vec3 zenith = vec3(0.02, 0.03, 0.09);
+    // Rich Vice-dusk sky gradient: horizon glow -> twilight coral-magenta -> deep indigo zenith
+    vec3 horizonCol = mix(uFogColor, vec3(0.55, 0.20, 0.38), 0.62);
+    vec3 midSky = vec3(0.08, 0.07, 0.22);
+    vec3 zenith = vec3(0.015, 0.025, 0.08);
 
-    vec3 col = mix(horizonCol, midSky, smoothstep(0.0, 0.32, max(0.0, h)));
-    col = mix(col, zenith, smoothstep(0.28, 0.85, max(0.0, h)));
+    vec3 col = mix(horizonCol, midSky, smoothstep(0.0, 0.30, max(0.0, h)));
+    col = mix(col, zenith, smoothstep(0.26, 0.85, max(0.0, h)));
 
-    // Below horizon blends smoothly into fog
     if (h < 0.0) {
       col = mix(horizonCol, uFogColor * 0.65, smoothstep(0.0, -0.25, h));
     }
 
-    // Distant twilight moon/sun orb + atmospheric sunset halo low on -Z horizon
+    // Sunset orb + wide atmospheric scattering on -Z horizon
     vec3 sunDir = normalize(vec3(-0.34, 0.14, -0.93));
     float sunDot = max(dot(dir, sunDir), 0.0);
-    col += vec3(1.0, 0.42, 0.52) * pow(sunDot, 12.0) * 0.42;
-    col += vec3(1.0, 0.82, 0.68) * smoothstep(0.9965, 0.9992, sunDot) * 0.9;
+    col += vec3(1.0, 0.48, 0.38) * pow(sunDot, 7.0) * 0.45;
+    col += vec3(1.0, 0.34, 0.58) * pow(sunDot, 2.5) * 0.16;
+    col += vec3(1.0, 0.88, 0.72) * smoothstep(0.9965, 0.9992, sunDot) * 1.1;
 
-    // Subtle stars high above horizon
-    if (h > 0.14) {
-      vec2 starUv = floor(vec2(atan(dir.x, dir.z) * 48.0, dir.y * 96.0));
+    // Volumetric-look dusk cloud layers drifting softly above horizon
+    if (h > 0.02) {
+      vec2 cloudUv = dir.xz / (h + 0.16) * 0.9 + vec2(uTime * 0.008, uTime * 0.004);
+      float c = fbm(cloudUv * 2.1);
+      float density = smoothstep(0.42, 0.78, c) * smoothstep(0.02, 0.16, h) * (1.0 - smoothstep(0.45, 0.9, h));
+      vec3 cloudDark = vec3(0.11, 0.08, 0.22);
+      vec3 cloudLit = mix(vec3(0.75, 0.32, 0.52), vec3(1.0, 0.62, 0.44), pow(sunDot, 3.0));
+      vec3 cloudCol = mix(cloudDark, cloudLit, 0.42 + 0.58 * pow(sunDot, 1.5));
+      col = mix(col, cloudCol, density * 0.72);
+    }
+
+    // Subtle stars high above clouds
+    if (h > 0.18) {
+      vec2 starUv = floor(vec2(atan(dir.x, dir.z) * 54.0, dir.y * 108.0));
       float st = hash21(starUv);
-      if (st > 0.992) {
+      if (st > 0.993) {
         float twinkle = 0.5 + 0.5 * sin(uTime * 2.5 + st * 90.0);
-        col += vec3(0.75, 0.86, 1.0) * smoothstep(0.14, 0.45, h) * twinkle * 0.55;
+        col += vec3(0.8, 0.88, 1.0) * smoothstep(0.18, 0.5, h) * twinkle * 0.6;
       }
     }
 
@@ -191,15 +224,47 @@ const LIT_FRAG = `
     if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99 || depth >= 0.99) {
       return 1.0;
     }
-    float bias = max(0.0045 * (1.0 - max(dot(N, L), 0.0)), 0.0018);
+    float bias = max(0.0036 * (1.0 - max(dot(N, L), 0.0)), 0.0014);
     float lit = 0.0;
-    for (int x = -1; x <= 1; x += 2) {
-      for (int y = -1; y <= 1; y += 2) {
+    for (int x = -1; x <= 1; x++) {
+      for (int y = -1; y <= 1; y++) {
         float sd = unpackDepth(texture2D(uShadowMap, uv + vec2(float(x), float(y)) * uShadowTexel));
         lit += (depth - bias <= sd) ? 1.0 : 0.0;
       }
     }
-    return mix(0.28, 1.0, lit * 0.25);
+    return mix(0.24, 1.0, lit / 9.0);
+  }
+
+  float puddleHash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+
+  float puddleNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(puddleHash(i), puddleHash(i + vec2(1.0, 0.0)), f.x),
+      mix(puddleHash(i + vec2(0.0, 1.0)), puddleHash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  float ggxNdf(float ndoth, float rough) {
+    float a = rough * rough;
+    float a2 = a * a;
+    float d = (ndoth * ndoth) * (a2 - 1.0) + 1.0;
+    return a2 / max(0.001, 3.14159 * d * d);
+  }
+
+  vec3 sampleSkyEnv(vec3 R, vec3 fogCol) {
+    float skyFac = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 baseEnv = mix(vec3(0.06, 0.05, 0.13), mix(fogCol * 1.1, vec3(0.45, 0.22, 0.48), 0.55), skyFac);
+    vec3 sunDir = normalize(vec3(-0.34, 0.14, -0.93));
+    float sunRef = max(dot(normalize(R), sunDir), 0.0);
+    baseEnv += vec3(1.0, 0.58, 0.42) * pow(sunRef, 16.0) * 0.65;
+    baseEnv += vec3(0.0, 0.85, 0.78) * pow(max(dot(normalize(R), normalize(vec3(0.5, 0.25, -0.7))), 0.0), 8.0) * 0.2;
+    return baseEnv;
   }
 
   vec3 acesFilm(vec3 x) {
@@ -211,60 +276,64 @@ const LIT_FRAG = `
     vec3 V = normalize(uEyePos - vWorldPos);
     vec2 uv = vUv * max(0.01, uTexTile) + uTexScroll;
 
+    float rough = clamp(uRoughness, 0.05, 0.96);
+
     vec3 albedo = uColor;
     if (uUseTex > 0.5) {
       vec3 texSample = texture2D(uTex, uv).rgb;
       albedo *= texSample;
 
-      // Subtle WebGL1-safe luminance bump micro-normal perturbation
+      // Micro-bump surface detail
       float hC = dot(texSample, vec3(0.3, 0.59, 0.11));
       float hX = dot(texture2D(uTex, uv + vec2(0.004, 0.0)).rgb, vec3(0.3, 0.59, 0.11));
       float hY = dot(texture2D(uTex, uv + vec2(0.0, 0.004)).rgb, vec3(0.3, 0.59, 0.11));
-      vec3 bump = vec3((hC - hX) * 2.2, 0.0, (hC - hY) * 2.2) * (1.0 - uRoughness * 0.4);
-      N = normalize(N + bump * 0.45);
+      vec3 bump = vec3((hC - hX) * 2.4, 0.0, (hC - hY) * 2.4) * (1.0 - rough * 0.45);
+      N = normalize(N + bump * 0.48);
+
+      // Rain-wet puddle specular breakup on ground/road surfaces
+      if (vNorm.y > 0.88 && rough < 0.42) {
+        float pn = puddleNoise(vWorldPos.xz * 0.28 + uTexScroll * 6.0);
+        float wetPuddle = smoothstep(0.48, 0.74, pn);
+        rough = mix(rough + 0.08, 0.055, wetPuddle);
+        albedo *= mix(1.0, 0.76, wetPuddle);
+      }
     }
 
-    // Key directional moonlight/sunset + cool fill bounce
+    // Key warm moonlight/sunset + cool fill bounce
     vec3 L1 = normalize(vec3(0.42, 0.84, 0.34));
     vec3 L2 = normalize(vec3(-0.62, 0.38, -0.55));
     float diff1 = max(dot(N, L1), 0.0);
     float diff2 = max(dot(N, L2), 0.0);
     float shadow = calcShadow(N, L1);
 
-    float rough = clamp(uRoughness, 0.06, 0.96);
-    float shininess = mix(96.0, 8.0, rough * rough);
-    float specStrength = mix(0.06, 0.95, uMetallic) + (1.0 - rough) * 0.42;
-
-    // Fresnel Schlick approximation
     float ndotv = max(dot(N, V), 0.0);
-    float fresnel = pow(1.0 - ndotv, 4.0);
-    vec3 F0 = mix(vec3(0.04), albedo, uMetallic);
-    vec3 specTint = mix(F0, vec3(1.0), fresnel * 0.65);
+    float fresnel = pow(1.0 - ndotv, 4.5);
+    vec3 F0 = mix(vec3(0.045), albedo, uMetallic);
+    vec3 specTint = mix(F0, vec3(1.0), fresnel * 0.72);
 
-    // Key specular
+    // Cook-Torrance GGX specular on key light
     vec3 H1 = normalize(L1 + V);
-    float spec1 = pow(max(dot(N, H1), 0.0), shininess) * specStrength;
+    float spec1 = ggxNdf(max(dot(N, H1), 0.0), rough) * 0.34;
 
-    // Sky/ground IBL reflection approximation
+    // Sky/Sunset IBL reflection (stronger on wet puddles, chrome, & glass)
     vec3 R = reflect(-V, N);
-    float skyFac = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 envCol = mix(vec3(0.08, 0.06, 0.14), vec3(0.38, 0.24, 0.48), skyFac);
-    float envStrength = (1.0 - rough) * (0.28 + uMetallic * 0.55) * (0.35 + fresnel * 0.65);
+    vec3 envCol = sampleSkyEnv(R, uFogColor);
+    float envStrength = (1.0 - rough) * (0.34 + uMetallic * 0.55) * (0.3 + fresnel * 0.7);
 
     // Hemisphere ambient
     float hemi = 0.5 + 0.5 * N.y;
-    vec3 ambient = mix(vec3(0.09, 0.07, 0.16), vec3(0.28, 0.22, 0.38), hemi);
+    vec3 ambient = mix(vec3(0.09, 0.07, 0.16), vec3(0.28, 0.22, 0.39), hemi);
 
-    vec3 diffWeight = albedo * (1.0 - uMetallic * 0.55);
+    vec3 diffWeight = albedo * (1.0 - uMetallic * 0.62);
     vec3 lit = diffWeight * (
       ambient +
-      diff1 * vec3(1.05, 0.88, 0.82) * 0.92 * shadow +
-      diff2 * vec3(0.22, 0.78, 0.92) * 0.42
+      diff1 * vec3(1.08, 0.90, 0.82) * 0.94 * shadow +
+      diff2 * vec3(0.24, 0.80, 0.94) * 0.44
     );
-    lit += specTint * spec1 * vec3(1.05, 0.85, 0.78) * shadow;
+    lit += specTint * spec1 * vec3(1.08, 0.86, 0.76) * shadow;
     lit += envCol * envStrength * mix(vec3(1.0), albedo, uMetallic);
 
-    // Dynamic point lights (muzzle flash, sirens, explosions, lasers)
+    // Dynamic point lights (muzzle flash, sirens, explosions, lasers, headlights)
     for (int i = 0; i < ${MAX_POINT_LIGHTS}; i++) {
       vec4 lp = uPointPos[i];
       if (lp.w > 0.0) {
@@ -276,7 +345,7 @@ const LIT_FRAG = `
           vec3 pL = toL * inversesqrt(max(0.0001, d2));
           float pDiff = max(dot(N, pL), 0.0);
           vec3 pH = normalize(pL + V);
-          float pSpec = pow(max(dot(N, pH), 0.0), shininess * 0.7) * specStrength * 0.85;
+          float pSpec = ggxNdf(max(dot(N, pH), 0.0), max(0.12, rough)) * 0.28;
           lit += (diffWeight * pDiff + specTint * pSpec) * uPointCol[i] * atten;
         }
       }
@@ -284,12 +353,12 @@ const LIT_FRAG = `
 
     // Subtle rim silhouette separation
     vec3 rimCol = mix(vec3(1.0, 0.34, 0.58), vec3(0.0, 0.88, 0.78), clamp(N.x * 0.5 + 0.5, 0.0, 1.0));
-    lit += rimCol * pow(1.0 - ndotv, 3.4) * (0.14 + (1.0 - rough) * 0.14);
+    lit += rimCol * pow(1.0 - ndotv, 3.6) * (0.12 + (1.0 - rough) * 0.14);
     lit += uEmissive;
 
     // Distance atmospheric fog
     float dist = length(uEyePos - vWorldPos);
-    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.55));
+    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.5));
     vec3 finalCol = mix(lit, uFogColor, clamp(fog, 0.0, 0.92));
 
     // ACES filmic tone mapping
@@ -325,9 +394,13 @@ const GLOW_FRAG = `
 
   void main() {
     vec2 d = vUv - vec2(0.5);
-    float r = length(d) * 2.0;
-    float falloff = pow(max(0.0, 1.0 - r), 2.3);
-    gl_FragColor = vec4(uColor * falloff, falloff * uAlpha);
+    float r2 = dot(d, d) * 4.0;
+    float halo = exp(-r2 * 3.4) * 0.65;
+    float core = exp(-r2 * 14.0) * 0.9;
+    float mask = clamp(1.0 - r2, 0.0, 1.0);
+    float alpha = (halo + core) * mask * uAlpha;
+    vec3 col = mix(uColor, vec3(1.0), core * 0.45) * (halo + core) * mask;
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 

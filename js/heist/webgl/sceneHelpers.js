@@ -82,7 +82,7 @@ export function drawCharacter3D(
       emissive, emissiveMult: emMult * 0.3,
     });
 
-    // Shin + knee pad
+    // Shin + armored knee pad
     const shinY = y + shinH * 0.5;
     renderer.drawMesh('limb', {
       x: x + rotX(hipLx, footLz, sinY, cosY),
@@ -91,6 +91,14 @@ export function drawCharacter3D(
       rx: sw * 0.3 + kBend * 0.5, ry: yaw,
       sx: 0.16 * scale, sy: shinH, sz: 0.16 * scale,
       color: '#151928', roughness: 0.72,
+    });
+    renderer.drawMesh('box', {
+      x: x + rotX(hipLx, footLz * 0.72 + 0.08 * scale, sinY, cosY),
+      y: y + shinH + 0.02 * scale,
+      z: z + rotZ(hipLx, footLz * 0.72 + 0.08 * scale, sinY, cosY),
+      ry: yaw,
+      sx: 0.14 * scale, sy: 0.12 * scale, sz: 0.09 * scale,
+      color: '#232b42', roughness: 0.35, metallic: 0.55,
     });
 
     // Tactical Boot
@@ -104,12 +112,17 @@ export function drawCharacter3D(
     });
   }
 
-  // Pelvis & Tactical Belt
+  // Pelvis & Tactical Belt + Neck
   const pelvisY = cy + 0.84 * scale;
   renderer.drawMesh('box', {
     x, y: pelvisY, z, ry: yaw, rx: flinchLean * 0.4,
     sx: 0.44 * scale, sy: 0.16 * scale, sz: 0.28 * scale,
     color: '#111524', roughness: 0.5, metallic: 0.2,
+  });
+  renderer.drawMesh('cyl', {
+    x, y: cy + 1.44 * scale, z,
+    sx: 0.16 * scale, sy: 0.16 * scale, sz: 0.16 * scale,
+    color: headColor, roughness: 0.52,
   });
 
   // Torso core + Tactical Plate Carrier Vest
@@ -283,6 +296,19 @@ export function drawCharacter3D(
       rx: Math.PI * 0.5, ry: yaw,
       sx: (isSniper ? 0.065 : 0.05) * scale, sy: (isSniper ? 0.24 : 0.12) * scale, sz: (isSniper ? 0.065 : 0.05) * scale,
       color: '#0f172a', emissive: accentColor, emissiveMult: 0.4, roughness: 0.18, metallic: 0.9,
+    });
+  }
+
+  // Optional 3D Muzzle Flash Starburst at barrel tip during recoil spike
+  if (recoil > 0.58) {
+    const tipDist = (weaponId === 'sniper' ? 1.15 : weaponId === 'pistol' ? 0.82 : 0.96) * scale;
+    const fx = x + rotX(gunLx, tipDist, sinY, cosY);
+    const fz = z + rotZ(gunLx, tipDist, sinY, cosY);
+    const fScale = (0.18 + (recoil - 0.58) * 0.45) * scale;
+    renderer.drawMesh('sphere', {
+      x: fx, y: gy + 0.015 * scale, z: fz,
+      sx: fScale, sy: fScale, sz: fScale * 1.65, ry: yaw,
+      color: '#fef3c7', emissive: '#ffedd5', emissiveMult: 1.9, alpha: 0.88,
     });
   }
 
@@ -612,7 +638,7 @@ export function drawVehicle3D(
       sx: w * 0.76, sy: 0.32 * scale, sz: d * 0.22,
       color: '#172033', roughness: 0.08, metallic: 0.85,
     });
-    // Rear GT Wing Spoiler (for player sports car)
+      // Rear GT Wing Spoiler & Chrome Dual Exhaust Tips (for player sports car)
     if (!isPolice) {
       renderer.drawMesh('box', {
         x: x + rotX(0, -d * 0.45, sinY, cosY),
@@ -622,7 +648,47 @@ export function drawVehicle3D(
         sx: w * 0.94, sy: 0.06 * scale, sz: 0.26 * scale,
         color: '#0f172a', roughness: 0.22, metallic: 0.75,
       });
+      for (let side = -1; side <= 1; side += 2) {
+        renderer.drawMesh('cyl', {
+          x: x + rotX(side * w * 0.24, -d * 0.49, sinY, cosY),
+          y: y + 0.26 * scale,
+          z: z + rotZ(side * w * 0.24, -d * 0.49, sinY, cosY),
+          rx: Math.PI * 0.5, ry: yaw,
+          sx: 0.14 * scale, sy: 0.16 * scale, sz: 0.14 * scale,
+          color: '#cbd5e1', roughness: 0.15, metallic: 0.96,
+        });
+      }
     }
+    // Side Wing Mirrors & Flared Wheel Arch Fenders
+    for (let side = -1; side <= 1; side += 2) {
+      renderer.drawMesh('box', {
+        x: x + rotX(side * w * 0.52, d * 0.12, sinY, cosY),
+        y: y + 0.78 * scale,
+        z: z + rotZ(side * w * 0.52, d * 0.12, sinY, cosY),
+        ry: yaw,
+        sx: 0.16 * scale, sy: 0.09 * scale, sz: 0.14 * scale,
+        color: isPolice ? '#1e293b' : bodyColor, roughness: 0.2, metallic: 0.7,
+      });
+      for (const fz of [axZFront, axZBack]) {
+        renderer.drawMesh('box', {
+          x: x + rotX(side * w * 0.51, fz, sinY, cosY),
+          y: y + 0.56 * scale,
+          z: z + rotZ(side * w * 0.51, fz, sinY, cosY),
+          ry: yaw,
+          sx: 0.12 * scale, sy: 0.14 * scale, sz: 0.92 * scale,
+          color: '#0f172a', roughness: 0.3, metallic: 0.55,
+        });
+      }
+    }
+    // Front Recessed Grille & LED Daytime Running Light Strip
+    renderer.drawMesh('box', {
+      x: x + rotX(0, d * 0.475, sinY, cosY),
+      y: y + 0.4 * scale,
+      z: z + rotZ(0, d * 0.475, sinY, cosY),
+      ry: yaw,
+      sx: w * 0.48, sy: 0.16 * scale, sz: 0.06 * scale,
+      color: '#090d16', roughness: 0.4, metallic: 0.65,
+    });
   }
 
   // Dual Glowing Headlights (+Z front) & Crimson Taillights (-Z back)
@@ -635,7 +701,7 @@ export function drawVehicle3D(
       z: z + rotZ(hlX, d * 0.48, sinY, cosY),
       ry: yaw,
       sx: 0.28 * scale, sy: 0.1 * scale, sz: 0.08 * scale,
-      color: '#e0f2fe', emissive: '#e0f2fe', emissiveMult: 1.25, roughness: 0.1,
+      color: '#e0f2fe', emissive: '#e0f2fe', emissiveMult: 1.35, roughness: 0.1,
     });
     // Taillights
     renderer.drawMesh('box', {
@@ -644,7 +710,7 @@ export function drawVehicle3D(
       z: z + rotZ(hlX, -d * 0.48, sinY, cosY),
       ry: yaw,
       sx: 0.32 * scale, sy: 0.09 * scale, sz: 0.07 * scale,
-      color: '#ff2e55', emissive: '#ff2e55', emissiveMult: 1.15, roughness: 0.1,
+      color: '#ff2e55', emissive: '#ff2e55', emissiveMult: 1.2, roughness: 0.1,
     });
   }
 
@@ -905,3 +971,216 @@ export function drawVaultDoor3D(
     });
   }
 }
+
+/**
+ * VCPD Tactical Police Chopper with sculpted nose canopy, tail boom, spinning main & tail rotors,
+ * twin landing skids, blinking strobes, and volumetric ground-tracking spotlight cone.
+ */
+export function drawHelicopter3D(
+  renderer,
+  {
+    x, y = 7.5, z,
+    yaw = 0,
+    pitch = 0.12,
+    roll = 0,
+    rotorPhase = 0,
+    searchlightX = null,
+    searchlightZ = null,
+    sirenPhase = 0,
+    scale = 1.0,
+  }
+) {
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+
+  // Soft ground shadow directly beneath chopper
+  renderer.drawShadowBlob(x, z, 2.8 * scale, 0.24);
+
+  // Main Sculpted Fuselage Cabin + Nose Canopy + Smoked Cockpit Glass
+  renderer.drawMesh('box', {
+    x, y, z, ry: yaw, rx: pitch, rz: roll,
+    sx: 1.45 * scale, sy: 1.15 * scale, sz: 2.85 * scale,
+    color: '#0f172a', roughness: 0.22, metallic: 0.72, tex: 'metal',
+  });
+  renderer.drawMesh('wedge', {
+    x: x + rotX(0, 1.85 * scale, sinY, cosY),
+    y: y - 0.08 * scale,
+    z: z + rotZ(0, 1.85 * scale, sinY, cosY),
+    ry: yaw, rx: pitch, rz: roll,
+    sx: 1.25 * scale, sy: 0.92 * scale, sz: 1.15 * scale,
+    color: '#1e293b', roughness: 0.08, metallic: 0.88,
+  });
+  // White VCPD livery stripe along fuselage side
+  renderer.drawMesh('box', {
+    x, y: y - 0.18 * scale, z, ry: yaw, rx: pitch, rz: roll,
+    sx: 1.48 * scale, sy: 0.28 * scale, sz: 1.9 * scale,
+    color: '#f8fafc', roughness: 0.25, metallic: 0.35,
+  });
+
+  // Tail Boom + Vertical Fin + Spinning Tail Rotor
+  renderer.drawMesh('cyl', {
+    x: x + rotX(0, -2.5 * scale, sinY, cosY),
+    y: y + 0.18 * scale,
+    z: z + rotZ(0, -2.5 * scale, sinY, cosY),
+    rx: Math.PI * 0.5 + pitch, ry: yaw,
+    sx: 0.28 * scale, sy: 2.8 * scale, sz: 0.28 * scale,
+    color: '#1e293b', roughness: 0.3, metallic: 0.8,
+  });
+  renderer.drawMesh('wedge', {
+    x: x + rotX(0, -3.75 * scale, sinY, cosY),
+    y: y + 0.58 * scale,
+    z: z + rotZ(0, -3.75 * scale, sinY, cosY),
+    ry: yaw + Math.PI,
+    sx: 0.14 * scale, sy: 0.9 * scale, sz: 0.68 * scale,
+    color: '#0f172a', roughness: 0.3, metallic: 0.75,
+  });
+  renderer.drawMesh('box', {
+    x: x + rotX(0.18 * scale, -3.75 * scale, sinY, cosY),
+    y: y + 0.65 * scale,
+    z: z + rotZ(0.18 * scale, -3.75 * scale, sinY, cosY),
+    ry: yaw, rx: rotorPhase * 1.9,
+    sx: 0.04 * scale, sy: 0.82 * scale, sz: 0.12 * scale,
+    color: '#cbd5e1', roughness: 0.3, metallic: 0.8, alpha: 0.75,
+  });
+
+  // Twin Landing Skids
+  for (let side = -1; side <= 1; side += 2) {
+    renderer.drawMesh('cyl', {
+      x: x + rotX(side * 0.82 * scale, 0.1 * scale, sinY, cosY),
+      y: y - 0.85 * scale,
+      z: z + rotZ(side * 0.82 * scale, 0.1 * scale, sinY, cosY),
+      rx: Math.PI * 0.5, ry: yaw,
+      sx: 0.09 * scale, sy: 2.75 * scale, sz: 0.09 * scale,
+      color: '#475569', roughness: 0.3, metallic: 0.9,
+    });
+  }
+
+  // Rotor Mast + Twin Spinning Main Rotor Blades + Blur Disc
+  renderer.drawMesh('cyl', {
+    x, y: y + 0.72 * scale, z,
+    sx: 0.22 * scale, sy: 0.45 * scale, sz: 0.22 * scale,
+    color: '#475569', roughness: 0.25, metallic: 0.92,
+  });
+  for (let b = 0; b < 2; b++) {
+    renderer.drawMesh('box', {
+      x, y: y + 0.92 * scale, z,
+      ry: rotorPhase + (b * Math.PI) * 0.5,
+      sx: 6.4 * scale, sy: 0.04 * scale, sz: 0.22 * scale,
+      color: '#1e293b', roughness: 0.35, metallic: 0.7,
+    });
+  }
+  renderer.drawMesh('cyl', {
+    x, y: y + 0.9 * scale, z,
+    sx: 6.2 * scale, sy: 0.02 * scale, sz: 6.2 * scale,
+    color: '#94a3b8', alpha: 0.16, roughness: 0.2,
+  });
+
+  // Blinking Red/Blue Strobe Beacons under belly
+  const strobe = Math.sin(sirenPhase * 16) > 0;
+  renderer.drawMesh('sphere', {
+    x: x + rotX(-0.55 * scale, -0.4 * scale, sinY, cosY),
+    y: y - 0.58 * scale,
+    z: z + rotZ(-0.55 * scale, -0.4 * scale, sinY, cosY),
+    sx: 0.2 * scale, sy: 0.2 * scale, sz: 0.2 * scale,
+    color: '#ff2e55', emissive: '#ff2e55', emissiveMult: strobe ? 1.8 : 0.2,
+  });
+  renderer.drawMesh('sphere', {
+    x: x + rotX(0.55 * scale, -0.4 * scale, sinY, cosY),
+    y: y - 0.58 * scale,
+    z: z + rotZ(0.55 * scale, -0.4 * scale, sinY, cosY),
+    sx: 0.2 * scale, sy: 0.2 * scale, sz: 0.2 * scale,
+    color: '#38bdf8', emissive: '#38bdf8', emissiveMult: strobe ? 0.2 : 1.8,
+  });
+
+  // Volumetric Searchlight Cone anchored from nose spotlight down onto target ground point
+  if (searchlightX !== null && searchlightZ !== null) {
+    const gx = searchlightX;
+    const gz = searchlightZ;
+    const bx = x + rotX(0, 1.35 * scale, sinY, cosY);
+    const bz = z + rotZ(0, 1.35 * scale, sinY, cosY);
+    mat4FromSegment(segMat, gx, 0.04, gz, bx, y - 0.42 * scale, bz, 3.1 * scale);
+    renderer.drawMesh('cone', {
+      model: segMat,
+      color: '#e0f2fe',
+      emissive: '#e0f2fe',
+      emissiveMult: 0.65,
+      alpha: 0.09,
+    });
+    renderer.drawMesh('cyl', {
+      x: gx, y: 0.025, z: gz,
+      sx: 4.8 * scale, sy: 0.015, sz: 4.8 * scale,
+      color: '#e0f2fe', emissive: '#e0f2fe', emissiveMult: 0.7, alpha: 0.16,
+    });
+  }
+}
+
+export function drawHelicopterShadow(renderer, { x, z, scale = 1.0 }) {
+  renderer.drawShadowMesh('box', {
+    x, y: 7.4, z,
+    sx: 2.2 * scale, sy: 0.9 * scale, sz: 3.6 * scale,
+  });
+}
+
+/**
+ * Collectible glowing armored Medkit / Trauma Plate crate.
+ */
+export function drawMedkit3D(renderer, x, z, timeSec) {
+  const bobY = 0.42 + Math.sin(timeSec * 4.2) * 0.1;
+  const spin = timeSec * 1.8;
+  // Ground beacon ring
+  renderer.drawMesh('torus', {
+    x, y: 0.05, z, rz: Math.PI * 0.5,
+    sx: 1.05 + Math.sin(timeSec * 5) * 0.12,
+    sy: 1.05 + Math.sin(timeSec * 5) * 0.12,
+    sz: 1.05,
+    color: '#2ee59d', emissive: '#2ee59d', emissiveMult: 0.9, alpha: 0.55,
+  });
+  // Armored Trauma Case
+  renderer.drawMesh('box', {
+    x, y: bobY, z, ry: spin,
+    sx: 0.72, sy: 0.44, sz: 0.54,
+    color: '#f8fafc', roughness: 0.25, metallic: 0.45, tex: 'metal',
+  });
+  // Glowing Emerald Cross bars
+  renderer.drawMesh('box', {
+    x, y: bobY + 0.02, z, ry: spin,
+    sx: 0.42, sy: 0.48, sz: 0.16,
+    color: '#2ee59d', emissive: '#2ee59d', emissiveMult: 1.25,
+  });
+  renderer.drawMesh('box', {
+    x, y: bobY + 0.02, z, ry: spin,
+    sx: 0.16, sy: 0.48, sz: 0.42,
+    color: '#2ee59d', emissive: '#2ee59d', emissiveMult: 1.25,
+  });
+}
+
+/**
+ * Tactical glowing lock-on floor ring around aimed target.
+ */
+export function drawTargetReticle3D(renderer, x, z, radius = 0.95, timeSec = 0, color = '#00e5c3') {
+  const pulse = 1.0 + Math.sin(timeSec * 9) * 0.08;
+  renderer.drawMesh('torus', {
+    x, y: 0.04, z, rz: Math.PI * 0.5, ry: timeSec * 1.8,
+    sx: radius * pulse, sy: radius * pulse, sz: radius * pulse,
+    color, emissive: color, emissiveMult: 1.25, alpha: 0.75,
+  });
+}
+
+/**
+ * Clean 3D overhead armor/HP bar for heavy shield/boss units or damaged enemies.
+ */
+export function drawEnemyHpBar3D(renderer, x, y, z, hpRatio, width = 1.15, accentColor = '#ff4d8d') {
+  const ratio = Math.max(0.02, Math.min(1, hpRatio));
+  renderer.drawMesh('box', {
+    x, y, z,
+    sx: width + 0.08, sy: 0.12, sz: 0.07,
+    color: '#090d16', roughness: 0.5,
+  });
+  const fillW = width * ratio;
+  renderer.drawMesh('box', {
+    x: x - (width - fillW) * 0.5, y, z: z + 0.02,
+    sx: fillW, sy: 0.075, sz: 0.08,
+    color: accentColor, emissive: accentColor, emissiveMult: 1.25,
+  });
+}
+

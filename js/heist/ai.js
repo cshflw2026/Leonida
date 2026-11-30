@@ -3,13 +3,13 @@
 export const ENEMY_ARCHETYPES = Object.freeze({
   rusher: {
     id: 'rusher',
-    maxHp: 75,
-    speed: 5.4,
-    preferredRange: 4.5,
-    fireCooldown: 0.72,
+    maxHp: 60,
+    speed: 4.5,
+    preferredRange: 4.8,
+    fireCooldown: 1.15,
     burstCount: 2,
-    damage: 9,
-    accuracy: 0.68,
+    damage: 6,
+    accuracy: 0.56,
     scoreValue: 150,
     color: '#ff4d8d',
     accent: '#00e5c3',
@@ -18,13 +18,13 @@ export const ENEMY_ARCHETYPES = Object.freeze({
   },
   flanker: {
     id: 'flanker',
-    maxHp: 90,
-    speed: 4.8,
+    maxHp: 72,
+    speed: 4.2,
     preferredRange: 9.5,
-    fireCooldown: 0.55,
-    burstCount: 3,
-    damage: 8,
-    accuracy: 0.74,
+    fireCooldown: 0.98,
+    burstCount: 2,
+    damage: 5,
+    accuracy: 0.60,
     scoreValue: 220,
     color: '#7c5cff',
     accent: '#ff4d8d',
@@ -33,13 +33,13 @@ export const ENEMY_ARCHETYPES = Object.freeze({
   },
   shield: {
     id: 'shield',
-    maxHp: 195,
-    speed: 2.75,
-    preferredRange: 7.0,
-    fireCooldown: 0.95,
+    maxHp: 145,
+    speed: 2.4,
+    preferredRange: 7.2,
+    fireCooldown: 1.35,
     burstCount: 2,
-    damage: 11,
-    accuracy: 0.72,
+    damage: 7,
+    accuracy: 0.58,
     scoreValue: 320,
     color: '#38bdf8',
     accent: '#00e5c3',
@@ -48,13 +48,13 @@ export const ENEMY_ARCHETYPES = Object.freeze({
   },
   sniper: {
     id: 'sniper',
-    maxHp: 68,
-    speed: 3.1,
-    preferredRange: 20.0,
-    fireCooldown: 2.1,
+    maxHp: 56,
+    speed: 2.9,
+    preferredRange: 19.5,
+    fireCooldown: 2.75,
     burstCount: 1,
-    damage: 22,
-    accuracy: 0.88,
+    damage: 14,
+    accuracy: 0.78,
     scoreValue: 280,
     color: '#ff8a4c',
     accent: '#fbbf24',
@@ -63,13 +63,13 @@ export const ENEMY_ARCHETYPES = Object.freeze({
   },
   apc_boss: {
     id: 'apc_boss',
-    maxHp: 620,
-    speed: 2.1,
+    maxHp: 380,
+    speed: 1.75,
     preferredRange: 13.5,
-    fireCooldown: 0.42,
-    burstCount: 4,
-    damage: 10,
-    accuracy: 0.78,
+    fireCooldown: 0.88,
+    burstCount: 3,
+    damage: 7,
+    accuracy: 0.62,
     scoreValue: 1200,
     color: '#f43f5e',
     accent: '#38bdf8',
@@ -106,14 +106,14 @@ export function createEnemyAgent({ id, archetypeId, x, z, hpMult = 1 }) {
     alive: true,
     action: 'advance',
     stateTimer: 0,
-    fireTimer: 0.6 + (id % 5) * 0.15,
-    ammo: arch.burstCount * 3,
+    fireTimer: 0.9 + (id % 5) * 0.2,
+    ammo: arch.burstCount * 2,
     flinchTimer: 0,
     flinchDirX: 0,
     flinchDirZ: 0,
     coverId: null,
     flankSign: id % 2 === 0 ? 1 : -1,
-    flashCooldown: 5.0,
+    flashCooldown: 7.0,
     stuckTicks: 0,
     lastDistToTarget: 999,
   };
@@ -152,17 +152,17 @@ export function decideEnemyAction(agent, playerPos, coverNodes = [], dt = 1 / 60
     };
   }
 
-  // Reload if magazine empty
+  // Reload if magazine empty (gives player clear tactical counter-attack window)
   if (agent.ammo <= 0) {
     if (agent.action !== 'reload') {
       agent.action = 'reload';
-      agent.stateTimer = 1.45;
+      agent.stateTimer = arch.isBoss ? 2.1 : 1.75;
     }
     if (agent.stateTimer <= 0) {
-      agent.ammo = arch.burstCount * 3;
+      agent.ammo = arch.burstCount * 2;
       agent.action = 'suppress';
     }
-    return { action: 'reload', moveDirX: -nx * 0.3, moveDirZ: -nz * 0.3, wantsFire: false, wantsFlash: false };
+    return { action: 'reload', moveDirX: -nx * 0.25, moveDirZ: -nz * 0.25, wantsFire: false, wantsFlash: false };
   }
 
   // Low-HP tactical retreat for non-boss/non-shield units

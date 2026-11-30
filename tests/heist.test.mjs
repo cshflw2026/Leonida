@@ -449,4 +449,56 @@ test('H7: occluded vision cone raycasting, angle damping, shadow ortho matrix, a
   assert.equal(fx.items.some((p) => p.active && p.kind === 5), true);
 });
 
+import { ShootoutStage } from '../js/heist/stages/shootoutStage.js';
+
+test('H8: shootout rebalance grants fair armor, strong cover mitigation, medkits, wave-clear heal, and generous aim assist', () => {
+  assert.equal(ENEMY_ARCHETYPES.apc_boss.maxHp, 380);
+  assert.equal(ENEMY_ARCHETYPES.rusher.damage <= 6, true);
+
+  const mockCamera = {
+    startSweep() {}, follow() {}, addTrauma() {}, triggerHitStop() {}, triggerKillCam() {},
+  };
+  const particles = new ParticlePool(64);
+  const run = createHeistRunState({
+    contract: HEIST_CONTRACTS[0],
+    difficulty: 'standard',
+    approach: 'tactical',
+    crewIds: [],
+    weaponId: 'carbine',
+  });
+  const stage = new ShootoutStage({
+    contract: HEIST_CONTRACTS[0],
+    run,
+    lang: 'hr',
+    camera: mockCamera,
+    particles,
+    music: null,
+    aimAssist: true,
+  });
+
+  assert.equal(stage.player.maxHp >= 165, true);
+  assert.equal(stage.medkits.filter((m) => m.active).length, 2);
+
+  // Medkit heals damaged player
+  stage.player.hp = 90;
+  stage.player.x = stage.medkits[0].x;
+  stage.player.z = stage.medkits[0].z;
+  const dummyInput = { getMoveVector: () => ({ x: 0, z: 0 }), aimActive: false, isFiring: () => false };
+  stage.update(1 / 60, dummyInput);
+  assert.equal(stage.player.hp, 135);
+  assert.equal(stage.medkits[0].active, false);
+
+  // Aim assist finds front-cone enemy
+  const lock = stage._findAimAssistTarget(Math.PI, 36, 0.05);
+  assert.ok(lock && lock.enemy && lock.enemy.alive);
+
+  // Wave clear restores HP (+40% maxHp) and reactivates courtyard medkits
+  stage.player.hp = 60;
+  for (const en of stage.enemies) en.alive = false;
+  stage.update(1 / 60, dummyInput);
+  assert.equal(stage.waveIndex, 1);
+  assert.equal(stage.player.hp > 60, true);
+  assert.equal(stage.medkits[0].active, true);
+});
+
 

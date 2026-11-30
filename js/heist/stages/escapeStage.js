@@ -4,8 +4,9 @@
 
 import { HEIST_SPECIALIST_MAP } from '../contracts.js';
 import { getVehicleRaceProfile } from '../../engine/economy.js';
-import { clamp } from '../webgl/math.js';
+import { clamp, mat4Create, mat4FromSegment } from '../webgl/math.js';
 import {
+  drawHelicopter3D,
   drawNeonSkylineRing,
   drawPalmTree3D,
   drawStreetLamp3D,
@@ -18,6 +19,7 @@ import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 import { t } from '../../data/i18n.js';
 
 const LANES = [-3.2, 0, 3.2];
+const cableMat = mat4Create();
 
 export class EscapeStage {
   constructor({ contract, run, vehicleItem, tuning, lang, camera, particles, music }) {
@@ -131,6 +133,9 @@ export class EscapeStage {
     this.carRoll = clamp(-latVel * 0.015, -0.22, 0.22);
     this.steerAngle = clamp(-latVel * 0.035, -0.35, 0.35);
     this.carPitch = this.nitroTimer > 0 ? -0.05 : 0;
+    if (Math.abs(latVel) > 5.0 && Math.random() < 0.45) {
+      this.particles.spawnSmoke(this.carX, 0.14, 1.35, '#cbd5e1', 1, { speed: 1.4, size: 0.32, life: 0.38 });
+    }
 
     this.sirenTimer -= dt;
     if (this.sirenTimer <= 0) {
@@ -341,7 +346,7 @@ export class EscapeStage {
         color: '#1e2433', roughness: 0.88, tex: 'concrete',
       });
 
-      // Steel Bridge Overhead Arch Gantry every 32m (even indices)
+      // Steel Bridge Overhead Arch Gantry + Diagonal Suspension Stay Cables every 32m
       if (i % 2 === 0) {
         renderer.drawMesh('box', {
           x: -6.0, y: 3.6, z,
@@ -359,20 +364,48 @@ export class EscapeStage {
           color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
           emissive: pal.secondary, emissiveMult: 0.2,
         });
+        // Diagonal bridge stay cables anchoring crown down to deck parapets
+        for (const side of [-1, 1]) {
+          for (const dzOff of [-5.2, 5.2]) {
+            mat4FromSegment(cableMat, side * 5.8, 0.88, z + dzOff, side * 5.95, 7.0, z, 0.075);
+            renderer.drawMesh('cyl', {
+              model: cableMat,
+              color: '#94a3b8', roughness: 0.25, metallic: 0.88,
+            });
+          }
+        }
       } else {
         drawStreetLamp3D(renderer, -5.8, z, 1, 5.2, '#fde68a');
         drawStreetLamp3D(renderer, 5.8, z, -1, 5.2, '#fde68a');
-        // Coastal palm islands alongside bridge
+        // Coastal palm islands & shimmering ocean channel buoys alongside bridge
         drawPalmTree3D(renderer, -13.5, z, 1.35, this.timeSec + i);
         drawPalmTree3D(renderer, 13.5, z, 1.35, this.timeSec + i + 2);
+        const buoyPulse = 0.7 + 0.5 * Math.sin(this.timeSec * 4 + i);
+        for (const bx of [-22, 22]) {
+          renderer.drawMesh('sphere', {
+            x: bx, y: -2.6, z: z - 4,
+            sx: 0.48, sy: 0.48, sz: 0.48,
+            color: bx < 0 ? '#00e5c3' : '#ff4d8d',
+            emissive: bx < 0 ? '#00e5c3' : '#ff4d8d',
+            emissiveMult: buoyPulse * 1.4,
+          });
+        }
       }
     }
 
-    // Sweeping Helicopter Searchlight Pool on Asphalt
-    renderer.drawMesh('cyl', {
-      x: heliX, y: 0.03, z: heliZ,
-      sx: 4.8, sy: 0.02, sz: 4.8,
-      color: '#e0f2fe', emissive: '#e0f2fe', emissiveMult: 0.55, alpha: 0.18,
+    // VCPD Pursuit Helicopter pacing the bridge with volumetric searchlight cone
+    const chaseHeliX = heliX * 1.15;
+    const chaseHeliZ = heliZ - 5.0;
+    drawHelicopter3D(renderer, {
+      x: chaseHeliX, y: 8.2, z: chaseHeliZ,
+      yaw: Math.atan2(heliX - chaseHeliX, heliZ - chaseHeliZ),
+      pitch: 0.16,
+      roll: Math.cos(this.timeSec * 1.8) * 0.14,
+      rotorPhase: this.timeSec * 25,
+      searchlightX: heliX,
+      searchlightZ: heliZ,
+      sirenPhase: this.timeSec,
+      scale: 0.95,
     });
 
     // Traffic & Obstacles

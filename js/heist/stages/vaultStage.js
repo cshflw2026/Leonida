@@ -265,6 +265,34 @@ export class VaultStage {
       });
     }
 
+    // Armored Gold Bullion Pallet beside the vault frame
+    renderer.drawMesh('box', {
+      x: -4.2, y: 0.1, z: -5.8,
+      sx: 1.55, sy: 0.2, sz: 1.15,
+      color: '#334155', roughness: 0.65, tex: 'metal',
+    });
+    for (let py = 0; py < 2; py++) {
+      for (let px = -1; px <= 1; px++) {
+        renderer.drawMesh('wedge', {
+          x: -4.2 + px * 0.4, y: 0.34 + py * 0.22, z: -5.8,
+          sx: 0.3, sy: 0.2, sz: 0.72,
+          color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.25, roughness: 0.16, metallic: 0.96,
+        });
+      }
+    }
+
+    // Rotating Dual Security Strobe Beacons mounted atop Vault Lintel
+    const beaconFlash = Math.sin(this.timeSec * (this.twistTimer > 0 ? 18 : 3)) > 0;
+    const beaconColor = this.twistTimer > 0 ? '#ff2e55' : '#00e5c3';
+    for (const bx of [-2.4, 2.4]) {
+      renderer.drawMesh('sphere', {
+        x: bx, y: 4.65, z: this.vaultDoor.z + 0.5,
+        sx: 0.28, sy: 0.28, sz: 0.28,
+        color: beaconColor, emissive: beaconColor,
+        emissiveMult: (bx < 0 ? beaconFlash : !beaconFlash) ? 1.6 : 0.25,
+      });
+    }
+
     // Monumental 3D Hinged Circular Vault Door with bolts & handwheel
     drawVaultDoor3D(renderer, {
       x: this.vaultDoor.x,

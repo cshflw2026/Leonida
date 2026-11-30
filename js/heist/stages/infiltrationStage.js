@@ -374,12 +374,39 @@ export class InfiltrationStage {
         color: '#38bdf8', roughness: 0.08, metallic: 0.8, alpha: 0.2,
       });
     }
-    // Overhead architectural skylight ceiling ribs
+    // Overhead architectural skylight ceiling ribs + suspended warm linear atrium light bars
     for (const cz of [-8, -2, 4, 10]) {
       renderer.drawMesh('box', {
         x: 0, y: 4.55, z: cz,
         sx: 24.4, sy: 0.28, sz: 0.48,
         color: '#111629', roughness: 0.4, metallic: 0.75,
+      });
+      renderer.drawMesh('box', {
+        x: 0, y: 4.22, z: cz,
+        sx: 7.4, sy: 0.08, sz: 0.14,
+        color: '#fef3c7', emissive: '#fde68a', emissiveMult: 1.25,
+      });
+    }
+
+    // Velvet & Brass VIP Lobby Stanchions flanking the main marble walkway
+    for (const side of [-1, 1]) {
+      for (const sz of [6.5, 9.5]) {
+        renderer.drawMesh('cyl', {
+          x: side * 2.8, y: 0.48, z: sz,
+          sx: 0.1, sy: 0.96, sz: 0.1,
+          color: '#fbbf24', roughness: 0.18, metallic: 0.94,
+        });
+        renderer.drawMesh('cyl', {
+          x: side * 2.8, y: 0.04, z: sz,
+          sx: 0.34, sy: 0.08, sz: 0.34,
+          color: '#fbbf24', roughness: 0.2, metallic: 0.92,
+        });
+      }
+      renderer.drawMesh('cyl', {
+        x: side * 2.8, y: 0.78, z: 8.0,
+        rx: Math.PI * 0.5,
+        sx: 0.06, sy: 3.0, sz: 0.06,
+        color: '#be123c', roughness: 0.75,
       });
     }
 
