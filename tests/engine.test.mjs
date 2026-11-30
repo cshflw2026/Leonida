@@ -60,6 +60,9 @@ import {
   buyDarkCoin,
   sellDarkCoin,
   pumpDarkCoin,
+  getMaxWatchlistSlots,
+  ONBOARDING_PATHS,
+  completeOnboarding,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -764,6 +767,62 @@ test('darkweb ViceCoin ticks deterministically, handles buy/sell math, and appli
   assert.equal(sellRes.ok, true);
   assert.equal(getDarkPortfolioValueCents(s1), 0);
 });
+
+test('onboarding grants starter path rewards idempotently and migrates legacy active saves', () => {
+  const t0 = 1_700_000_000_000;
+
+  // Trader path: +$5k + watchlist-plus-1 (8 slots)
+  const sTrader = createInitialState(4444, t0);
+  assert.equal(sTrader.onboarding.completed, false);
+  const resTrader = completeOnboarding(
+    sTrader,
+    { alias: 'Lucia Caminos', lang: 'en', sound: true, haptics: true, starterPath: 'trader' },
+    t0 + 100
+  );
+  assert.equal(resTrader.ok, true);
+  assert.equal(resTrader.grantedBonus, true);
+  assert.equal(sTrader.alias, 'Lucia Caminos');
+  assert.equal(sTrader.settings.lang, 'en');
+  assert.equal(sTrader.settings.sound, true);
+  assert.equal(sTrader.cashCents, STARTING_CASH_CENTS + ONBOARDING_PATHS.trader.cashBonusCents);
+  assert.equal(getMaxWatchlistSlots(sTrader), 8);
+  assert.equal(sTrader.onboarding.completed, true);
+
+  // Idempotent replay: updates alias/lang without granting duplicate bonus
+  const cashBeforeReplay = sTrader.cashCents;
+  const resReplay = completeOnboarding(
+    sTrader,
+    { alias: 'Lucia V', lang: 'hr', starterPath: 'baron' },
+    t0 + 200
+  );
+  assert.equal(resReplay.ok, true);
+  assert.equal(resReplay.grantedBonus, false);
+  assert.equal(sTrader.alias, 'Lucia V');
+  assert.equal(sTrader.settings.lang, 'hr');
+  assert.equal(sTrader.cashCents, cashBeforeReplay);
+  assert.equal(sTrader.ownedItems['outfit-linen-suit'], undefined);
+
+  // Hustler path: starter vehicle + Cal/Boobie rep
+  const sHustler = createInitialState(5555, t0);
+  const calBefore = sHustler.burner.rep.cal;
+  completeOnboarding(sHustler, { starterPath: 'hustler' }, t0);
+  assert.ok(sHustler.ownedItems['veh-kuro-compact']);
+  assert.equal(sHustler.burner.rep.cal, calBefore + 10);
+
+  // Baron path: +$10k + Binco Street Fit equipped
+  const sBaron = createInitialState(6666, t0);
+  completeOnboarding(sBaron, { starterPath: 'baron' }, t0);
+  assert.equal(sBaron.cashCents, STARTING_CASH_CENTS + ONBOARDING_PATHS.baron.cashBonusCents);
+  assert.equal(sBaron.equipped.outfit, 'outfit-linen-suit');
+
+  // Legacy active save without onboarding object migrates as completed
+  const legacyRaw = createInitialState(7777, t0);
+  delete legacyRaw.onboarding;
+  legacyRaw.ledger.push({ id: 1, ts: t0, type: 'buy_stock', amountCents: -1000 });
+  const migrated = migrateSaveState(legacyRaw);
+  assert.equal(migrated.onboarding.completed, true);
+});
+
 
 
 

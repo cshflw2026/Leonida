@@ -143,6 +143,7 @@ export class SettingsApp {
           <button type="button" class="btn btn-ghost tactile" id="import-save-btn">${icon('upload', 16)}<span>${t(lang, 'settings.importSave')}</span></button>
         </div>
         <input type="file" id="import-file-input" accept="application/json,.json" class="sr-only" />
+        <button type="button" class="btn btn-ghost tactile" id="replay-onboarding-btn">${icon('spark', 16)}<span>${t(lang, 'settings.replayOnboarding')}</span></button>
         <button type="button" class="btn btn-danger-outline tactile" id="reset-save-btn">${icon('trash', 16)}<span>${t(lang, 'settings.resetSave')}</span></button>
       </div>
 
@@ -296,6 +297,12 @@ export class SettingsApp {
         this.statusMsg = t(lang, 'settings.importError');
         this.refresh();
       }
+    });
+
+    document.getElementById('replay-onboarding-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticLight();
+      this.ctx.startOnboarding?.({ replay: true });
     });
 
     // Two-step Reset confirmation

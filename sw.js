@@ -41,6 +41,7 @@ const PRECACHE_URLS = [
   './js/components/bottomNav.js',
   './js/components/sheet.js',
   './js/components/overlays.js',
+  './js/components/onboarding.js',
   './js/components/apps/bank.js',
   './js/components/apps/stocks.js',
   './js/components/apps/news.js',

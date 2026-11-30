@@ -1794,4 +1794,106 @@ export function pumpDarkCoin(state, symbol, nowMs) {
   return { ok: true, symbol, priceCents: spiked, boostTicks: state.darkMarket.pumpBoosts[symbol], ...unlocked };
 }
 
+// =========================================================
+// FIRST-RUN ONBOARDING & STARTER BUILDS
+// =========================================================
+
+export const ONBOARDING_PATHS = {
+  trader: {
+    id: 'trader',
+    cashBonusCents: 500_000, // +$5,000
+    grantItemId: 'watchlist-plus-1',
+    repBoost: {},
+  },
+  hustler: {
+    id: 'hustler',
+    cashBonusCents: 200_000, // +$2,000
+    grantItemId: 'veh-kuro-compact',
+    repBoost: { cal: 10, boobie: 10 },
+  },
+  baron: {
+    id: 'baron',
+    cashBonusCents: 1_000_000, // +$10,000
+    grantItemId: 'outfit-linen-suit',
+    repBoost: {},
+  },
+};
+
+/**
+ * Completes onboarding, applying alias, preferences, and one-time starter path rewards idempotently.
+ */
+export function completeOnboarding(state, options = {}, nowMs = Date.now()) {
+  const { alias, lang, sound, haptics, starterPath = 'trader' } = options;
+
+  if (typeof alias === 'string' && alias.trim().length > 0) {
+    state.alias = alias.trim().slice(0, 20);
+  }
+  if (lang === 'hr' || lang === 'en') {
+    state.settings.lang = lang;
+  }
+  if (typeof sound === 'boolean') {
+    state.settings.sound = sound;
+  }
+  if (typeof haptics === 'boolean') {
+    state.settings.haptics = haptics;
+  }
+
+  const alreadyCompleted = Boolean(state.onboarding?.completed);
+  const pathKey = ONBOARDING_PATHS[starterPath] ? starterPath : 'trader';
+  const pathDef = ONBOARDING_PATHS[pathKey];
+
+  if (alreadyCompleted) {
+    return { ok: true, grantedBonus: false, starterPath: state.onboarding.starterPath || pathKey };
+  }
+
+  if (pathDef.cashBonusCents > 0) {
+    state.cashCents += pathDef.cashBonusCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'onboarding_bonus',
+      amountCents: pathDef.cashBonusCents,
+      detail: pathKey,
+    });
+  }
+
+  if (pathDef.grantItemId && CATALOG_MAP[pathDef.grantItemId]) {
+    const item = CATALOG_MAP[pathDef.grantItemId];
+    if (!state.ownedItems[item.id]) {
+      state.ownedItems[item.id] = {
+        boughtAt: nowMs,
+        level: 1,
+        upgradeInvestedCents: 0,
+      };
+    }
+    if (item.slot) {
+      state.equipped = state.equipped || {};
+      state.equipped[item.slot] = item.id;
+    }
+  }
+
+  if (pathDef.repBoost && state.burner?.rep) {
+    for (const [contactId, delta] of Object.entries(pathDef.repBoost)) {
+      state.burner.rep[contactId] = Math.max(0, Math.min(100, (state.burner.rep[contactId] || 0) + delta));
+    }
+  }
+
+  state.onboarding = {
+    completed: true,
+    starterPath: pathKey,
+    completedAt: nowMs,
+  };
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    grantedBonus: true,
+    starterPath: pathKey,
+    cashBonusCents: pathDef.cashBonusCents,
+    grantItemId: pathDef.grantItemId,
+    ...unlocked,
+  };
+}
+
+
 

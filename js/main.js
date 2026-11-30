@@ -29,6 +29,7 @@ import { FxCanvas, startPerformanceMonitor } from './motion.js';
 import { PhoneShell, formatNewsTitle } from './components/shell.js';
 import { SheetController } from './components/sheet.js';
 import { OverlayManager } from './components/overlays.js';
+import { OnboardingFlow } from './components/onboarding.js';
 
 import { BankApp } from './components/apps/bank.js';
 import { StocksApp } from './components/apps/stocks.js';
@@ -118,12 +119,29 @@ function boot() {
     fxCanvas: fx,
   });
 
+  const onboarding = new OnboardingFlow({
+    phoneFrameEl: shell.phoneFrame,
+    fxCanvas: fx,
+    getState: () => state,
+    onFinish: (res) => {
+      applySettings();
+      saveNow(state);
+      shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+      shell.renderHome(state, true);
+      if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+        apps[shell.activeAppId].refresh();
+      }
+      ctx.handleProgression(res);
+    },
+  });
+
   const ctx = {
     getState: () => state,
     shell,
     sheet,
     overlays,
     fx,
+    startOnboarding: (opts) => onboarding.start(opts),
     isLowPerfDetected: () => lowPerfDetected,
     getPwaInstall: () => ({
       isStandalone,
@@ -151,6 +169,9 @@ function boot() {
       saveNow(state);
       shell.renderHome(state, false);
       shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+      if (!state.onboarding?.completed) {
+        onboarding.start({ replay: false });
+      }
     },
     handleProgression: (res) => {
       if (!res) return;
@@ -228,6 +249,9 @@ function boot() {
     shell.renderBanners(state, { storageWarning, swUpdateWaiting });
     shell.renderHome(state, true);
     overlays.hideOverlay();
+    if (!state.onboarding?.completed) {
+      onboarding.start({ replay: false });
+    }
   };
 
   if (missedApprox > 4) {

@@ -21,6 +21,11 @@ export function createInitialState(seed, nowMs = Date.now()) {
     saveSeed: safeSeed,
     createdAt: nowMs,
     alias: 'Jason Duval',
+    onboarding: {
+      completed: false,
+      starterPath: null,
+      completedAt: null,
+    },
     cashCents: STARTING_CASH_CENTS,
     dirtyCashCents: 0,
     heat: 0,
@@ -234,6 +239,23 @@ export function migrateSaveState(raw) {
       }
     }
   }
+
+  const legacyActive =
+    (Array.isArray(raw.ledger) && raw.ledger.length > 0) ||
+    Number(raw.stats?.totalTrades || 0) > 0 ||
+    Object.keys(state.ownedItems || {}).length > 0;
+  const rawOnb = raw.onboarding && typeof raw.onboarding === 'object' ? raw.onboarding : null;
+  state.onboarding = rawOnb
+    ? {
+        completed: Boolean(rawOnb.completed),
+        starterPath: typeof rawOnb.starterPath === 'string' ? rawOnb.starterPath : null,
+        completedAt: Number.isFinite(Number(rawOnb.completedAt)) ? Number(rawOnb.completedAt) : null,
+      }
+    : {
+        completed: legacyActive,
+        starterPath: null,
+        completedAt: null,
+      };
 
   state.settings = {
     lang: state.settings?.lang === 'en' ? 'en' : 'hr',
