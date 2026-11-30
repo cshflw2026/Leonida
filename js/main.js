@@ -40,7 +40,6 @@ import { PhoneShell, formatNewsTitle } from './components/shell.js';
 import { SheetController } from './components/sheet.js';
 import { OverlayManager } from './components/overlays.js';
 import { OnboardingFlow } from './components/onboarding.js';
-import { StreetRaceModal } from './components/raceGame.js';
 import { HackModal } from './components/hackGame.js';
 
 import { BankApp } from './components/apps/bank.js';
@@ -54,10 +53,48 @@ import { DarknetApp } from './components/apps/darknet.js';
 import { ProfileApp } from './components/apps/profile.js';
 import { SettingsApp } from './components/apps/settings.js';
 
+function renderBootRecovery(root, err) {
+  if (!root) return;
+  const msg = err && err.message ? String(err.message) : 'Startup error';
+  const wrap = document.createElement('div');
+  wrap.className = 'phone-frame';
+  wrap.innerHTML = `
+    <div class="state-card" style="margin:auto 20px;padding:20px;text-align:center;">
+      <h2 style="margin:0 0 8px 0;font-size:18px;">Leonida OS Recovery</h2>
+      <p class="text-muted" style="margin:0 0 14px 0;font-size:13px;" id="boot-err-msg"></p>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary tactile" id="boot-reload-btn">Reload</button>
+        <button type="button" class="btn btn-ghost tactile" id="boot-reset-btn">Reset Cache &amp; Reload</button>
+      </div>
+    </div>
+  `;
+  root.innerHTML = '';
+  root.appendChild(wrap);
+  const errEl = wrap.querySelector('#boot-err-msg');
+  if (errEl) errEl.textContent = msg;
+  wrap.querySelector('#boot-reload-btn')?.addEventListener('click', () => window.location.reload());
+  wrap.querySelector('#boot-reset-btn')?.addEventListener('click', async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+    window.location.reload();
+  });
+}
+
 function boot() {
   const root = document.getElementById('app');
   if (!root) return;
 
+  try {
   let state = loadState();
   let storageWarning = hasStorageError();
   let swUpdateWaiting = false;
@@ -171,36 +208,60 @@ function boot() {
     return owned[0]?.id || null;
   };
 
-  const raceModal = new StreetRaceModal({
-    phoneFrameEl: shell.phoneFrame,
-    fxCanvas: fx,
-    onRunEnd: (payload) => {
-      let res;
-      if (payload.mode === 'escape') {
-        res = resolvePoliceEscape(state, payload, Date.now());
-      } else if (payload.mode === 'turf_defense') {
-        res = resolveTurfRaid(state, { won: payload.won, payEnforcers: false }, Date.now());
-      } else {
-        res = resolveStreetRun(state, payload, Date.now());
-      }
-      ctx.persist();
-      shell.updateLiveIsland(state);
-      if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
-        apps[shell.activeAppId].refresh();
-      }
-      ctx.handleProgression(res);
-      return res;
-    },
-    onReplayRequest: (trackId, vehicleId, mode) => {
-      if (mode === 'escape') {
-        ctx.startPoliceEscape(vehicleId);
-      } else if (mode === 'turf_defense' && state.turfRaid?.districtId) {
-        ctx.startTurfDefense(state.turfRaid.districtId);
-      } else {
-        ctx.startStreetRun(trackId, vehicleId);
-      }
-    },
-  });
+  let raceModal = null;
+  let raceModalPromise = null;
+  const getRaceModal = () => {
+    if (raceModal) return Promise.resolve(raceModal);
+    if (!raceModalPromise) {
+      raceModalPromise = import('./components/raceGame.js')
+        .then(({ StreetRaceModal }) => {
+          raceModal = new StreetRaceModal({
+            phoneFrameEl: shell.phoneFrame,
+            fxCanvas: fx,
+            onRunEnd: (payload) => {
+              let res;
+              if (payload.mode === 'escape') {
+                res = resolvePoliceEscape(state, payload, Date.now());
+              } else if (payload.mode === 'turf_defense') {
+                res = resolveTurfRaid(state, { won: payload.won, payEnforcers: false }, Date.now());
+              } else {
+                res = resolveStreetRun(state, payload, Date.now());
+              }
+              ctx.persist();
+              shell.updateLiveIsland(state);
+              if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+                apps[shell.activeAppId].refresh();
+              }
+              ctx.handleProgression(res);
+              return res;
+            },
+            onReplayRequest: (trackId, vehicleId, mode) => {
+              if (mode === 'escape') {
+                ctx.startPoliceEscape(vehicleId);
+              } else if (mode === 'turf_defense' && state.turfRaid?.districtId) {
+                ctx.startTurfDefense(state.turfRaid.districtId);
+              } else {
+                ctx.startStreetRun(trackId, vehicleId);
+              }
+            },
+          });
+          return raceModal;
+        })
+        .catch((err) => {
+          raceModalPromise = null;
+          throw err;
+        });
+    }
+    return raceModalPromise;
+  };
+
+  const openRaceModal = (opts) => {
+    getRaceModal()
+      .then((modal) => modal.open(opts))
+      .catch((err) => {
+        console.error('3D race engine load error:', err);
+      });
+  };
 
   const ctx = {
     getState: () => state,
@@ -216,7 +277,7 @@ function boot() {
       ctx.persist();
       const vehicleItem = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
       const tuning = vehicleId ? state.vehicleTuning?.[vehicleId] || null : null;
-      raceModal.open({ track: res.track, vehicleItem, tuning, mode: 'race', lang: state.settings.lang });
+      openRaceModal({ track: res.track, vehicleItem, tuning, mode: 'race', lang: state.settings.lang });
       return res;
     },
     startPoliceEscape: (vehicleId = null) => {
@@ -224,7 +285,7 @@ function boot() {
       const vehicleItem = chosenId ? CATALOG_MAP[chosenId] : null;
       const tuning = chosenId ? state.vehicleTuning?.[chosenId] || null : null;
       playPoliceSirenBlip();
-      raceModal.open({
+      openRaceModal({
         track: {
           id: 'vcpd_escape',
           durationSec: 20,
@@ -247,7 +308,7 @@ function boot() {
       const vehicleItem = chosenId ? CATALOG_MAP[chosenId] : null;
       const tuning = chosenId ? state.vehicleTuning?.[chosenId] || null : null;
       playPoliceSirenBlip();
-      raceModal.open({
+      openRaceModal({
         track: {
           id: 'turf_defense',
           districtId,
@@ -349,32 +410,38 @@ function boot() {
   const missedApprox = Math.floor(Math.max(0, now - state.market.lastTickMs) / TICK_MS);
 
   const finishStartup = () => {
-    const syncRes = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
-    if (syncRes.ticksSimulated > 0) {
+    try {
+      const syncRes = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
+      if (syncRes.ticksSimulated > 0) {
+        syncDarkMarketTick(state);
+        decayHeatTick(state, syncRes.ticksSimulated);
+        const ordRes = processLimitOrders(state, Date.now());
+        const divRes = processDividends(state, Date.now());
+        recordNetWorthSnapshot(state, Date.now());
+        const prog = evaluateProgression(state);
+        ctx.handleProgression(prog);
+        if (ordRes.rankedUpTo || ordRes.newlyUnlockedAchievements?.length) {
+          ctx.handleProgression(ordRes);
+        }
+        if (divRes.rankedUpTo || divRes.newlyUnlockedAchievements?.length) {
+          ctx.handleProgression(divRes);
+        }
+        saveNow(state);
+      }
       syncDarkMarketTick(state);
-      decayHeatTick(state, syncRes.ticksSimulated);
-      const ordRes = processLimitOrders(state, Date.now());
-      const divRes = processDividends(state, Date.now());
-      recordNetWorthSnapshot(state, Date.now());
-      const prog = evaluateProgression(state);
-      ctx.handleProgression(prog);
-      if (ordRes.rankedUpTo || ordRes.newlyUnlockedAchievements?.length) {
-        ctx.handleProgression(ordRes);
+      syncBurnerMessages(state, Date.now());
+      syncBleeterFeed(state, Date.now());
+      syncTurfRaid(state, Date.now());
+      shell.renderBanners(state, { storageWarning, swUpdateWaiting });
+      shell.renderHome(state, true);
+      overlays.hideOverlay();
+      if (!state.onboarding?.completed) {
+        onboarding.start({ replay: false });
       }
-      if (divRes.rankedUpTo || divRes.newlyUnlockedAchievements?.length) {
-        ctx.handleProgression(divRes);
-      }
-      saveNow(state);
-    }
-    syncDarkMarketTick(state);
-    syncBurnerMessages(state, Date.now());
-    syncBleeterFeed(state, Date.now());
-    syncTurfRaid(state, Date.now());
-    shell.renderBanners(state, { storageWarning, swUpdateWaiting });
-    shell.renderHome(state, true);
-    overlays.hideOverlay();
-    if (!state.onboarding?.completed) {
-      onboarding.start({ replay: false });
+    } catch (err) {
+      console.error('Startup error:', err);
+      overlays.hideOverlay();
+      renderBootRecovery(root, err);
     }
   };
 
@@ -510,10 +577,12 @@ function boot() {
 
   // Service Worker registration with update-available toast
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
+    const hadSwController = Boolean(navigator.serviceWorker.controller);
+    const registerSw = () => {
       navigator.serviceWorker
         .register('./sw.js', { scope: './' })
         .then((reg) => {
+          reg.update().catch(() => {});
           if (reg.waiting) {
             waitingWorker = reg.waiting;
             swUpdateWaiting = true;
@@ -535,12 +604,21 @@ function boot() {
 
       let refreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!refreshing) {
+        if (hadSwController && !refreshing) {
           refreshing = true;
           window.location.reload();
         }
       });
-    });
+    };
+    if (document.readyState === 'complete') {
+      registerSw();
+    } else {
+      window.addEventListener('load', registerSw);
+    }
+  }
+  } catch (err) {
+    console.error('Boot error:', err);
+    renderBootRecovery(root, err);
   }
 }
 
