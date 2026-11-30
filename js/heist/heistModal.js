@@ -358,6 +358,25 @@ export class HeistModal {
           sx: p.size, sy: 0.015, sz: p.size,
           color: '#09090d', roughness: 0.98, metallic: 0, alpha: Math.min(0.65, a * 0.85),
         });
+      } else if (p.kind === 6) {
+        // Directional arterial blood droplet (flattens slightly when on ground)
+        const onFloor = p.y <= 0.04;
+        this.renderer.drawMesh('sphere', {
+          x: p.x, y: p.y, z: p.z, ry: p.ry,
+          sx: onFloor ? p.size * 2.2 : p.size,
+          sy: onFloor ? 0.02 : p.size * 0.9,
+          sz: onFloor ? p.size * 2.2 : p.length,
+          color: rgbHex, roughness: 0.08, metallic: 0.05, alpha: Math.min(0.92, a * 1.4),
+        });
+      } else if (p.kind === 7) {
+        // Expanding glossy crimson ground blood pool
+        const elapsed = p.maxLife - p.life;
+        const grow = Math.min(1.0, 0.25 + elapsed * 1.15);
+        this.renderer.drawMesh('cyl', {
+          x: p.x, y: p.y, z: p.z, ry: p.ry,
+          sx: p.size * grow, sy: 0.014, sz: p.length * grow,
+          color: rgbHex, roughness: 0.045, metallic: 0.12, alpha: Math.min(0.88, a * 2.2),
+        });
       } else {
         // Debris chunk (0) or glowing spark (1)
         const meshKey = p.kind === 1 ? 'sphere' : 'wedge';

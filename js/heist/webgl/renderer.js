@@ -5,9 +5,16 @@
 
 import {
   buildBoxGeometry,
+  buildCarBodyGeometry,
+  buildCarCabinGeometry,
   buildConeWedgeGeometry,
   buildCylinderGeometry,
+  buildHelicopterBodyGeometry,
+  buildHumanHeadGeometry,
+  buildHumanTorsoGeometry,
+  buildJerseyBarrierGeometry,
   buildOctaSphereGeometry,
+  buildPalmFrondGeometry,
   buildPlaneGeometry,
   buildTaperedLimbGeometry,
   buildTorusGeometry,
@@ -276,7 +283,7 @@ const LIT_FRAG = `
     vec3 V = normalize(uEyePos - vWorldPos);
     vec2 uv = vUv * max(0.01, uTexTile) + uTexScroll;
 
-    float rough = clamp(uRoughness, 0.05, 0.96);
+    float rough = clamp(uRoughness, 0.035, 0.96);
 
     vec3 albedo = uColor;
     if (uUseTex > 0.5) {
@@ -626,6 +633,13 @@ export class HeistWebGLRenderer {
         floor: this._uploadMesh(buildPlaneGeometry(1, 1, 12)),
         quad: this._uploadMesh(buildPlaneGeometry(1, 1, 1)),
         visionCone: this._uploadMesh(buildConeWedgeGeometry(0.46, 1, 16)),
+        carBody: this._uploadMesh(buildCarBodyGeometry()),
+        carCabin: this._uploadMesh(buildCarCabinGeometry()),
+        torso: this._uploadMesh(buildHumanTorsoGeometry()),
+        head: this._uploadMesh(buildHumanHeadGeometry()),
+        heliBody: this._uploadMesh(buildHelicopterBodyGeometry()),
+        palmFrond: this._uploadMesh(buildPalmFrondGeometry()),
+        jersey: this._uploadMesh(buildJerseyBarrierGeometry()),
       };
 
       // Procedural PBR-ready textures

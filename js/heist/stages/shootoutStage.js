@@ -147,6 +147,14 @@ export class ShootoutStage {
     this.failed = false;
     this.sirenTimer = 2.0;
 
+    // Sheltering bank plaza bystanders cowering behind portico columns
+    this.bystanders = [
+      { id: 1, x: -10.5, z: 15.8, yaw: 0.3, skinColor: '#e2b293', hairColor: '#271c15', bodyColor: '#e11d48', pantsColor: '#1e293b' },
+      { id: 2, x: -5.8, z: 16.0, yaw: -0.2, skinColor: '#c68b67', hairColor: '#171717', bodyColor: '#0284c7', pantsColor: '#334155' },
+      { id: 3, x: 5.8, z: 16.0, yaw: 0.25, skinColor: '#8d5524', hairColor: '#111827', bodyColor: '#f59e0b', pantsColor: '#1f2937' },
+      { id: 4, x: 10.5, z: 15.8, yaw: -0.35, skinColor: '#f1c27d', hairColor: '#78350f', bodyColor: '#10b981', pantsColor: '#1e293b' },
+    ];
+
     this._spawnWave(0);
     this.music?.setIntensity(2);
     playDopplerSiren();
@@ -190,6 +198,8 @@ export class ShootoutStage {
       hapticSuccess();
     }
 
+    const skins = ['#e2b293', '#c68b67', '#8d5524', '#f1c27d'];
+    const hairs = ['#1c1917', '#451a03', '#78350f', '#334155'];
     for (let i = 0; i < pool.length; i++) {
       const laneX = ((i % 5) - 2) * 4.4;
       const spawnZ = -13.5 - Math.floor(i / 5) * 3.0;
@@ -203,6 +213,8 @@ export class ShootoutStage {
       en.smoothYaw = en.yaw;
       en.wheelSpin = 0;
       en.recoil = 0;
+      en.skinColor = skins[(en.id + i) % skins.length];
+      en.hairColor = hairs[(en.id * 3 + i) % hairs.length];
       this.enemies.push(en);
     }
 
@@ -455,10 +467,13 @@ export class ShootoutStage {
         impulse: { x: impX, y: impY + (isHeadshot ? 3.5 : 1.5), z: impZ },
       });
 
-      this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, arch.accent, 14, { speed: 8, life: 0.4 });
+      this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, arch.accent, 10, { speed: 7, life: 0.35 });
       if (arch.isBoss) {
         this.particles.spawnSmoke(en.x, 1.0, en.z, '#475569', 8, { speed: 4, size: 0.75, life: 1.3 });
         this.particles.spawnScorchDecal(en.x, en.z, 3.2, 12.0);
+      } else {
+        this.particles.spawnBloodSplatter(hitPoint.x, hitPoint.y, hitPoint.z, impX, 0.45, impZ, isHeadshot ? 20 : 14);
+        this.particles.spawnBloodPool(en.x, en.z, 1.25, 15.0);
       }
 
       const anyLeft = this.enemies.some((e) => e.alive);
@@ -476,7 +491,12 @@ export class ShootoutStage {
       const len = Math.hypot(impX, impZ) || 1;
       en.flinchDirX = impX / len;
       en.flinchDirZ = impZ / len;
-      this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, '#ff8a4c', 6, { speed: 6, life: 0.25 });
+      const arch = ENEMY_ARCHETYPES[en.archetypeId] || ENEMY_ARCHETYPES.rusher;
+      if (!arch.isBoss) {
+        this.particles.spawnBloodSplatter(hitPoint.x, hitPoint.y, hitPoint.z, impX, 0.25, impZ, 7);
+      } else {
+        this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, '#ff8a4c', 6, { speed: 6, life: 0.25 });
+      }
     }
   }
 
@@ -632,7 +652,7 @@ export class ShootoutStage {
           { x: dx * w.impulse * 1.15, y: 4.0, z: dz * w.impulse * 1.15 },
           0.95
         );
-        this.particles.spawnBurst(hitObj.hx, hitObj.hy, hitObj.hz, '#00e5c3', 6, { speed: 5, life: 0.25 });
+        this.particles.spawnBloodSplatter(hitObj.hx, hitObj.hy, hitObj.hz, dx, 0.2, dz, 7);
       }
     }
 
@@ -858,6 +878,7 @@ export class ShootoutStage {
         this.damageTaken += dmg;
         this.player.flashHit = 1.0;
         this.player.invuln = 0.28;
+        this.particles.spawnBloodSplatter(this.player.x, 1.15, this.player.z, b.vx, 0.2, b.vz, 6);
         this.lastDamageAngle = Math.atan2(b.x - this.player.x, b.z - this.player.z) - this.player.yaw;
         if (!this.reducedMotion || this.hurtFlashCooldown <= 0) {
           this.hurtPulseTimer = 0.28;
@@ -903,6 +924,9 @@ export class ShootoutStage {
     }
     for (let i = 0; i < this.ragdolls.bodies.length; i++) {
       drawRagdollShadow(renderer, this.ragdolls.bodies[i]);
+    }
+    for (let i = 0; i < this.bystanders.length; i++) {
+      drawCharacterShadow(renderer, { x: this.bystanders[i].x, z: this.bystanders[i].z, crouching: true });
     }
     const heliX = Math.sin(this.timeSec * 0.45) * 9.5;
     const heliZ = -9.0 + Math.cos(this.timeSec * 0.35) * 5.0;
@@ -1015,19 +1039,12 @@ export class ShootoutStage {
       } else {
         const hpRatio = clamp(c.hp / c.maxHp, 0.25, 1.0);
         const curH = c.height * (0.52 + 0.48 * hpRatio);
-        // Solid lower Jersey concrete base
-        renderer.drawMesh('box', {
-          x: c.x, y: curH * 0.34, z: c.z,
-          sx: c.halfW * 2, sy: curH * 0.68, sz: c.halfD * 2,
+        // Sculpted 55-degree sloped concrete Jersey barrier
+        renderer.drawMesh('jersey', {
+          x: c.x, y: curH * 0.5, z: c.z,
+          sx: c.halfW * 2, sy: curH, sz: c.halfD * 2,
           color: hpRatio < 0.5 ? '#78716c' : '#cbd5e1',
           tex: 'concrete', roughness: 0.88, metallic: 0.05,
-        });
-        // Tapered Jersey barrier neck on top
-        renderer.drawMesh('box', {
-          x: c.x, y: curH * 0.82, z: c.z,
-          sx: c.halfW * 1.92, sy: curH * 0.36, sz: c.halfD * 1.25,
-          color: hpRatio < 0.5 ? '#57534e' : '#94a3b8',
-          tex: 'concrete', roughness: 0.9,
         });
       }
     }
@@ -1076,8 +1093,12 @@ export class ShootoutStage {
           : 0;
         drawCharacter3D(renderer, {
           x: en.x, z: en.z, yaw: en.smoothYaw ?? en.yaw,
+          role: arch.hasShield ? 'swat' : 'cop',
           bodyColor: arch.color,
           accentColor: arch.accent,
+          skinColor: en.skinColor || '#d69e7e',
+          hairColor: en.hairColor || '#1f1916',
+          headgear: arch.hasShield ? 'helmet' : arch.id === 'sniper' ? 'hood' : 'cap',
           scale: arch.scale,
           walkPhase: this.timeSec * 8 + en.id,
           moving: en.action !== 'suppress',
@@ -1097,6 +1118,21 @@ export class ShootoutStage {
       if (this.lockedEnemy && this.lockedEnemy.id === en.id) {
         drawTargetReticle3D(renderer, en.x, en.z, arch.isBoss ? 2.15 : 0.92, this.timeSec, '#00e5c3');
       }
+    }
+
+    // Sheltering Plaza Bystanders cowering near portico columns
+    for (let i = 0; i < this.bystanders.length; i++) {
+      const b = this.bystanders[i];
+      drawCharacter3D(renderer, {
+        x: b.x, z: b.z, yaw: b.yaw,
+        role: 'civilian',
+        bodyColor: b.bodyColor,
+        pantsColor: b.pantsColor,
+        skinColor: b.skinColor,
+        hairColor: b.hairColor,
+        cowering: true,
+        weaponId: 'none',
+      });
     }
 
     // VCPD Tactical Police Chopper sweeping spotlight above plaza
@@ -1130,7 +1166,10 @@ export class ShootoutStage {
     // Player Character holding currently selected weapon!
     drawCharacter3D(renderer, {
       x: this.player.x, z: this.player.z, yaw: this.player.yaw,
-      bodyColor: '#ff4d8d', accentColor: '#00e5c3',
+      role: 'player',
+      bodyColor: '#1e293b', accentColor: '#00e5c3',
+      skinColor: '#e2b293', hairColor: '#1c1917',
+      hasGlasses: true,
       walkPhase: this.player.walkPhase,
       moving: this.player.moving,
       crouching: this.player.inCover,

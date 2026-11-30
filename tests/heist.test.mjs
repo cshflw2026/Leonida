@@ -500,5 +500,79 @@ test('H8: shootout rebalance grants fair armor, strong cover mitigation, medkits
   assert.equal(stage.player.hp > 60, true);
   assert.equal(stage.medkits[0].active, true);
 });
+import {
+  buildCarBodyGeometry,
+  buildCarCabinGeometry,
+  buildHumanTorsoGeometry,
+  buildHumanHeadGeometry,
+  buildHelicopterBodyGeometry,
+  buildPalmFrondGeometry,
+  buildJerseyBarrierGeometry,
+} from '../js/heist/webgl/meshes.js';
+import { InfiltrationStage } from '../js/heist/stages/infiltrationStage.js';
 
+test('H9: sculpted 3D geometry builders, arterial blood FX, and living civilians/tellers/bystanders work cleanly', () => {
+  const builders = [
+    buildCarBodyGeometry,
+    buildCarCabinGeometry,
+    buildHumanTorsoGeometry,
+    buildHumanHeadGeometry,
+    buildHelicopterBodyGeometry,
+    buildPalmFrondGeometry,
+    buildJerseyBarrierGeometry,
+  ];
+  for (const fn of builders) {
+    const buf = fn();
+    assert.equal(buf instanceof Float32Array, true);
+    assert.equal(buf.length > 0, true);
+    assert.equal(buf.length % 24, 0, `${fn.name} must contain whole triangles (24 floats each)`);
+    assert.equal(buf.every((n) => Number.isFinite(n)), true, `${fn.name} must contain finite floats`);
+  }
 
+  // Blood splatter droplets & expanding crimson pools
+  const fx = new ParticlePool(64);
+  fx.spawnBloodSplatter(1.0, 1.2, 2.0, 0.5, 0.2, -0.8, 12);
+  fx.spawnBloodPool(1.2, 1.8, 1.25, 10.0);
+  for (let s = 0; s < 30; s++) fx.step(1 / 60);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 6 && p.y <= 0.03), true);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 7), true);
+
+  // InfiltrationStage tellers & civilians + ShootoutStage bystanders step cleanly headless
+  const mockCamera = {
+    startSweep() {}, follow() {}, addTrauma() {}, triggerHitStop() {}, triggerKillCam() {},
+  };
+  const dummyInput = { getMoveVector: () => ({ x: 0, z: 0 }), aimActive: false, isFiring: () => false };
+  const run = createHeistRunState({
+    contract: HEIST_CONTRACTS[0],
+    difficulty: 'standard',
+    approach: 'tactical',
+    crewIds: [],
+    weaponId: 'carbine',
+  });
+
+  const infStage = new InfiltrationStage({
+    contract: HEIST_CONTRACTS[0],
+    run,
+    lang: 'hr',
+    camera: mockCamera,
+    particles: fx,
+    music: null,
+  });
+  assert.equal(infStage.tellers.length >= 2, true);
+  assert.equal(infStage.civilians.length >= 4, true);
+  infStage.update(1 / 60, dummyInput);
+
+  const shootStage = new ShootoutStage({
+    contract: HEIST_CONTRACTS[0],
+    run,
+    lang: 'hr',
+    camera: mockCamera,
+    particles: fx,
+    music: null,
+    aimAssist: true,
+  });
+  assert.equal(shootStage.bystanders.length >= 4, true);
+  const firstCop = shootStage.enemies.find((e) => e.alive);
+  shootStage._damageEnemy(firstCop, 999, { x: firstCop.x, y: 1.2, z: firstCop.z }, 0, 1, -8, false);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 7), true);
+});

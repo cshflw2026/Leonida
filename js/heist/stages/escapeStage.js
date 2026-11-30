@@ -147,10 +147,13 @@ export class EscapeStage {
     if (this.spawnTimer <= 0) {
       this.spawnTimer = clamp(0.68 - this.timeSec * 0.008, 0.38, 0.72);
       const laneIdx = Math.floor(Math.random() * 3);
+      const roll = Math.random();
+      const civPalette = ['#e2e8f0', '#1d4ed8', '#dc2626', '#f59e0b', '#475569', '#10b981'];
       this.entities.push({
-        kind: Math.random() < 0.7 ? 'cop' : 'barrier',
+        kind: roll < 0.45 ? 'cop' : roll < 0.8 ? 'civilian' : 'barrier',
         lane: laneIdx,
         z: -62,
+        civColor: civPalette[Math.floor(Math.random() * civPalette.length)],
         nearMissed: false,
       });
     }
@@ -168,7 +171,7 @@ export class EscapeStage {
 
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
-      const entSpd = e.kind === 'cop' ? speed * 0.68 : speed;
+      const entSpd = e.kind === 'cop' ? speed * 0.68 : e.kind === 'civilian' ? speed * 0.58 : speed;
       e.z += entSpd * dt;
 
       const ex = LANES[e.lane];
@@ -251,7 +254,7 @@ export class EscapeStage {
     for (const e of this.entities) {
       if (e.z < -26 || e.z > 8) continue;
       const ex = LANES[e.lane];
-      if (e.kind === 'cop') drawVehicleShadow(renderer, { x: ex, z: e.z, yaw: Math.PI });
+      if (e.kind === 'cop' || e.kind === 'civilian') drawVehicleShadow(renderer, { x: ex, z: e.z, yaw: Math.PI });
       else if (e.kind === 'barrier') renderer.drawShadowMesh('box', { x: ex, y: 0.55, z: e.z, sx: 2.2, sy: 1.1, sz: 0.7 });
     }
   }
@@ -417,11 +420,20 @@ export class EscapeStage {
           wheelSpin: this.wheelSpin * 0.7,
           isPolice: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
         });
+      } else if (e.kind === 'civilian') {
+        drawVehicle3D(renderer, {
+          x: ex, z: e.z, yaw: Math.PI,
+          wheelSpin: this.wheelSpin * 0.6,
+          bodyColor: e.civColor || '#e2e8f0',
+          glowColor: '#000000',
+          isPolice: false,
+          isCivilian: true,
+        });
       } else if (e.kind === 'barrier') {
-        // Concrete roadblock barrier + amber warning beacons
-        renderer.drawMesh('box', {
+        // Sculpted concrete Jersey roadblock barrier + amber warning beacons
+        renderer.drawMesh('jersey', {
           x: ex, y: 0.52, z: e.z,
-          sx: 2.25, sy: 1.04, sz: 0.68,
+          sx: 2.25, sy: 1.04, sz: 0.72,
           color: '#e2e8f0', tex: 'concrete', roughness: 0.85,
         });
         renderer.drawMesh('sphere', {

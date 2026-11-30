@@ -2,14 +2,14 @@
 
 import { hexToRgbNorm } from './webgl/math.js';
 
-export const MAX_PARTICLES = 220;
+export const MAX_PARTICLES = 320;
 
 export class ParticlePool {
   constructor(capacity = MAX_PARTICLES) {
     this.capacity = capacity;
     this.items = Array.from({ length: capacity }, () => ({
       active: false,
-      kind: 0, // 0:debris, 1:glow spark, 2:tracer streak, 3:brass casing, 4:smoke puff, 5:ground scorch decal
+      kind: 0, // 0:debris, 1:glow spark, 2:tracer streak, 3:brass casing, 4:smoke puff, 5:scorch decal, 6:blood droplet, 7:blood pool
       x: 0, y: 0, z: 0,
       vx: 0, vy: 0, vz: 0,
       rx: 0, ry: 0, rz: 0,
@@ -196,6 +196,71 @@ export class ParticlePool {
     p.b = 0.06;
   }
 
+  /**
+   * Directional arterial blood droplets spraying along bullet exit/impact vector.
+   */
+  spawnBloodSplatter(x, y, z, dirX = 0, dirY = 0.25, dirZ = 1, count = 12) {
+    const n = this.reducedDensity ? Math.max(3, Math.ceil(count * 0.45)) : count;
+    const dLen = Math.hypot(dirX, dirZ) || 1;
+    const nx = dirX / dLen;
+    const nz = dirZ / dLen;
+    for (let i = 0; i < n; i++) {
+      const p = this._alloc();
+      const spread = (((i * 73) % 19) / 18 - 0.5) * 1.1;
+      const cs = Math.cos(spread), sn = Math.sin(spread);
+      const sx = nx * cs - nz * sn;
+      const sz = nx * sn + nz * cs;
+      const spd = 2.4 + ((i * 29) % 11) * 0.48;
+      p.active = true;
+      p.kind = 6;
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      p.vx = sx * spd;
+      p.vy = 1.2 + dirY * 2.4 + ((i * 13) % 7) * 0.35;
+      p.vz = sz * spd;
+      p.rx = 0;
+      p.ry = Math.atan2(sx, sz);
+      p.rz = 0;
+      p.vrot = 0;
+      p.size = 0.055 + (i % 3) * 0.022;
+      p.length = p.size * 2.1;
+      p.gravity = 16.5;
+      p.life = 0.55 + (i % 4) * 0.14;
+      p.maxLife = p.life;
+      p.r = 0.55 + (i % 3) * 0.08;
+      p.g = 0.02;
+      p.b = 0.04;
+    }
+  }
+
+  /**
+   * Glossy expanding crimson ground blood pool beneath downed enemies.
+   */
+  spawnBloodPool(x, z, maxRadius = 1.25, life = 14.0) {
+    const p = this._alloc();
+    p.active = true;
+    p.kind = 7;
+    p.x = x;
+    p.y = 0.022;
+    p.z = z;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
+    p.rx = 0;
+    p.ry = (this.cursor * 1.1) % Math.PI;
+    p.rz = 0;
+    p.vrot = 0;
+    p.size = maxRadius;
+    p.length = maxRadius * (0.85 + (this.cursor % 3) * 0.1);
+    p.gravity = 0;
+    p.life = life;
+    p.maxLife = life;
+    p.r = 0.42;
+    p.g = 0.02;
+    p.b = 0.04;
+  }
+
   step(dt) {
     for (let i = 0; i < this.capacity; i++) {
       const p = this.items[i];
@@ -205,7 +270,7 @@ export class ParticlePool {
         p.active = false;
         continue;
       }
-      if (p.kind === 5) continue; // Static ground decal
+      if (p.kind === 5 || p.kind === 7) continue; // Static ground decals
 
       p.vy -= p.gravity * dt;
       p.x += p.vx * dt;
@@ -216,6 +281,15 @@ export class ParticlePool {
         // Smoke expands & slows
         p.vx *= 0.94;
         p.vz *= 0.94;
+      } else if (p.kind === 6) {
+        // Blood droplets stick/flatten on impact with ground
+        if (p.y <= 0.03) {
+          p.y = 0.028;
+          p.vy = 0;
+          p.vx *= 0.15;
+          p.vz *= 0.15;
+          p.gravity = 0;
+        }
       } else if (p.kind !== 2 && p.y < p.size * 0.5) {
         p.y = p.size * 0.5;
         p.vy = Math.abs(p.vy) * (p.kind === 3 ? 0.42 : 0.35);

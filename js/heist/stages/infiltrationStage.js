@@ -67,9 +67,23 @@ export class InfiltrationStage {
     ];
 
     this.guards = [
-      { id: 1, x: -7, z: 1.5, yaw: 0, targetYaw: 0, wpA: [-7, 7], wpB: [-7, -6], dir: 1, pause: 0, speed: 2.3 * modGuardSpd, alive: true, phase: 0 },
-      { id: 2, x: 7, z: -5, yaw: Math.PI, targetYaw: Math.PI, wpA: [7, -7], wpB: [7, 6], dir: 1, pause: 0, speed: 2.5 * modGuardSpd, alive: true, phase: 1.2 },
-      { id: 3, x: -2, z: -7.5, yaw: Math.PI * 0.5, targetYaw: Math.PI * 0.5, wpA: [-6, -7.5], wpB: [6, -7.5], dir: 1, pause: 0, speed: 2.2 * modGuardSpd, alive: true, phase: 2.1 },
+      { id: 1, x: -7, z: 1.5, yaw: 0, targetYaw: 0, wpA: [-7, 7], wpB: [-7, -6], dir: 1, pause: 0, speed: 2.3 * modGuardSpd, alive: true, phase: 0, skinColor: '#e2b293', hairColor: '#1c1917' },
+      { id: 2, x: 7, z: -5, yaw: Math.PI, targetYaw: Math.PI, wpA: [7, -7], wpB: [7, 6], dir: 1, pause: 0, speed: 2.5 * modGuardSpd, alive: true, phase: 1.2, skinColor: '#8d5524', hairColor: '#111827' },
+      { id: 3, x: -2, z: -7.5, yaw: Math.PI * 0.5, targetYaw: Math.PI * 0.5, wpA: [-6, -7.5], wpB: [6, -7.5], dir: 1, pause: 0, speed: 2.2 * modGuardSpd, alive: true, phase: 2.1, skinColor: '#c68b67', hairColor: '#451a03' },
+    ];
+
+    // Bank tellers stationed behind reception counter
+    this.tellers = [
+      { id: 1, x: -0.85, z: -0.65, yaw: 0, skinColor: '#f1c27d', hairColor: '#451a03', bodyColor: '#1e293b', pantsColor: '#0f172a' },
+      { id: 2, x: 0.85, z: -0.65, yaw: 0, skinColor: '#c68b67', hairColor: '#1c1917', bodyColor: '#334155', pantsColor: '#0f172a' },
+    ];
+
+    // Bank lobby customers / civilians strolling quietly (freeze & cower if alarm rings)
+    this.civilians = [
+      { id: 1, x: -1.8, z: 7.4, yaw: Math.PI, wpA: [-1.8, 8.8], wpB: [-1.8, 5.2], dir: 1, speed: 1.15, phase: 0.3, movingNow: false, skinColor: '#e2b293', hairColor: '#78350f', bodyColor: '#0ea5e9', pantsColor: '#1e293b' },
+      { id: 2, x: 1.8, z: 5.8, yaw: Math.PI, wpA: [1.8, 5.2], wpB: [1.8, 8.8], dir: 1, speed: 1.1, phase: 1.7, movingNow: false, skinColor: '#8d5524', hairColor: '#111827', bodyColor: '#e11d48', pantsColor: '#334155' },
+      { id: 3, x: -8.6, z: 3.8, yaw: 0.2, wpA: [-9.2, 6.2], wpB: [-8.2, 1.2], dir: 1, speed: 1.0, phase: 2.4, movingNow: false, skinColor: '#f1c27d', hairColor: '#1c1917', bodyColor: '#f59e0b', pantsColor: '#1f2937' },
+      { id: 4, x: 8.6, z: 4.5, yaw: -0.3, wpA: [8.8, 6.5], wpB: [8.2, 2.0], dir: 1, speed: 1.05, phase: 0.9, movingNow: false, skinColor: '#c68b67', hairColor: '#451a03', bodyColor: '#10b981', pantsColor: '#1e293b' },
     ];
 
     this.cameras = [
@@ -301,6 +315,29 @@ export class InfiltrationStage {
       this.suspicion = Math.max(0, this.suspicion - 22 * dt);
     }
 
+    // Update ambient lobby civilians (stroll until alarm, then freeze & cower)
+    for (const c of this.civilians) {
+      if (this.alarmTriggered) {
+        c.movingNow = false;
+        continue;
+      }
+      const target = c.dir > 0 ? c.wpB : c.wpA;
+      const dx = target[0] - c.x;
+      const dz = target[1] - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.25) {
+        c.dir *= -1;
+        c.movingNow = false;
+      } else {
+        c.x += (dx / d) * c.speed * dt;
+        c.z += (dz / d) * c.speed * dt;
+        c.yaw = dampAngle(c.yaw, Math.atan2(dx, dz), 8, dt);
+        c.phase += dt * 5.5;
+        c.movingNow = true;
+      }
+      this._resolvePillars(c, 0.42);
+    }
+
     this.camera.follow(this.player.x, 0.85, this.player.z, 0, 10.0, 10.2, dt, 7.5);
     return null;
   }
@@ -319,6 +356,12 @@ export class InfiltrationStage {
     renderer.drawShadowMesh('box', { x: this.terminal.x, y: 0.9, z: this.terminal.z, sx: 1.2, sy: 1.8, sz: 0.85 });
     for (const g of this.guards) {
       if (g.alive) drawCharacterShadow(renderer, { x: g.x, z: g.z });
+    }
+    for (const tl of this.tellers) {
+      drawCharacterShadow(renderer, { x: tl.x, z: tl.z, crouching: this.alarmTriggered });
+    }
+    for (const c of this.civilians) {
+      drawCharacterShadow(renderer, { x: c.x, z: c.z, crouching: this.alarmTriggered });
     }
     drawCharacterShadow(renderer, { x: this.player.x, z: this.player.z });
   }
@@ -488,8 +531,12 @@ export class InfiltrationStage {
       if (!g.alive) continue;
       drawCharacter3D(renderer, {
         x: g.x, z: g.z, yaw: g.yaw,
+        role: 'cop',
         bodyColor: '#1f2937',
         accentColor: coneCol,
+        skinColor: g.skinColor,
+        hairColor: g.hairColor,
+        headgear: 'cap',
         walkPhase: g.phase,
         moving: Boolean(g.movingNow),
         weaponId: 'pistol',
@@ -500,6 +547,34 @@ export class InfiltrationStage {
       );
       renderer.drawDynamicFan(this.fanScratch, nFloats, {
         color: coneCol, emissive: coneCol, emissiveMult: 0.65, alpha: 0.25,
+      });
+    }
+
+    // Bank Tellers behind Reception Desk & Ambient Lobby Civilians
+    for (const tl of this.tellers) {
+      drawCharacter3D(renderer, {
+        x: tl.x, z: tl.z, yaw: tl.yaw,
+        role: 'teller',
+        bodyColor: tl.bodyColor,
+        pantsColor: tl.pantsColor,
+        skinColor: tl.skinColor,
+        hairColor: tl.hairColor,
+        cowering: this.alarmTriggered,
+        weaponId: 'none',
+      });
+    }
+    for (const c of this.civilians) {
+      drawCharacter3D(renderer, {
+        x: c.x, z: c.z, yaw: c.yaw,
+        role: 'civilian',
+        bodyColor: c.bodyColor,
+        pantsColor: c.pantsColor,
+        skinColor: c.skinColor,
+        hairColor: c.hairColor,
+        walkPhase: c.phase,
+        moving: c.movingNow,
+        cowering: this.alarmTriggered,
+        weaponId: 'none',
       });
     }
 
@@ -539,7 +614,10 @@ export class InfiltrationStage {
     // Player infiltrator with suppressed pistol
     drawCharacter3D(renderer, {
       x: this.player.x, z: this.player.z, yaw: this.player.yaw,
-      bodyColor: '#ff4d8d', accentColor: '#00e5c3',
+      role: 'player',
+      bodyColor: '#1e293b', accentColor: '#00e5c3',
+      skinColor: '#e2b293', hairColor: '#1c1917',
+      hasGlasses: true,
       walkPhase: this.player.walkPhase, moving: this.player.moving,
       weaponId: 'pistol',
     });

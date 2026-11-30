@@ -258,6 +258,301 @@ export function buildConeWedgeGeometry(halfAngleRad = 0.45, range = 9, segs = 16
 }
 
 /**
+ * Builds a closed, smooth-normal lofted mesh from an array of cross-section rings.
+ * Each ring has identical point count M ordered CCW around the loft forward axis.
+ */
+function buildLoftedMesh(rings, smooth = true) {
+  const R = rings.length;
+  const M = rings[0].length;
+  const normAccum = Array.from({ length: R }, () =>
+    Array.from({ length: M }, () => [0, 0, 0])
+  );
+  const quadFaces = [];
+
+  const triNorm = (a, b, c) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    return [nx / l, ny / l, nz / l];
+  };
+
+  for (let r = 0; r < R - 1; r++) {
+    for (let i = 0; i < M; i++) {
+      const ni = (i + 1) % M;
+      const p00 = rings[r][i];
+      const p10 = rings[r][ni];
+      const p01 = rings[r + 1][i];
+      const p11 = rings[r + 1][ni];
+      const n1 = triNorm(p00, p10, p11);
+      const n2 = triNorm(p00, p11, p01);
+      quadFaces.push({ r, i, ni, p00, p10, p01, p11, n1, n2 });
+      if (smooth) {
+        for (let k = 0; k < 3; k++) {
+          normAccum[r][i][k] += n1[k] + n2[k];
+          normAccum[r][ni][k] += n1[k];
+          normAccum[r + 1][ni][k] += n1[k] + n2[k];
+          normAccum[r + 1][i][k] += n2[k];
+        }
+      }
+    }
+  }
+
+  const norms = normAccum.map((ring) =>
+    ring.map((n) => {
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      return [n[0] / l, n[1] / l, n[2] / l];
+    })
+  );
+
+  const v = [];
+  for (const f of quadFaces) {
+    const u0 = f.i / M, u1 = (f.i + 1) / M;
+    const v0 = f.r / (R - 1), v1 = (f.r + 1) / (R - 1);
+    if (smooth) {
+      const n00 = norms[f.r][f.i];
+      const n10 = norms[f.r][f.ni];
+      const n01 = norms[f.r + 1][f.i];
+      const n11 = norms[f.r + 1][f.ni];
+      pushTri(v, f.p00, f.p10, f.p11, n00, n10, n11, [[u0, v0], [u1, v0], [u1, v1]]);
+      pushTri(v, f.p00, f.p11, f.p01, n00, n11, n01, [[u0, v0], [u1, v1], [u0, v1]]);
+    } else {
+      pushTri(v, f.p00, f.p10, f.p11, f.n1, f.n1, f.n1, [[u0, v0], [u1, v0], [u1, v1]]);
+      pushTri(v, f.p00, f.p11, f.p01, f.n2, f.n2, f.n2, [[u0, v0], [u1, v1], [u0, v1]]);
+    }
+  }
+
+  // Front & back end-caps
+  const capRing = (ringIdx, reverse) => {
+    const ring = rings[ringIdx];
+    const c = [0, 0, 0];
+    for (let i = 0; i < M; i++) {
+      c[0] += ring[i][0]; c[1] += ring[i][1]; c[2] += ring[i][2];
+    }
+    c[0] /= M; c[1] /= M; c[2] /= M;
+    for (let i = 0; i < M; i++) {
+      const ni = (i + 1) % M;
+      const a = reverse ? ring[i] : ring[ni];
+      const b = reverse ? ring[ni] : ring[i];
+      const n = triNorm(c, a, b);
+      pushTri(v, c, a, b, n, n, n, [[0.5, 0.5], [i / M, 0], [ni / M, 0]]);
+    }
+  };
+  capRing(0, true);
+  capRing(R - 1, false);
+  return new Float32Array(v);
+}
+
+/**
+ * Sculpted aerodynamic sports car / interceptor chassis mesh (unit [-0.5..0.5] bounds).
+ * Features flared fenders, sculpted beltline, sloped hood, and diffuser taper.
+ */
+export function buildCarBodyGeometry() {
+  // Stations: [z, halfW, yBot, yTop, crownPinch]
+  const stations = [
+    [-0.50, 0.42, -0.36, 0.14, 0.88],
+    [-0.46, 0.48, -0.44, 0.28, 0.90],
+    [-0.28, 0.50, -0.46, 0.34, 0.88],
+    [-0.08, 0.48, -0.48, 0.36, 0.90],
+    [0.14, 0.49, -0.48, 0.36, 0.90],
+    [0.32, 0.50, -0.46, 0.28, 0.86],
+    [0.45, 0.47, -0.44, 0.12, 0.82],
+    [0.50, 0.41, -0.42, -0.06, 0.78],
+  ];
+  const segs = 12;
+  const rings = stations.map(([z, w, yB, yT, pinch]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      // Squared-oval cross-section: flat underbody, curved fenders & crowned hood
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.62);
+      const yMid = (yB + yT) * 0.5;
+      const ySpan = (yT - yB) * 0.5;
+      const sy = sa > 0 ? Math.pow(sa, 0.72) : -Math.pow(-sa, 0.42);
+      const topNarrow = sa > 0.25 ? (1 - (sa - 0.25) * (1 - pinch)) : 1;
+      pts.push([sx * w * topNarrow, yMid + sy * ySpan, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Curved fastback smoked-glass greenhouse cabin sitting seamlessly on carBody.
+ */
+export function buildCarCabinGeometry() {
+  // Stations: [z, halfW, yBot, yTop]
+  const stations = [
+    [-0.42, 0.34, -0.46, -0.34],
+    [-0.24, 0.41, -0.44, 0.28],
+    [-0.06, 0.41, -0.44, 0.48],
+    [0.12, 0.40, -0.44, 0.46],
+    [0.36, 0.38, -0.44, -0.18],
+    [0.44, 0.34, -0.44, -0.38],
+  ];
+  const segs = 12;
+  const rings = stations.map(([z, w, yB, yT]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const taper = sa > 0 ? 1 - sa * 0.24 : 1;
+      const yMid = (yB + yT) * 0.5;
+      const ySpan = (yT - yB) * 0.5;
+      const sy = sa > 0 ? Math.pow(sa, 0.85) : -Math.pow(-sa, 0.45);
+      pts.push([Math.sign(ca) * Math.pow(Math.abs(ca), 0.75) * w * taper, yMid + sy * ySpan, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Anatomical V-taper human torso mesh (waist -> ribcage -> broad chest -> shoulders -> neck collar).
+ */
+export function buildHumanTorsoGeometry() {
+  // Vertical stations [y, rx, rz, zBias]
+  const stations = [
+    [-0.50, 0.31, 0.26, 0.0],
+    [-0.28, 0.33, 0.28, 0.01],
+    [-0.04, 0.39, 0.34, 0.03],
+    [0.20, 0.46, 0.37, 0.04],
+    [0.38, 0.48, 0.31, 0.01],
+    [0.50, 0.22, 0.21, 0.0],
+  ];
+  const segs = 14;
+  const rings = stations.map(([y, rx, rz, zBias]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = -Math.sin(a); // CCW looking down from +Y so cross((-Z), (+Y)) = +X outward
+      // Subtle pectoral/shoulder squaring
+      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 0.82) * rx;
+      const z = sa * rz + (sa > 0 ? zBias : 0);
+      pts.push([x, y, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Sculpted anatomical human head mesh with jawline, chin, cheekbones, nose ridge, and rounded cranium.
+ */
+export function buildHumanHeadGeometry() {
+  // Vertical stations [y, rx, rz, zOffset, chinSharpen]
+  const stations = [
+    [-0.50, 0.22, 0.24, 0.04, 0.2],
+    [-0.30, 0.34, 0.39, 0.06, 0.35],
+    [-0.08, 0.42, 0.44, 0.04, 0.22],
+    [0.12, 0.45, 0.47, 0.02, 0.14],
+    [0.32, 0.42, 0.45, -0.01, 0.0],
+    [0.46, 0.26, 0.29, -0.02, 0.0],
+    [0.50, 0.10, 0.12, -0.02, 0.0],
+  ];
+  const segs = 14;
+  const rings = stations.map(([y, rx, rz, zOff, noseBoost]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = -Math.sin(a);
+      // Forward facial projection around +Z center (sa > 0.75)
+      const faceCenter = sa > 0.75 ? (sa - 0.75) * noseBoost : 0;
+      pts.push([ca * rx, y, sa * rz + zOff + faceCenter]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Aerodynamic sculpted police helicopter fuselage (teardrop nose -> cabin -> tail taper).
+ */
+export function buildHelicopterBodyGeometry() {
+  // Stations [z, rx, ry, yOffset]
+  const stations = [
+    [-0.50, 0.14, 0.16, 0.08],
+    [-0.32, 0.34, 0.38, 0.04],
+    [-0.08, 0.48, 0.48, 0.0],
+    [0.18, 0.47, 0.46, -0.02],
+    [0.38, 0.36, 0.34, -0.08],
+    [0.50, 0.16, 0.16, -0.14],
+  ];
+  const segs = 14;
+  const rings = stations.map(([z, rx, ry, yOff]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      pts.push([Math.cos(a) * rx, Math.sin(a) * ry + yOff, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Gracefully arched feathery palm frond curving out along +Z with drooping tip.
+ */
+export function buildPalmFrondGeometry() {
+  const v = [];
+  const segs = 6;
+  const zPts = [0.0, 0.2, 0.42, 0.64, 0.84, 1.0];
+  const yPts = [0.0, 0.14, 0.18, 0.1, -0.08, -0.3];
+  const wPts = [0.08, 0.34, 0.48, 0.42, 0.26, 0.04];
+
+  for (let i = 0; i < segs - 1; i++) {
+    const z0 = zPts[i], z1 = zPts[i + 1];
+    const y0 = yPts[i], y1 = yPts[i + 1];
+    const w0 = wPts[i], w1 = wPts[i + 1];
+    const dy = y1 - y0, dz = z1 - z0;
+    const len = Math.hypot(dy, dz) || 1;
+    const n = [0, dz / len, -dy / len];
+    // Left & right drooping leaf wings
+    const c0 = [0, y0 + 0.03, z0];
+    const c1 = [0, y1 + 0.03, z1];
+    const l0 = [-w0, y0 - 0.04, z0];
+    const l1 = [-w1, y1 - 0.04, z1];
+    const r0 = [w0, y0 - 0.04, z0];
+    const r1 = [w1, y1 - 0.04, z1];
+    pushTri(v, c0, l0, l1, n, n, n);
+    pushTri(v, c0, l1, c1, n, n, n);
+    pushTri(v, c0, r1, r0, n, n, n);
+    pushTri(v, c0, c1, r1, n, n, n);
+  }
+  return new Float32Array(v);
+}
+
+/**
+ * Authentic sloped concrete highway Jersey barrier profile extruded along X.
+ */
+export function buildJerseyBarrierGeometry() {
+  // 2D cross-section in YZ plane (CCW around +X): wide foot -> 55° slope -> narrow top -> back slope
+  const profileYZ = [
+    [-0.50, -0.50],
+    [-0.50, 0.50],
+    [-0.36, 0.50],
+    [-0.22, 0.28],
+    [0.50, 0.18],
+    [0.50, -0.18],
+    [-0.22, -0.28],
+    [-0.36, -0.50],
+  ];
+  // Extrude from x = -0.5 to x = +0.5 (order flipped so X loft faces outward)
+  const rings = [
+    profileYZ.map(([y, z]) => [0.5, y, z]),
+    profileYZ.map(([y, z]) => [-0.5, y, z]),
+  ];
+  return buildLoftedMesh(rings, false);
+}
+
+/**
  * Writes an occluded ray-clipped XZ vision cone directly into a pre-allocated Float32Array.
  * Returns number of floats written. Zero heap allocations.
  */
