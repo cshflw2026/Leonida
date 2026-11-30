@@ -22,6 +22,8 @@ export function createInitialState(seed, nowMs = Date.now()) {
     createdAt: nowMs,
     alias: 'Jason Duval',
     cashCents: STARTING_CASH_CENTS,
+    dirtyCashCents: 0,
+    heat: 0,
     prestigeCount: 0,
     highestRankIdx: 0,
     nextTxId: 1,
@@ -39,6 +41,13 @@ export function createInitialState(seed, nowMs = Date.now()) {
       lastCycle: Math.floor(WARMUP_TICKS / 10),
       lastPingTick: {},
     },
+    darkMarket: {
+      prices: { VICE: 1200, GATOR: 240, BLOW: 18500 },
+      history: { VICE: [1200], GATOR: [240], BLOW: [18500] },
+      holdings: {},
+      pumpBoosts: {},
+      lastTick: WARMUP_TICKS,
+    },
     hustle: {
       cycleIdx: -1,
       baseline: { trades: 0, claims: 0, buys: 0 },
@@ -51,6 +60,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
       claimsCount: 0,
       opsWon: 0,
       burnerDeals: 0,
+      heistsWon: 0,
     },
     ledger: [],
     netWorthHistory: [{ ts: nowMs, value: STARTING_CASH_CENTS }],
@@ -84,6 +94,8 @@ export function migrateSaveState(raw) {
 
   // Ensure integer cents & safe defaults
   state.cashCents = Math.max(0, Math.round(Number(state.cashCents ?? 0)));
+  state.dirtyCashCents = Math.max(0, Math.round(Number(state.dirtyCashCents ?? 0)));
+  state.heat = Math.max(0, Math.min(100, Math.round(Number(state.heat ?? 0))));
   state.prestigeCount = Math.max(0, Math.round(Number(state.prestigeCount ?? 0)));
   state.highestRankIdx = Math.max(0, Math.round(Number(state.highestRankIdx ?? 0)));
   state.nextTxId = Math.max(1, Math.round(Number(state.nextTxId ?? 1)));
@@ -132,6 +144,22 @@ export function migrateSaveState(raw) {
       ? rawBurner.lastCycle
       : Math.floor((state.market?.tickIndex || 0) / 10),
     lastPingTick: rawBurner.lastPingTick && typeof rawBurner.lastPingTick === 'object' ? rawBurner.lastPingTick : {},
+  };
+  const rawDark = state.darkMarket && typeof state.darkMarket === 'object' ? state.darkMarket : {};
+  state.darkMarket = {
+    prices: {
+      VICE: Math.max(20, Math.round(Number(rawDark.prices?.VICE ?? 1200))),
+      GATOR: Math.max(10, Math.round(Number(rawDark.prices?.GATOR ?? 240))),
+      BLOW: Math.max(100, Math.round(Number(rawDark.prices?.BLOW ?? 18500))),
+    },
+    history: {
+      VICE: Array.isArray(rawDark.history?.VICE) ? rawDark.history.VICE.slice(-40) : [1200],
+      GATOR: Array.isArray(rawDark.history?.GATOR) ? rawDark.history.GATOR.slice(-40) : [240],
+      BLOW: Array.isArray(rawDark.history?.BLOW) ? rawDark.history.BLOW.slice(-40) : [18500],
+    },
+    holdings: rawDark.holdings && typeof rawDark.holdings === 'object' ? rawDark.holdings : {},
+    pumpBoosts: rawDark.pumpBoosts && typeof rawDark.pumpBoosts === 'object' ? rawDark.pumpBoosts : {},
+    lastTick: Number.isInteger(rawDark.lastTick) ? rawDark.lastTick : state.market?.tickIndex || 0,
   };
   state.hustle =
     state.hustle && typeof state.hustle === 'object'

@@ -30,6 +30,10 @@
   }
 }
 
+.phone-frame.is-wanted-high {
+  border-color: var(--negative);
+}
+
 /* Animated Drifting Gradient Wallpaper + Subtle Grain */
 .wallpaper-layer {
   position: absolute;
@@ -119,6 +123,32 @@
 .status-clock {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
+}
+
+.status-wanted {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--warning);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 184, 77, 0.16);
+  border: 1px solid rgba(255, 184, 77, 0.45);
+}
+
+.status-wanted.is-hidden {
+  display: none;
+}
+
+.status-wanted.is-siren {
+  color: var(--negative);
+  background: rgba(255, 92, 119, 0.2);
+  border-color: var(--negative);
+  animation: siren-blink 1s var(--ease-in-out) infinite;
+}
+
+@keyframes siren-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 
 .status-island {
@@ -368,6 +398,58 @@
 .hustle-row:first-of-type {
   border-top: 0;
   padding-top: 0;
+}
+
+/* Procedural Vice FM Synthwave Radio Bar */
+.home-radio-bar {
+  padding: var(--sp-2) var(--sp-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 40px;
+  color: var(--text-secondary);
+}
+
+.home-radio-bar.is-playing {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+  background: linear-gradient(90deg, rgba(0, 229, 195, 0.12), rgba(255, 77, 141, 0.1)), var(--surface-raised);
+}
+
+.radio-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 14px;
+}
+
+.radio-eq span {
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: bottom center;
+  transform: scaleY(0.28);
+  opacity: 0.45;
+}
+
+.home-radio-bar.is-playing .radio-eq span {
+  opacity: 1;
+  animation: eq-bounce 0.7s var(--ease-in-out) infinite;
+}
+
+.home-radio-bar.is-playing .radio-eq span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.home-radio-bar.is-playing .radio-eq span:nth-child(3) {
+  animation-delay: 0.34s;
+}
+
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
 }
 
 /* Scrolling News Ticker Strip */

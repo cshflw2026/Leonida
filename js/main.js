@@ -11,12 +11,14 @@ import {
 import {
   claimAllProperties,
   claimHustleReward,
+  decayHeatTick,
   getNewsWireLevel,
   evaluateProgression,
   processDividends,
   processLimitOrders,
   recordNetWorthSnapshot,
   syncBurnerMessages,
+  syncDarkMarketTick,
 } from './engine/economy.js';
 import { formatMoney } from './engine/money.js';
 import { getInsiderHint, syncMarketToWallClock, TICK_MS } from './engine/market.js';
@@ -35,6 +37,7 @@ import { BazaarApp } from './components/apps/bazaar.js';
 import { AssetsApp } from './components/apps/assets.js';
 import { BurnerApp } from './components/apps/burner.js';
 import { MapApp } from './components/apps/map.js';
+import { DarknetApp } from './components/apps/darknet.js';
 import { ProfileApp } from './components/apps/profile.js';
 import { SettingsApp } from './components/apps/settings.js';
 
@@ -176,6 +179,7 @@ function boot() {
     assets: new AssetsApp(ctx),
     burner: new BurnerApp(ctx),
     map: new MapApp(ctx),
+    darknet: new DarknetApp(ctx),
     profile: new ProfileApp(ctx),
     settings: new SettingsApp(ctx),
   };
@@ -204,6 +208,8 @@ function boot() {
   const finishStartup = () => {
     const syncRes = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
     if (syncRes.ticksSimulated > 0) {
+      syncDarkMarketTick(state);
+      decayHeatTick(state, syncRes.ticksSimulated);
       const ordRes = processLimitOrders(state, Date.now());
       const divRes = processDividends(state, Date.now());
       recordNetWorthSnapshot(state, Date.now());
@@ -217,6 +223,7 @@ function boot() {
       }
       saveNow(state);
     }
+    syncDarkMarketTick(state);
     syncBurnerMessages(state, Date.now());
     shell.renderBanners(state, { storageWarning, swUpdateWaiting });
     shell.renderHome(state, true);
@@ -237,6 +244,8 @@ function boot() {
     if (res.ticksSimulated <= 0) return;
 
     const nowMs = Date.now();
+    syncDarkMarketTick(state);
+    decayHeatTick(state, res.ticksSimulated);
     const ordRes = processLimitOrders(state, nowMs);
     const divRes = processDividends(state, nowMs);
     const burnerRes = syncBurnerMessages(state, nowMs);

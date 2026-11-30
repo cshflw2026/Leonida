@@ -3,13 +3,20 @@
 import { t } from '../../data/i18n.js';
 import { formatMoney } from '../../engine/money.js';
 import {
+  bribeAuthorities,
   getAssetsResaleValueCents,
+  getBribeCostCents,
+  getDarkPortfolioValueCents,
+  getLaunderFeePct,
   getNetWorthCents,
   getPortfolioValueCents,
+  launderDirtyCash,
 } from '../../engine/economy.js';
 import { InteractiveChart } from '../../charts.js';
 import { renderEmptyState } from '../overlays.js';
 import { icon } from '../../icons.js';
+import { playCashRegister, playCoinChime } from '../../audio.js';
+import { hapticSuccess } from '../../haptics.js';
 
 function formatTxTime(ts, lang) {
   const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
@@ -34,7 +41,11 @@ export class BankApp {
     this.ctx.shell.setAppHeader(t(lang, 'bank.title'));
 
     const cash = state.cashCents;
-    const stocksVal = getPortfolioValueCents(state);
+    const dirtyCash = state.dirtyCashCents || 0;
+    const heat = state.heat || 0;
+    const launderFee = getLaunderFeePct(state);
+    const bribeCost = getBribeCostCents(state);
+    const stocksVal = getPortfolioValueCents(state) + getDarkPortfolioValueCents(state);
     const assetsVal = getAssetsResaleValueCents(state);
     const netWorth = getNetWorthCents(state);
     const totalAlloc = Math.max(1, cash + stocksVal + assetsVal);
@@ -99,6 +110,36 @@ export class BankApp {
         </div>
       </div>
 
+      ${
+        dirtyCash > 0 || heat > 0
+          ? `<div class="glass-card anim-stagger" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);--stagger-i:1;border-color:rgba(255,184,77,0.4)">
+              ${
+                dirtyCash > 0
+                  ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">
+                      <div>
+                        <div class="widget-label">${t(lang, 'bank.dirtyCash')}</div>
+                        <div class="num text-warn" style="font-weight:700">${formatMoney(dirtyCash, lang)}</div>
+                      </div>
+                      <button type="button" class="btn btn-positive tactile" style="min-height:36px;padding:var(--sp-1) var(--sp-3)" id="bank-launder-btn">
+                        ${t(lang, 'bank.launderBtn', { fee: launderFee })}
+                      </button>
+                    </div>`
+                  : ''
+              }
+              ${
+                heat > 0
+                  ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">
+                      <span class="num text-neg" style="font-size:var(--text-xs);font-weight:700">${t(lang, 'bank.heatLevel', { heat })}</span>
+                      <button type="button" class="btn btn-ghost tactile" style="min-height:34px;padding:var(--sp-1) var(--sp-3)" id="bank-bribe-btn" ${cash >= bribeCost ? '' : 'disabled'}>
+                        ${t(lang, 'bank.bribeBtn', { cost: formatMoney(bribeCost, lang, { compact: true }) })}
+                      </button>
+                    </div>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+
       <div class="glass-card chart-card anim-stagger" style="--stagger-i:2">
         <div class="section-header">
           <h2 class="section-title">${t(lang, 'bank.netWorthChart')}</h2>
@@ -126,6 +167,28 @@ export class BankApp {
 
       <div id="bank-ledger-list" style="display:flex;flex-direction:column;gap:var(--sp-2)"></div>
     `;
+
+    document.getElementById('bank-launder-btn')?.addEventListener('click', (e) => {
+      const res = launderDirtyCash(this.ctx.getState(), null, Date.now());
+      if (!res.ok) return;
+      playCoinChime();
+      hapticSuccess();
+      const target = document.getElementById('bank-cash');
+      if (target) this.ctx.fx.flyCoins(e.currentTarget, target, 10);
+      this.ctx.persist();
+      this.ctx.handleProgression(res);
+      this.mount(this.bodyEl);
+    });
+
+    document.getElementById('bank-bribe-btn')?.addEventListener('click', () => {
+      const res = bribeAuthorities(this.ctx.getState(), Date.now());
+      if (!res.ok) return;
+      playCashRegister();
+      hapticSuccess();
+      this.ctx.persist();
+      this.ctx.handleProgression(res);
+      this.mount(this.bodyEl);
+    });
 
     bodyEl.querySelectorAll('[data-lfilter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -161,7 +224,10 @@ export class BankApp {
           tx.type === 'sell_stock' ||
           tx.type === 'short_open' ||
           tx.type === 'short_close' ||
-          tx.type === 'dividend'
+          tx.type === 'dividend' ||
+          tx.type === 'dark_buy' ||
+          tx.type === 'dark_sell' ||
+          tx.type === 'dark_pump'
         );
       }
       if (this.ledgerFilter === 'properties') {
@@ -173,7 +239,11 @@ export class BankApp {
           tx.type === 'sell_item' ||
           tx.type === 'op_stake' ||
           tx.type === 'op_win' ||
-          tx.type === 'burner_deal'
+          tx.type === 'burner_deal' ||
+          tx.type === 'heist_stake' ||
+          tx.type === 'heist_win' ||
+          tx.type === 'launder' ||
+          tx.type === 'bribe'
         );
       }
       return true;
@@ -225,7 +295,7 @@ export class BankApp {
     const assetsEl = document.getElementById('bank-assets');
     if (nwEl) nwEl.textContent = formatMoney(nw, lang);
     if (cashEl) cashEl.textContent = formatMoney(state.cashCents, lang);
-    if (stocksEl) stocksEl.textContent = formatMoney(getPortfolioValueCents(state), lang);
+    if (stocksEl) stocksEl.textContent = formatMoney(getPortfolioValueCents(state) + getDarkPortfolioValueCents(state), lang);
     if (assetsEl) assetsEl.textContent = formatMoney(getAssetsResaleValueCents(state), lang);
     if (this.chart) {
       const pts = state.netWorthHistory.map((p) => p.value);

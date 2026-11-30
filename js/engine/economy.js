@@ -212,10 +212,29 @@ export function getAssetsResaleValueCents(state) {
 }
 
 /**
- * Computes total net worth in integer cents (cash + stocks + asset resale value).
+ * Computes total DarkWeb ViceCoin holdings market value in integer cents.
+ */
+export function getDarkPortfolioValueCents(state) {
+  let total = 0;
+  const prices = state.darkMarket?.prices || {};
+  for (const [sym, pos] of Object.entries(state.darkMarket?.holdings || {})) {
+    if (pos && pos.qty > 0) {
+      total += pos.qty * (prices[sym] || 0);
+    }
+  }
+  return total;
+}
+
+/**
+ * Computes total net worth in integer cents (clean cash + stocks + dark coins + asset resale value).
  */
 export function getNetWorthCents(state) {
-  return state.cashCents + getPortfolioValueCents(state) + getAssetsResaleValueCents(state);
+  return (
+    state.cashCents +
+    getPortfolioValueCents(state) +
+    getDarkPortfolioValueCents(state) +
+    getAssetsResaleValueCents(state)
+  );
 }
 
 /**
@@ -824,8 +843,14 @@ export function triggerPrestige(state, nowMs) {
 
   state.prestigeCount = (state.prestigeCount || 0) + 1;
   state.cashCents = STARTING_CASH_CENTS;
+  state.dirtyCashCents = 0;
+  state.heat = 0;
   state.holdings = {};
   state.shortPositions = {};
+  if (state.darkMarket) {
+    state.darkMarket.holdings = {};
+    state.darkMarket.pumpBoosts = {};
+  }
   state.ownedItems = {};
   state.equipped = {};
   state.limitOrders = [];
@@ -951,8 +976,12 @@ export function claimViceOp(state, uid, nowMs) {
   const roll = h % 100;
   const won = roll < entry.chancePct;
 
+  let streetCutCents = 0;
   if (won) {
+    streetCutCents = Math.round(entry.payoutCents * 0.2);
     state.cashCents += entry.payoutCents;
+    state.dirtyCashCents = (state.dirtyCashCents || 0) + streetCutCents;
+    state.heat = Math.min(100, (state.heat || 0) + 12);
     state.stats.opsWon = (state.stats.opsWon || 0) + 1;
     appendLedger(state, {
       ts: nowMs,
@@ -968,6 +997,7 @@ export function claimViceOp(state, uid, nowMs) {
     ok: true,
     won,
     payoutCents: won ? entry.payoutCents : 0,
+    streetCutCents: won ? streetCutCents : 0,
     stakeCents: entry.stakeCents,
     opId: entry.opId,
     ...unlocked,
@@ -1384,4 +1414,384 @@ export function resolveBurnerChoice(state, messageUid, choiceId, nowMs) {
     ...unlocked,
   };
 }
+
+// =========================================================
+// WANTED HEAT, DIRTY CASH LAUNDERING & VCPD BRIBE
+// =========================================================
+
+export function getWantedStars(state) {
+  return Math.min(5, Math.floor(Math.max(0, state.heat || 0) / 20));
+}
+
+export function getBribeCostCents(state) {
+  const heat = Math.max(0, state.heat || 0);
+  if (heat <= 0) return 0;
+  return Math.max(100_000, Math.round(heat * 50_000));
+}
+
+export function bribeAuthorities(state, nowMs) {
+  const heat = Math.max(0, state.heat || 0);
+  if (heat <= 0) return { ok: false, error: 'no_heat' };
+  const costCents = getBribeCostCents(state);
+  if (state.cashCents < costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
+  }
+
+  state.cashCents -= costCents;
+  state.heat = 0;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'bribe',
+    amountCents: -costCents,
+    detail: 'VCPD',
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, costCents, ...unlocked };
+}
+
+export function getLaunderFeePct(state) {
+  const hasProperty = Object.keys(state.ownedItems || {}).some(
+    (id) => CATALOG_MAP[id]?.category === 'properties'
+  );
+  return hasProperty ? 0 : 15;
+}
+
+export function launderDirtyCash(state, amountCents, nowMs) {
+  const available = Math.max(0, Math.round(state.dirtyCashCents || 0));
+  const target = amountCents == null ? available : Math.floor(amountCents);
+  if (!Number.isInteger(target) || target <= 0 || available < target) {
+    return { ok: false, error: 'insufficient_dirty_cash' };
+  }
+
+  const feePct = getLaunderFeePct(state);
+  const feeCents = Math.round((target * feePct) / 100);
+  const cleanCents = Math.max(0, target - feeCents);
+
+  state.dirtyCashCents = available - target;
+  state.cashCents += cleanCents;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'launder',
+    amountCents: cleanCents,
+    detail: feePct === 0 ? '0% Property Wash' : '15% Street Cut',
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, grossDirtyCents: target, feePct, feeCents, cleanCents, ...unlocked };
+}
+
+export function decayHeatTick(state, ticks = 1) {
+  const cur = Math.max(0, state.heat || 0);
+  if (cur <= 0 || ticks <= 0) return 0;
+  const propCount = Object.keys(state.ownedItems || {}).filter(
+    (id) => CATALOG_MAP[id]?.category === 'properties'
+  ).length;
+  const rate = propCount >= 2 ? 2 : 1;
+  state.heat = Math.max(0, cur - rate * ticks);
+  return state.heat;
+}
+
+// =========================================================
+// 3-STAGE HEIST PLANNER (Target -> Vehicle -> Gear)
+// =========================================================
+
+export const HEISTS = [
+  {
+    id: 'heist_keys_vault',
+    stakeCents: 1_500_000, // $15,000
+    haulCents: 8_500_000, // $85,000 dirty
+    baseChancePct: 52,
+    heatGain: 35,
+  },
+  {
+    id: 'heist_starfish_yacht',
+    stakeCents: 12_000_000, // $120,000
+    haulCents: 58_000_000, // $580,000 dirty
+    baseChancePct: 46,
+    heatGain: 45,
+  },
+  {
+    id: 'heist_vcia_gold',
+    stakeCents: 85_000_000, // $850,000
+    haulCents: 420_000_000, // $4,200,000 dirty
+    baseChancePct: 40,
+    heatGain: 55,
+  },
+];
+export const HEIST_MAP = Object.fromEntries(HEISTS.map((h) => [h.id, h]));
+
+const VEHICLE_RARITY_BONUS = { common: 8, rare: 12, epic: 16, legendary: 22 };
+const GEAR_RARITY_BONUS = { common: 6, rare: 9, epic: 12, legendary: 15 };
+
+export function getHeistOdds(state, heistId, vehicleId = null, wardrobeId = null) {
+  const heist = HEIST_MAP[heistId];
+  if (!heist) return { chancePct: 0, vehicleBonus: 0, gearBonus: 0, turfBonus: 0 };
+
+  let vehicleBonus = 0;
+  if (vehicleId && state.ownedItems?.[vehicleId]) {
+    const vItem = CATALOG_MAP[vehicleId];
+    if (vItem?.category === 'vehicles') {
+      vehicleBonus = VEHICLE_RARITY_BONUS[vItem.rarity] || 8;
+    }
+  }
+
+  let gearBonus = 0;
+  if (wardrobeId && state.ownedItems?.[wardrobeId]) {
+    const wItem = CATALOG_MAP[wardrobeId];
+    if (wItem?.category === 'wardrobe') {
+      gearBonus = GEAR_RARITY_BONUS[wItem.rarity] || 6;
+    }
+  }
+
+  const turfBonus = getDistrictStatus(state).controlledCount * 2;
+  const prestigeBonus = Math.min(8, (state.prestigeCount || 0) * 2);
+  const chancePct = Math.min(96, heist.baseChancePct + vehicleBonus + gearBonus + turfBonus + prestigeBonus);
+  return { chancePct, vehicleBonus, gearBonus, turfBonus };
+}
+
+export function executeHeist(state, { heistId, vehicleId = null, wardrobeId = null }, nowMs) {
+  const heist = HEIST_MAP[heistId];
+  if (!heist) return { ok: false, error: 'invalid_heist' };
+  if ((state.heat || 0) >= 90) return { ok: false, error: 'heat_too_high' };
+
+  if (vehicleId) {
+    const v = CATALOG_MAP[vehicleId];
+    if (!v || v.category !== 'vehicles' || !state.ownedItems?.[vehicleId]) {
+      return { ok: false, error: 'invalid_vehicle' };
+    }
+  }
+  if (wardrobeId) {
+    const w = CATALOG_MAP[wardrobeId];
+    if (!w || w.category !== 'wardrobe' || !state.ownedItems?.[wardrobeId]) {
+      return { ok: false, error: 'invalid_wardrobe' };
+    }
+  }
+
+  if (state.cashCents < heist.stakeCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: heist.stakeCents - state.cashCents };
+  }
+
+  const { chancePct } = getHeistOdds(state, heistId, vehicleId, wardrobeId);
+  state.cashCents -= heist.stakeCents;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'heist_stake',
+    amountCents: -heist.stakeCents,
+    detail: heist.id,
+  });
+
+  const tick = state.market?.tickIndex || 0;
+  const salt = (heist.id.length * 17) ^ ((vehicleId?.length || 0) * 31) ^ (wardrobeId?.length || 0);
+  const roll = hashMix32(state.saveSeed, tick + (state.nextTxId || 1), salt) % 100;
+  const won = roll < chancePct;
+
+  state.heat = Math.min(100, (state.heat || 0) + heist.heatGain);
+
+  if (won) {
+    state.dirtyCashCents = (state.dirtyCashCents || 0) + heist.haulCents;
+    state.stats.heistsWon = (state.stats.heistsWon || 0) + 1;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'heist_win',
+      amountCents: heist.haulCents,
+      detail: heist.id,
+    });
+  }
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won,
+    chancePct,
+    haulCents: won ? heist.haulCents : 0,
+    heatGain: heist.heatGain,
+    heat: state.heat,
+    ...unlocked,
+  };
+}
+
+// =========================================================
+// DARKWEB · VICECOIN PUMP & DUMP MARKET
+// =========================================================
+
+export const DARK_COINS = [
+  {
+    symbol: 'VICE',
+    name: 'ViceCoin',
+    basePriceCents: 1200, // $12.00
+    minCents: 150,
+    maxCents: 25_000,
+    volBps: 950,
+    pumpCostCents: 500_000, // $5,000
+  },
+  {
+    symbol: 'GATOR',
+    name: 'GatorMeme',
+    basePriceCents: 240, // $2.40
+    minCents: 30,
+    maxCents: 12_000,
+    volBps: 1450,
+    pumpCostCents: 250_000, // $2,500
+  },
+  {
+    symbol: 'BLOW',
+    name: 'BlowfishX',
+    basePriceCents: 18_500, // $185.00
+    minCents: 2_500,
+    maxCents: 250_000,
+    volBps: 750,
+    pumpCostCents: 2_500_000, // $25,000
+  },
+];
+export const DARK_COIN_MAP = Object.fromEntries(DARK_COINS.map((c) => [c.symbol, c]));
+
+export function syncDarkMarketTick(state) {
+  if (!state.darkMarket) {
+    state.darkMarket = {
+      prices: { VICE: 1200, GATOR: 240, BLOW: 18500 },
+      history: { VICE: [1200], GATOR: [240], BLOW: [18500] },
+      holdings: {},
+      pumpBoosts: {},
+      lastTick: state.market?.tickIndex || 0,
+    };
+  }
+  const dm = state.darkMarket;
+  const targetTick = state.market?.tickIndex || 0;
+  const lastTick = dm.lastTick ?? targetTick;
+  if (targetTick <= lastTick) return 0;
+
+  const steps = Math.min(120, targetTick - lastTick);
+  const startTick = targetTick - steps;
+  for (let t = startTick + 1; t <= targetTick; t++) {
+    for (const coin of DARK_COINS) {
+      const prev = dm.prices[coin.symbol] || coin.basePriceCents;
+      const h = hashMix32(state.saveSeed, t, coin.symbol.charCodeAt(0) * 13);
+      const unit = (h % 2001) / 1000 - 1; // [-1, +1]
+      const boostTicks = dm.pumpBoosts?.[coin.symbol] || 0;
+      const pumpDriftBps = boostTicks > 0 ? 850 : 0;
+      if (boostTicks > 0) dm.pumpBoosts[coin.symbol] = boostTicks - 1;
+
+      const revertBps = Math.round(((coin.basePriceCents - prev) / Math.max(1, prev)) * 450);
+      const deltaBps = Math.round(unit * coin.volBps) + pumpDriftBps + revertBps;
+      const next = Math.max(
+        coin.minCents,
+        Math.min(coin.maxCents, Math.round((prev * (10_000 + deltaBps)) / 10_000))
+      );
+      dm.prices[coin.symbol] = next;
+      dm.history[coin.symbol] = dm.history[coin.symbol] || [];
+      dm.history[coin.symbol].push(next);
+      if (dm.history[coin.symbol].length > 40) dm.history[coin.symbol].shift();
+    }
+  }
+  dm.lastTick = targetTick;
+  return steps;
+}
+
+export function buyDarkCoin(state, symbol, qty, nowMs) {
+  const coin = DARK_COIN_MAP[symbol];
+  const q = Math.floor(qty);
+  if (!coin) return { ok: false, error: 'invalid_coin' };
+  if (!Number.isInteger(q) || q <= 0) return { ok: false, error: 'invalid_qty' };
+
+  const priceCents = state.darkMarket?.prices?.[symbol] || coin.basePriceCents;
+  const totalCostCents = q * priceCents;
+  if (state.cashCents < totalCostCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: totalCostCents - state.cashCents };
+  }
+
+  state.cashCents -= totalCostCents;
+  state.darkMarket.holdings = state.darkMarket.holdings || {};
+  const existing = state.darkMarket.holdings[symbol] || { qty: 0, totalCostCents: 0 };
+  existing.qty += q;
+  existing.totalCostCents += totalCostCents;
+  state.darkMarket.holdings[symbol] = existing;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'dark_buy',
+    amountCents: -totalCostCents,
+    detail: `${q}× ${symbol}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, symbol, qty: q, priceCents, totalCostCents, ...unlocked };
+}
+
+export function sellDarkCoin(state, symbol, qty, nowMs) {
+  const coin = DARK_COIN_MAP[symbol];
+  const q = Math.floor(qty);
+  if (!coin) return { ok: false, error: 'invalid_coin' };
+  if (!Number.isInteger(q) || q <= 0) return { ok: false, error: 'invalid_qty' };
+
+  const existing = state.darkMarket?.holdings?.[symbol];
+  if (!existing || existing.qty < q) return { ok: false, error: 'insufficient_shares' };
+
+  const priceCents = state.darkMarket?.prices?.[symbol] || coin.basePriceCents;
+  const proceedsCents = q * priceCents;
+  const costSold =
+    q === existing.qty ? existing.totalCostCents : Math.round((existing.totalCostCents * q) / existing.qty);
+  const profitCents = proceedsCents - costSold;
+
+  existing.qty -= q;
+  existing.totalCostCents = Math.max(0, existing.totalCostCents - costSold);
+  if (existing.qty === 0) delete state.darkMarket.holdings[symbol];
+  else state.darkMarket.holdings[symbol] = existing;
+
+  state.cashCents += proceedsCents;
+  if (profitCents > (state.stats.bestTradeProfitCents || 0)) {
+    state.stats.bestTradeProfitCents = profitCents;
+  }
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'dark_sell',
+    amountCents: proceedsCents,
+    detail: `${q}× ${symbol}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, symbol, qty: q, priceCents, proceedsCents, profitCents, ...unlocked };
+}
+
+export function pumpDarkCoin(state, symbol, nowMs) {
+  const coin = DARK_COIN_MAP[symbol];
+  if (!coin) return { ok: false, error: 'invalid_coin' };
+  if (state.cashCents < coin.pumpCostCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: coin.pumpCostCents - state.cashCents };
+  }
+
+  state.cashCents -= coin.pumpCostCents;
+  state.darkMarket.pumpBoosts = state.darkMarket.pumpBoosts || {};
+  state.darkMarket.pumpBoosts[symbol] = (state.darkMarket.pumpBoosts[symbol] || 0) + 4;
+
+  const cur = state.darkMarket.prices[symbol] || coin.basePriceCents;
+  const spiked = Math.min(coin.maxCents, Math.round(cur * 1.08));
+  state.darkMarket.prices[symbol] = spiked;
+  state.darkMarket.history[symbol] = state.darkMarket.history[symbol] || [cur];
+  state.darkMarket.history[symbol].push(spiked);
+  if (state.darkMarket.history[symbol].length > 40) state.darkMarket.history[symbol].shift();
+
+  state.heat = Math.min(100, (state.heat || 0) + 8);
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'dark_pump',
+    amountCents: -coin.pumpCostCents,
+    detail: `${symbol} BOT PUMP`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, symbol, priceCents: spiked, boostTicks: state.darkMarket.pumpBoosts[symbol], ...unlocked };
+}
+
 

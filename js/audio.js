@@ -94,3 +94,98 @@ export function playRingtone(id = 'default', forceTest = false) {
 
   if (forceTest) enabled = prev;
 }
+
+// =========================================================
+// PROCEDURAL VICE FM SYNTHWAVE RADIO (Zero external audio)
+// =========================================================
+
+export const RADIO_STATIONS = [
+  { id: 'flash', name: 'Flash FM 88.4', bpm: 112, scale: [220, 261.63, 329.63, 392.0, 440.0, 523.25], bass: [110, 110, 130.81, 98.0], wave: 'sawtooth' },
+  { id: 'vc_synth', name: 'Vice Synth 98.1', bpm: 96, scale: [196, 246.94, 293.66, 392.0, 493.88, 587.33], bass: [98.0, 98.0, 123.47, 110.0], wave: 'triangle' },
+  { id: 'dark_86', name: 'DarkSynth 104.5', bpm: 124, scale: [164.81, 196.0, 246.94, 293.66, 329.63, 392.0], bass: [82.41, 82.41, 98.0, 73.42], wave: 'square' },
+];
+
+let radioStationIdx = -1; // -1 = OFF
+let radioTimer = null;
+let radioStep = 0;
+
+export function getRadioStation() {
+  return radioStationIdx >= 0 ? RADIO_STATIONS[radioStationIdx] : null;
+}
+
+export function stopRadio() {
+  radioStationIdx = -1;
+  if (radioTimer) {
+    clearInterval(radioTimer);
+    radioTimer = null;
+  }
+}
+
+function playSynthStep(station, stepIdx) {
+  const ac = getCtx();
+  if (!ac) return;
+  try {
+    const now = ac.currentTime;
+    const stepDur = 60 / station.bpm / 2; // eighth-note pulse
+
+    // Lead arpeggio voice through warm lowpass filter
+    const leadFreq = station.scale[(stepIdx * 3 + (stepIdx % 4)) % station.scale.length];
+    const osc = ac.createOscillator();
+    const filter = ac.createBiquadFilter();
+    const gain = ac.createGain();
+    osc.type = station.wave;
+    osc.frequency.setValueAtTime(leadFreq, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1450, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + stepDur * 0.9);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.032, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + stepDur * 0.92);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + stepDur);
+
+    // Driving 80s bassline on downbeats
+    if (stepIdx % 2 === 0) {
+      const bassFreq = station.bass[Math.floor(stepIdx / 4) % station.bass.length];
+      const bOsc = ac.createOscillator();
+      const bGain = ac.createGain();
+      bOsc.type = 'sawtooth';
+      bOsc.frequency.setValueAtTime(bassFreq, now);
+      bGain.gain.setValueAtTime(0.0001, now);
+      bGain.gain.linearRampToValueAtTime(0.028, now + 0.012);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, now + stepDur * 1.6);
+      bOsc.connect(bGain);
+      bGain.connect(ac.destination);
+      bOsc.start(now);
+      bOsc.stop(now + stepDur * 1.7);
+    }
+  } catch {
+    // Ignore autoplay errors gracefully
+  }
+}
+
+export function toggleRadio() {
+  if (radioTimer) {
+    clearInterval(radioTimer);
+    radioTimer = null;
+  }
+  radioStationIdx++;
+  if (radioStationIdx >= RADIO_STATIONS.length) {
+    radioStationIdx = -1;
+    return null;
+  }
+  const station = RADIO_STATIONS[radioStationIdx];
+  radioStep = 0;
+  const stepMs = Math.round((60 / station.bpm / 2) * 1000);
+  playSynthStep(station, radioStep++);
+  radioTimer = setInterval(() => {
+    const st = getRadioStation();
+    if (!st) return;
+    playSynthStep(st, radioStep++);
+  }, stepMs);
+  return station;
+}
+

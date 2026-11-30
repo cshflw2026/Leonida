@@ -45,6 +45,21 @@ import {
   syncBurnerMessages,
   pingBurnerContact,
   resolveBurnerChoice,
+  getWantedStars,
+  getBribeCostCents,
+  bribeAuthorities,
+  getLaunderFeePct,
+  launderDirtyCash,
+  decayHeatTick,
+  HEISTS,
+  getHeistOdds,
+  executeHeist,
+  DARK_COINS,
+  syncDarkMarketTick,
+  getDarkPortfolioValueCents,
+  buyDarkCoin,
+  sellDarkCoin,
+  pumpDarkCoin,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -637,6 +652,119 @@ test('burner messenger spawns jobs, enforces ping cooldown, and resolves choices
   assert.equal(pingOk.ok, true);
   assert.equal(pingBurnerContact(s1, 'boobie', t0 + 400).error, 'cooldown');
 });
+
+test('wanted heat stars, VCPD bribe, heat decay, and 15% vs 0% dirty cash laundering', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(1111, t0);
+  state.cashCents = 20_000_000; // $200k
+  state.dirtyCashCents = 1_000_000; // $10k dirty
+  state.heat = 85; // 4 stars
+
+  assert.equal(getWantedStars(state), 4);
+  assert.equal(getLaunderFeePct(state), 15);
+
+  // Without property, launder $5,000 -> 15% cut -> $4,250 clean
+  const cashBefore = state.cashCents;
+  const streetWash = launderDirtyCash(state, 500_000, t0);
+  assert.equal(streetWash.ok, true);
+  assert.equal(streetWash.feePct, 15);
+  assert.equal(streetWash.cleanCents, 425_000);
+  assert.equal(state.cashCents, cashBefore + 425_000);
+  assert.equal(state.dirtyCashCents, 500_000);
+
+  // Buy a property -> laundering fee drops to 0%
+  assert.equal(buyCatalogItem(state, 'prop-bayview-studio', t0 + 100).ok, true);
+  assert.equal(getLaunderFeePct(state), 0);
+  const cashBeforePropWash = state.cashCents;
+  const propWash = launderDirtyCash(state, null, t0 + 200);
+  assert.equal(propWash.ok, true);
+  assert.equal(propWash.feePct, 0);
+  assert.equal(propWash.cleanCents, 500_000);
+  assert.equal(state.cashCents, cashBeforePropWash + 500_000);
+  assert.equal(state.dirtyCashCents, 0);
+
+  // Decay & VCPD bribe
+  decayHeatTick(state, 5);
+  assert.equal(state.heat, 80);
+  const bribeCost = getBribeCostCents(state);
+  const bribeRes = bribeAuthorities(state, t0 + 300);
+  assert.equal(bribeRes.ok, true);
+  assert.equal(bribeRes.costCents, bribeCost);
+  assert.equal(state.heat, 0);
+  assert.equal(getWantedStars(state), 0);
+});
+
+test('3-stage heist planner boosts odds with garage + wardrobe, blocks at >=90 heat, and is deterministic', () => {
+  const t0 = 1_700_000_000_000;
+  const s1 = createInitialState(2222, t0);
+  const s2 = createInitialState(2222, t0);
+  s1.cashCents = 250_000_000;
+  s2.cashCents = 250_000_000;
+
+  const baseOdds = getHeistOdds(s1, HEISTS[0].id, null, null);
+  assert.equal(baseOdds.vehicleBonus, 0);
+  assert.equal(baseOdds.gearBonus, 0);
+
+  assert.equal(buyCatalogItem(s1, 'veh-apex-stratos', t0).ok, true);
+  assert.equal(buyCatalogItem(s2, 'veh-apex-stratos', t0).ok, true);
+  assert.equal(buyCatalogItem(s1, 'outfit-silk-tuxedo', t0 + 10).ok, true);
+  assert.equal(buyCatalogItem(s2, 'outfit-silk-tuxedo', t0 + 10).ok, true);
+
+  const boosted = getHeistOdds(s1, HEISTS[0].id, 'veh-apex-stratos', 'outfit-silk-tuxedo');
+  assert.equal(boosted.vehicleBonus, 16);
+  assert.equal(boosted.gearBonus, 12);
+  assert.equal(boosted.chancePct, HEISTS[0].baseChancePct + 28);
+
+  const r1 = executeHeist(s1, { heistId: HEISTS[0].id, vehicleId: 'veh-apex-stratos', wardrobeId: 'outfit-silk-tuxedo' }, t0 + 100);
+  const r2 = executeHeist(s2, { heistId: HEISTS[0].id, vehicleId: 'veh-apex-stratos', wardrobeId: 'outfit-silk-tuxedo' }, t0 + 100);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.won, r2.won);
+  assert.equal(r1.haulCents, r2.haulCents);
+  assert.equal(s1.heat, HEISTS[0].heatGain);
+  if (r1.won) {
+    assert.equal(s1.dirtyCashCents, HEISTS[0].haulCents);
+  }
+
+  // Heat >= 90 blocks heist execution
+  s1.heat = 92;
+  assert.equal(executeHeist(s1, { heistId: HEISTS[0].id }, t0 + 200).error, 'heat_too_high');
+});
+
+test('darkweb ViceCoin ticks deterministically, handles buy/sell math, and applies bot pump boost', () => {
+  const t0 = 1_700_000_000_000;
+  const s1 = createInitialState(3333, t0);
+  const s2 = createInitialState(3333, t0);
+  s1.cashCents = 20_000_000;
+  s2.cashCents = 20_000_000;
+
+  s1.market.tickIndex += 25;
+  s2.market.tickIndex += 25;
+  assert.equal(syncDarkMarketTick(s1), 25);
+  assert.equal(syncDarkMarketTick(s2), 25);
+  assert.deepEqual(s1.darkMarket.prices, s2.darkMarket.prices);
+
+  const sym = DARK_COINS[0].symbol; // VICE
+  const price = s1.darkMarket.prices[sym];
+  const buyRes = buyDarkCoin(s1, sym, 100, t0);
+  assert.equal(buyRes.ok, true);
+  assert.equal(buyRes.totalCostCents, 100 * price);
+  assert.equal(getDarkPortfolioValueCents(s1), 100 * price);
+
+  const pumpRes = pumpDarkCoin(s1, sym, t0 + 100);
+  assert.equal(pumpRes.ok, true);
+  assert.equal(s1.darkMarket.pumpBoosts[sym], 4);
+  assert.equal(s1.heat, 8);
+  assert.equal(s1.darkMarket.prices[sym] >= price, true);
+
+  s1.market.tickIndex += 4;
+  syncDarkMarketTick(s1);
+  assert.equal(s1.darkMarket.pumpBoosts[sym], 0);
+
+  const sellRes = sellDarkCoin(s1, sym, 100, t0 + 200);
+  assert.equal(sellRes.ok, true);
+  assert.equal(getDarkPortfolioValueCents(s1), 0);
+});
+
 
 
 

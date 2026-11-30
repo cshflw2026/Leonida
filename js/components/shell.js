@@ -11,11 +11,13 @@ import {
 } from '../data/catalog.js';
 import {
   getAssetsResaleValueCents,
+  getDarkPortfolioValueCents,
   getHustleMissions,
   getNetWorthCents,
   getPortfolioValueCents,
   getPropertyAccrual,
   getUnreadBurnerCount,
+  getWantedStars,
 } from '../engine/economy.js';
 import { APP_DEFS, icon } from '../icons.js';
 import { drawSparkline } from '../charts.js';
@@ -28,7 +30,7 @@ import {
   switchAppTabTransition,
 } from '../motion.js';
 import { BottomNavBar, BOTTOM_NAV_TABS } from './bottomNav.js';
-import { playTap } from '../audio.js';
+import { getRadioStation, playTap, toggleRadio } from '../audio.js';
 import { hapticLight } from '../haptics.js';
 
 const TEMPLATE_MAP = Object.fromEntries(EVENT_TEMPLATES.map((ev) => [ev.id, ev]));
@@ -93,7 +95,10 @@ export class PhoneShell {
           <div class="edge-pulse" id="edge-pulse" aria-hidden="true"></div>
 
           <header class="status-bar" aria-label="Status">
-            <span class="status-clock" id="status-clock">09:41</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="status-clock" id="status-clock">09:41</span>
+              <span class="status-wanted num is-hidden" id="status-wanted"></span>
+            </div>
             <button type="button" class="status-island tactile" id="status-island" aria-label="Live">
               <span class="status-cam" id="status-island-dot"></span>
               <span class="status-island-text num" id="status-island-text">BAWSAQ</span>
@@ -154,6 +159,7 @@ export class PhoneShell {
     this.appHeaderAction = document.getElementById('app-header-action');
     this.appBody = document.getElementById('app-body');
     this.bannersEl = document.getElementById('shell-banners');
+    this.statusWanted = document.getElementById('status-wanted');
     this.statusIsland = document.getElementById('status-island');
     this.statusIslandDot = document.getElementById('status-island-dot');
     this.statusIslandText = document.getElementById('status-island-text');
@@ -288,6 +294,20 @@ export class PhoneShell {
 
   updateLiveIsland(state) {
     if (!this.statusIslandText || !state?.market) return;
+    const stars = getWantedStars(state);
+    if (this.statusWanted) {
+      if (stars > 0) {
+        this.statusWanted.textContent = '★'.repeat(stars);
+        this.statusWanted.classList.remove('is-hidden');
+        this.statusWanted.classList.toggle('is-siren', stars >= 4);
+      } else {
+        this.statusWanted.textContent = '';
+        this.statusWanted.classList.add('is-hidden');
+        this.statusWanted.classList.remove('is-siren');
+      }
+    }
+    this.phoneFrame?.classList.toggle('is-wanted-high', stars >= 4);
+
     if (Date.now() < this.islandAlertUntil) return;
     const lang = state.settings.lang;
     let topCompany = COMPANIES[0];
@@ -312,7 +332,7 @@ export class PhoneShell {
     const lang = state.settings.lang;
     const nw = getNetWorthCents(state);
     const cash = state.cashCents;
-    const stocksVal = getPortfolioValueCents(state);
+    const stocksVal = getPortfolioValueCents(state) + getDarkPortfolioValueCents(state);
     const assetsVal = getAssetsResaleValueCents(state);
     const totalAlloc = Math.max(1, cash + stocksVal + assetsVal);
     const cashPct = Math.round((cash / totalAlloc) * 100);
@@ -453,6 +473,14 @@ export class PhoneShell {
 
       ${hustleHtml}
 
+      <button type="button" class="glass-card home-radio-bar tactile ${getRadioStation() ? 'is-playing' : ''}" id="home-radio-btn" style="width:100%">
+        <span style="display:flex;align-items:center;gap:var(--sp-2);font-size:var(--text-xs);font-weight:700">
+          ${icon('radio', 15)}
+          <span id="home-radio-label">${getRadioStation() ? getRadioStation().name : t(lang, 'home.radioOff')}</span>
+        </span>
+        <span class="radio-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+      </button>
+
       <button type="button" class="glass-card ticker-strip tactile" id="widget-ticker-btn" style="width:100%">
         <span class="ticker-tag">${t(lang, 'home.liveFeed')}</span>
         <div class="ticker-viewport">
@@ -516,6 +544,13 @@ export class PhoneShell {
     document.getElementById('widget-ticker-btn')?.addEventListener('click', () => {
       playTap();
       this.openApp('news');
+    });
+    document.getElementById('home-radio-btn')?.addEventListener('click', (e) => {
+      hapticLight();
+      const station = toggleRadio();
+      const labelEl = document.getElementById('home-radio-label');
+      if (labelEl) labelEl.textContent = station ? station.name : t(lang, 'home.radioOff');
+      e.currentTarget.classList.toggle('is-playing', Boolean(station));
     });
     document.getElementById('home-quick-claim-btn')?.addEventListener('click', (e) => {
       if (this.onQuickClaim) this.onQuickClaim(e.currentTarget);

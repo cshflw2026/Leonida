@@ -48,6 +48,7 @@ const PRECACHE_URLS = [
   './js/components/apps/assets.js',
   './js/components/apps/burner.js',
   './js/components/apps/map.js',
+  './js/components/apps/darknet.js',
   './js/components/apps/profile.js',
   './js/components/apps/settings.js',
 ];
