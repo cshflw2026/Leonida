@@ -2,6 +2,8 @@
 
 import { CATALOG_MAP } from '../data/catalog.js';
 import { COMPANIES } from '../data/companies.js';
+import { DISTRICTS, PROPERTY_TO_DISTRICT } from '../data/districts.js';
+import { BURNER_CONTACT_MAP, BURNER_SCENARIOS, BURNER_SCENARIO_MAP } from '../data/burner.js';
 import { RANKS } from '../data/ranks.js';
 import { calcFeeCents, calcResaleCents, STARTING_CASH_CENTS } from './money.js';
 
@@ -16,6 +18,9 @@ export const MAX_PROPERTY_LEVEL = 5;
 export const DIVIDEND_INTERVAL_TICKS = 16; // Every ~4 minutes of 15s ticks
 export const BOARD_SEAT_THRESHOLD_CENTS = 5_000_000; // $50,000 stake unlocks Board Seat (+50% dividend)
 export const MAX_ACTIVE_OPS = 2;
+export const BURNER_INTERVAL_TICKS = 10;
+export const BURNER_PING_COOLDOWN_TICKS = 6;
+export const MAX_BURNER_MESSAGES = 20;
 
 export const VICE_OPS = [
   {
@@ -131,7 +136,54 @@ export function getMaxWatchlistSlots(state) {
 }
 
 /**
- * Computes total stock portfolio market value in integer cents.
+ * Computes Turf Control (Influence & Monopolies) across the 5 districts of Leonida.
+ * Each owned property grants `level` (1..5) influence; owning a district Landmark adds +3.
+ * Reaching requiredInfluence (3+) grants +25% gross rent in that district and +2% global Op odds.
+ */
+export function getDistrictStatus(state) {
+  const owned = state.ownedItems || {};
+  const list = DISTRICTS.map((d) => {
+    let influence = 0;
+    let ownedPropCount = 0;
+    for (const pid of d.properties) {
+      if (owned[pid]) {
+        ownedPropCount++;
+        influence += Math.max(1, owned[pid].level || 1);
+      }
+    }
+    for (const lid of d.landmarks || []) {
+      if (owned[lid]) influence += 3;
+    }
+    const controlled = influence >= d.requiredInfluence;
+    return {
+      ...d,
+      influence,
+      ownedPropCount,
+      totalPropCount: d.properties.length,
+      controlled,
+    };
+  });
+  const controlledCount = list.filter((d) => d.controlled).length;
+  return { districts: list, controlledCount };
+}
+
+/**
+ * Computes unrealized/margin equity across all active Short positions in integer cents.
+ */
+export function getShortEquityCents(state) {
+  let total = 0;
+  for (const [ticker, pos] of Object.entries(state.shortPositions || {})) {
+    if (pos && pos.shares > 0) {
+      const curPrice = state.market.prices[ticker] || 0;
+      const pnl = (pos.entryPriceCents - curPrice) * pos.shares;
+      total += Math.max(0, (pos.collateralCents || 0) + pnl);
+    }
+  }
+  return total;
+}
+
+/**
+ * Computes total stock portfolio market value (Long + Short equity) in integer cents.
  */
 export function getPortfolioValueCents(state) {
   let total = 0;
@@ -141,7 +193,7 @@ export function getPortfolioValueCents(state) {
       total += pos.shares * price;
     }
   }
-  return total;
+  return total + getShortEquityCents(state);
 }
 
 /**
@@ -318,6 +370,109 @@ export function sellStock(state, ticker, shares, nowMs) {
 }
 
 /**
+ * Opens or adds to a BAWSAQ Short position using 100% margin collateral locked from cash.
+ */
+export function openShortPosition(state, ticker, shares, nowMs) {
+  const qty = Math.floor(shares);
+  if (!Number.isInteger(qty) || qty <= 0) return { ok: false, error: 'invalid_qty' };
+  const priceCents = state.market.prices[ticker];
+  if (!priceCents || priceCents <= 0) return { ok: false, error: 'invalid_ticker' };
+
+  const marginCents = qty * priceCents;
+  const feeBps = getBrokerFeeBps(state);
+  const feeCents = calcFeeCents(marginCents, feeBps);
+  const totalLockCents = marginCents + feeCents;
+
+  if (state.cashCents < totalLockCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: totalLockCents - state.cashCents };
+  }
+
+  state.cashCents -= totalLockCents;
+  state.shortPositions = state.shortPositions || {};
+  const existing = state.shortPositions[ticker] || { shares: 0, collateralCents: 0, entryPriceCents: 0 };
+  const newShares = existing.shares + qty;
+  const weightedEntry = Math.round(
+    (existing.entryPriceCents * existing.shares + qty * priceCents) / newShares
+  );
+
+  state.shortPositions[ticker] = {
+    shares: newShares,
+    collateralCents: existing.collateralCents + marginCents,
+    entryPriceCents: weightedEntry,
+    openedAt: existing.openedAt || nowMs,
+  };
+  state.stats.totalTrades = (state.stats.totalTrades || 0) + 1;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'short_open',
+    amountCents: -totalLockCents,
+    detail: `SHORT ${qty}× ${ticker} @ ${priceCents}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, ticker, shares: qty, priceCents, feeCents, totalLockCents, ...unlocked };
+}
+
+/**
+ * Closes (covers) part or all of a BAWSAQ Short position, releasing collateral + profit/loss.
+ */
+export function closeShortPosition(state, ticker, shares, nowMs) {
+  const qty = Math.floor(shares);
+  if (!Number.isInteger(qty) || qty <= 0) return { ok: false, error: 'invalid_qty' };
+  const existing = (state.shortPositions || {})[ticker];
+  if (!existing || existing.shares < qty) return { ok: false, error: 'insufficient_shares' };
+  const priceCents = state.market.prices[ticker];
+  if (!priceCents || priceCents <= 0) return { ok: false, error: 'invalid_ticker' };
+
+  const collateralReleased =
+    qty === existing.shares
+      ? existing.collateralCents
+      : Math.round((existing.collateralCents * qty) / existing.shares);
+  const pnlBeforeFee = qty * existing.entryPriceCents - qty * priceCents;
+  const grossReturn = Math.max(0, collateralReleased + pnlBeforeFee);
+  const feeBps = getBrokerFeeBps(state);
+  const feeCents = Math.min(grossReturn, calcFeeCents(qty * priceCents, feeBps));
+  const proceedsCents = Math.max(0, grossReturn - feeCents);
+  const realizedProfitCents = proceedsCents - collateralReleased;
+
+  existing.shares -= qty;
+  existing.collateralCents = Math.max(0, existing.collateralCents - collateralReleased);
+  if (existing.shares === 0) {
+    delete state.shortPositions[ticker];
+  } else {
+    state.shortPositions[ticker] = existing;
+  }
+
+  state.cashCents += proceedsCents;
+  state.stats.totalTrades = (state.stats.totalTrades || 0) + 1;
+  if (realizedProfitCents > (state.stats.bestTradeProfitCents || 0)) {
+    state.stats.bestTradeProfitCents = realizedProfitCents;
+  }
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'short_close',
+    amountCents: proceedsCents,
+    detail: `COVER ${qty}× ${ticker} @ ${priceCents}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    ticker,
+    shares: qty,
+    priceCents,
+    feeCents,
+    proceedsCents,
+    realizedProfitCents,
+    ...unlocked,
+  };
+}
+
+/**
  * Purchases an item from the Bazaar.
  */
 export function buyCatalogItem(state, itemId, nowMs) {
@@ -456,10 +611,20 @@ export function getPropertyAccrual(state, itemId, nowMs) {
   const lvlGrossMult = 1 + (level - 1) * 0.35;
   const lvlUpkeepMult = 1 + (level - 1) * 0.15;
 
+  const districtId = PROPERTY_TO_DISTRICT[itemId];
+  let turfControlled = false;
+  if (districtId) {
+    const status = getDistrictStatus(state).districts.find((d) => d.id === districtId);
+    turfControlled = Boolean(status?.controlled);
+  }
+
   const lastClaim = owned.lastClaimAt ?? owned.purchasedAt ?? nowMs;
   const elapsedMs = Math.max(0, Math.min(DAY_MS, nowMs - lastClaim));
   const bonuses = getSetBonuses(state);
-  const prestigeMult = (1 + (state.prestigeCount || 0) * 0.1) * (1 + bonuses.incomeBonusPct / 100);
+  const prestigeMult =
+    (1 + (state.prestigeCount || 0) * 0.1) *
+    (1 + bonuses.incomeBonusPct / 100) *
+    (turfControlled ? 1.25 : 1);
   const upkeepMult = Math.max(0.5, 1 - bonuses.upkeepDiscountPct / 100);
 
   const grossCents = Math.round((item.dailyGrossCents * lvlGrossMult * prestigeMult * elapsedMs) / DAY_MS);
@@ -473,6 +638,7 @@ export function getPropertyAccrual(state, itemId, nowMs) {
     capReached: elapsedMs >= DAY_MS,
     progress: elapsedMs / DAY_MS,
     level,
+    turfControlled,
   };
 }
 
@@ -659,6 +825,7 @@ export function triggerPrestige(state, nowMs) {
   state.prestigeCount = (state.prestigeCount || 0) + 1;
   state.cashCents = STARTING_CASH_CENTS;
   state.holdings = {};
+  state.shortPositions = {};
   state.ownedItems = {};
   state.equipped = {};
   state.limitOrders = [];
@@ -681,7 +848,7 @@ export function triggerPrestige(state, nowMs) {
 }
 
 /**
- * Computes Vice Operation success chance (%) boosted by owned vehicles, style, and properties.
+ * Computes Vice Operation success chance (%) boosted by owned vehicles, style, properties & turf monopolies.
  */
 export function getOpSuccessChancePct(state, op) {
   const bonuses = getSetBonuses(state);
@@ -707,11 +874,13 @@ export function getOpSuccessChancePct(state, op) {
       });
   }
 
+  const turfBonus = getDistrictStatus(state).controlledCount * 2;
   const prestigeBonus = Math.min(8, (state.prestigeCount || 0) * 2);
-  const total = op.baseChancePct + (bonusActive ? op.bonusPct : 0) + prestigeBonus;
+  const total = op.baseChancePct + (bonusActive ? op.bonusPct : 0) + prestigeBonus + turfBonus;
   return {
-    chancePct: Math.min(94, total),
+    chancePct: Math.min(95, total),
     bonusActive,
+    turfBonus,
   };
 }
 
@@ -1030,3 +1199,189 @@ export function claimHustleReward(state, missionId, nowMs) {
   const unlocked = evaluateProgression(state);
   return { ok: true, mission: m, rewardCents: m.rewardCents, ...unlocked };
 }
+
+// =========================================================
+// BURNER INTERACTIVE MESSAGING SYSTEM
+// =========================================================
+
+function hashMix32(seed, saltA, saltB = 0) {
+  let h = (seed ^ Math.imul((saltA | 0) + 1, 2654435761)) >>> 0;
+  h = (Math.imul(h ^ ((saltB | 0) + 17), 2246822519) + 3266489917) >>> 0;
+  h ^= h >>> 15;
+  return Math.imul(h, 2246822519) >>> 0;
+}
+
+function createBurnerMessageFromScenario(state, scenario, tickIndex, nowMs) {
+  const rankIdx = getRankForNetWorth(getNetWorthCents(state));
+  const scaleMult = Math.max(1, 1 + Math.floor(rankIdx / 2));
+  const contact = BURNER_CONTACT_MAP[scenario.contactId];
+  const rep = state.burner?.rep?.[scenario.contactId] || 0;
+
+  return {
+    uid: `msg-${state.nextTxId++}`,
+    scenarioId: scenario.id,
+    contactId: scenario.contactId,
+    tickerRef: scenario.tickerRef,
+    createdTick: tickIndex,
+    createdAt: nowMs,
+    read: false,
+    resolved: false,
+    outcome: null,
+    choices: scenario.choices.map((ch) => ({
+      id: ch.id,
+      stakeCents: ch.stakeCents * scaleMult,
+      payoutCents: ch.payoutCents * scaleMult,
+      winPct: Math.min(95, ch.baseWinPct + (ch.baseWinPct < 100 ? Math.floor(rep / 10) : 0)),
+      repDelta: ch.repDelta,
+    })),
+    contactName: contact?.name || scenario.contactId,
+  };
+}
+
+export function getUnreadBurnerCount(state) {
+  const msgs = state.burner?.messages || [];
+  return msgs.filter((m) => !m.resolved).length;
+}
+
+export function markAllBurnerRead(state) {
+  for (const m of state.burner?.messages || []) {
+    m.read = true;
+  }
+}
+
+/**
+ * Periodically spawns deterministic Burner messages from Leonida contacts every 10 ticks.
+ */
+export function syncBurnerMessages(state, nowMs) {
+  if (!state.burner) {
+    state.burner = {
+      messages: [],
+      rep: { cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 },
+      lastCycle: Math.floor((state.market?.tickIndex || 0) / BURNER_INTERVAL_TICKS),
+      lastPingTick: {},
+    };
+  }
+
+  const tick = state.market?.tickIndex || 0;
+  const curCycle = Math.floor(tick / BURNER_INTERVAL_TICKS);
+  const created = [];
+
+  // Guarantee an opening message on fresh save so the Burner inbox feels alive immediately
+  if (state.burner.messages.length === 0) {
+    const first = BURNER_SCENARIOS[0];
+    const msg = createBurnerMessageFromScenario(state, first, tick, nowMs);
+    state.burner.messages.unshift(msg);
+    state.burner.lastCycle = curCycle;
+    created.push(msg);
+    return { created };
+  }
+
+  if (curCycle > (state.burner.lastCycle ?? curCycle)) {
+    state.burner.lastCycle = curCycle;
+    const pendingCount = state.burner.messages.filter((m) => !m.resolved).length;
+    if (pendingCount < 5) {
+      const idx = hashMix32(state.saveSeed, curCycle, tick) % BURNER_SCENARIOS.length;
+      const scenario = BURNER_SCENARIOS[idx];
+      const msg = createBurnerMessageFromScenario(state, scenario, tick, nowMs);
+      state.burner.messages.unshift(msg);
+      if (state.burner.messages.length > MAX_BURNER_MESSAGES) {
+        state.burner.messages.length = MAX_BURNER_MESSAGES;
+      }
+      created.push(msg);
+    }
+  }
+
+  return { created };
+}
+
+/**
+ * Lets the player ping a contact directly (subject to short 6-tick cooldown) to request a new Burner job.
+ */
+export function pingBurnerContact(state, contactId, nowMs) {
+  if (!BURNER_CONTACT_MAP[contactId]) return { ok: false, error: 'invalid_contact' };
+  syncBurnerMessages(state, nowMs);
+
+  const tick = state.market?.tickIndex || 0;
+  const lastPing = state.burner.lastPingTick?.[contactId] ?? -999;
+  const ticksLeft = lastPing + BURNER_PING_COOLDOWN_TICKS - tick;
+  if (ticksLeft > 0) {
+    return { ok: false, error: 'cooldown', ticksLeft };
+  }
+
+  const matching = BURNER_SCENARIOS.filter((s) => s.contactId === contactId);
+  const pickIdx = hashMix32(state.saveSeed, tick, contactId.charCodeAt(0)) % matching.length;
+  const msg = createBurnerMessageFromScenario(state, matching[pickIdx], tick, nowMs);
+  state.burner.messages.unshift(msg);
+  if (state.burner.messages.length > MAX_BURNER_MESSAGES) {
+    state.burner.messages.length = MAX_BURNER_MESSAGES;
+  }
+  state.burner.lastPingTick[contactId] = tick;
+  return { ok: true, message: msg };
+}
+
+/**
+ * Resolves a player's reply choice on a pending Burner message atomically & deterministically.
+ */
+export function resolveBurnerChoice(state, messageUid, choiceId, nowMs) {
+  const msg = (state.burner?.messages || []).find((m) => m.uid === messageUid);
+  if (!msg) return { ok: false, error: 'not_found' };
+  if (msg.resolved) return { ok: false, error: 'already_resolved' };
+
+  const choice = msg.choices.find((c) => c.id === choiceId);
+  if (!choice) return { ok: false, error: 'invalid_choice' };
+
+  if (choice.stakeCents > 0 && state.cashCents < choice.stakeCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: choice.stakeCents - state.cashCents };
+  }
+
+  if (choice.stakeCents > 0) {
+    state.cashCents -= choice.stakeCents;
+  }
+
+  const roll = hashMix32(state.saveSeed, msg.createdTick, msg.uid.length + choiceId.charCodeAt(0)) % 100;
+  const won = choice.winPct >= 100 || roll < choice.winPct;
+  const payoutCents = won ? choice.payoutCents : 0;
+
+  if (payoutCents > 0) {
+    state.cashCents += payoutCents;
+  }
+
+  const prevRep = state.burner.rep[msg.contactId] || 0;
+  state.burner.rep[msg.contactId] = Math.max(0, Math.min(100, prevRep + (choice.repDelta || 0)));
+
+  msg.read = true;
+  msg.resolved = true;
+  msg.outcome = {
+    choiceId,
+    won,
+    stakeCents: choice.stakeCents,
+    payoutCents,
+    netCents: payoutCents - choice.stakeCents,
+    resolvedAt: nowMs,
+  };
+
+  state.stats.burnerDeals = (state.stats.burnerDeals || 0) + 1;
+  const netDelta = payoutCents - choice.stakeCents;
+  if (netDelta !== 0) {
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'burner_deal',
+      amountCents: netDelta,
+      detail: `${msg.contactName} (${msg.scenarioId})`,
+    });
+  }
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won,
+    payoutCents,
+    stakeCents: choice.stakeCents,
+    netCents: netDelta,
+    rep: state.burner.rep[msg.contactId],
+    scenario: BURNER_SCENARIO_MAP[msg.scenarioId],
+    ...unlocked,
+  };
+}
+

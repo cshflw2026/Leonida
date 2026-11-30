@@ -16,6 +16,7 @@ import {
   processDividends,
   processLimitOrders,
   recordNetWorthSnapshot,
+  syncBurnerMessages,
 } from './engine/economy.js';
 import { formatMoney } from './engine/money.js';
 import { getInsiderHint, syncMarketToWallClock, TICK_MS } from './engine/market.js';
@@ -32,6 +33,8 @@ import { StocksApp } from './components/apps/stocks.js';
 import { NewsApp } from './components/apps/news.js';
 import { BazaarApp } from './components/apps/bazaar.js';
 import { AssetsApp } from './components/apps/assets.js';
+import { BurnerApp } from './components/apps/burner.js';
+import { MapApp } from './components/apps/map.js';
 import { ProfileApp } from './components/apps/profile.js';
 import { SettingsApp } from './components/apps/settings.js';
 
@@ -171,6 +174,8 @@ function boot() {
     news: new NewsApp(ctx),
     bazaar: new BazaarApp(ctx),
     assets: new AssetsApp(ctx),
+    burner: new BurnerApp(ctx),
+    map: new MapApp(ctx),
     profile: new ProfileApp(ctx),
     settings: new SettingsApp(ctx),
   };
@@ -212,6 +217,7 @@ function boot() {
       }
       saveNow(state);
     }
+    syncBurnerMessages(state, Date.now());
     shell.renderBanners(state, { storageWarning, swUpdateWaiting });
     shell.renderHome(state, true);
     overlays.hideOverlay();
@@ -233,6 +239,7 @@ function boot() {
     const nowMs = Date.now();
     const ordRes = processLimitOrders(state, nowMs);
     const divRes = processDividends(state, nowMs);
+    const burnerRes = syncBurnerMessages(state, nowMs);
     recordNetWorthSnapshot(state, nowMs);
     const prog = evaluateProgression(state);
     ctx.handleProgression(prog);
@@ -261,6 +268,15 @@ function boot() {
         positive: true,
         appId: 'assets',
         params: { tab: 'ops' },
+      });
+    } else if (burnerRes.created.length > 0) {
+      const bm = burnerRes.created[0];
+      playRingtone(state.settings.ringtone);
+      shell.triggerIslandAlert({
+        text: t(state.settings.lang, 'home.burnerInboxAlert', { name: bm.contactName }),
+        positive: true,
+        appId: 'burner',
+        params: { contactId: bm.contactId },
       });
     } else if (divRes.totalCents > 0) {
       shell.triggerIslandAlert({

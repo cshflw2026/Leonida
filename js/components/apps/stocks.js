@@ -11,9 +11,11 @@ import {
   BOARD_SEAT_THRESHOLD_CENTS,
   buyStock,
   cancelLimitOrder,
+  closeShortPosition,
   createLimitOrder,
   getBrokerFeeBps,
   getMaxWatchlistSlots,
+  openShortPosition,
   sellStock,
   toggleWatchlist,
 } from '../../engine/economy.js';
@@ -59,7 +61,9 @@ export class StocksApp {
   _getSortedCompanies(state) {
     let list = [...COMPANIES];
     if (this.tab === 'portfolio') {
-      list = list.filter((c) => (state.holdings[c.ticker]?.shares || 0) > 0);
+      list = list.filter(
+        (c) => (state.holdings[c.ticker]?.shares || 0) > 0 || (state.shortPositions?.[c.ticker]?.shares || 0) > 0
+      );
     } else if (this.tab === 'watchlist') {
       list = list.filter((c) => state.watchlist.includes(c.ticker));
     }
@@ -70,8 +74,16 @@ export class StocksApp {
         return (state.market.prices[b.ticker] || 0) - (state.market.prices[a.ticker] || 0);
       }
       if (this.sortBy === 'holding') {
-        const va = (state.holdings[a.ticker]?.shares || 0) * (state.market.prices[a.ticker] || 0);
-        const vb = (state.holdings[b.ticker]?.shares || 0) * (state.market.prices[b.ticker] || 0);
+        const pa = state.market.prices[a.ticker] || 0;
+        const pb = state.market.prices[b.ticker] || 0;
+        const sa = state.shortPositions?.[a.ticker];
+        const sb = state.shortPositions?.[b.ticker];
+        const va =
+          (state.holdings[a.ticker]?.shares || 0) * pa +
+          (sa ? Math.max(0, sa.collateralCents + (sa.entryPriceCents - pa) * sa.shares) : 0);
+        const vb =
+          (state.holdings[b.ticker]?.shares || 0) * pb +
+          (sb ? Math.max(0, sb.collateralCents + (sb.entryPriceCents - pb) * sb.shares) : 0);
         return vb - va;
       }
       return Math.abs(getDayChangeRatio(state.market, b.ticker)) - Math.abs(getDayChangeRatio(state.market, a.ticker));
@@ -248,12 +260,16 @@ export class StocksApp {
     const ratio = getDayChangeRatio(state.market, c.ticker);
     const isUp = ratio >= 0;
     const pos = state.holdings[c.ticker];
+    const shortPos = state.shortPositions?.[c.ticker];
     const watched = state.watchlist.includes(c.ticker);
 
-    const subText =
-      pos && pos.shares > 0
-        ? `${pos.shares} ${t(lang, 'common.shares')} · ${formatMoney(pos.shares * price, lang, { compact: true })}`
-        : t(lang, `common.sectors.${c.sector}`);
+    let subText = t(lang, `common.sectors.${c.sector}`);
+    if (pos && pos.shares > 0) {
+      subText = `${pos.shares} ${t(lang, 'common.shares')} · ${formatMoney(pos.shares * price, lang, { compact: true })}`;
+    } else if (shortPos && shortPos.shares > 0) {
+      const spnl = (shortPos.entryPriceCents - price) * shortPos.shares;
+      subText = `${t(lang, 'stocks.shortBadge')} ${shortPos.shares}× · ${formatMoney(spnl, lang, { signed: true, compact: true })}`;
+    }
 
     this.prevPrices[c.ticker] = price;
 
@@ -266,6 +282,7 @@ export class StocksApp {
             <div class="stock-info">
               <div class="stock-ticker-line">
                 <span class="stock-ticker">${c.ticker}</span>
+                ${shortPos && shortPos.shares > 0 ? `<span class="chip text-warn" style="font-size:9px;padding:1px 5px;min-height:0">${t(lang, 'stocks.shortBadge')}</span>` : ''}
                 ${watched ? `<span class="text-warn" aria-hidden="true">${icon('starFilled', 12)}</span>` : ''}
               </div>
               <div class="stock-name">${c.name} · ${subText}</div>
@@ -364,8 +381,11 @@ export class StocksApp {
     const watched = state.watchlist.includes(c.ticker);
     const hasAnalyst = Boolean(state.ownedItems['analyst-terminal']);
     const pos = state.holdings[c.ticker];
+    const shortPos = (state.shortPositions || {})[c.ticker];
     const avgCost = pos && pos.shares > 0 ? Math.round(pos.totalCostCents / pos.shares) : 0;
     const unrealized = pos && pos.shares > 0 ? pos.shares * price - pos.totalCostCents : 0;
+    const shortUnrealized =
+      shortPos && shortPos.shares > 0 ? (shortPos.entryPriceCents - price) * shortPos.shares : 0;
 
     this.ctx.shell.setAppHeader(
       `${c.ticker} · ${c.name}`,
@@ -440,6 +460,31 @@ export class StocksApp {
           })()
         : ''}
 
+      ${shortPos && shortPos.shares > 0
+        ? `
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);border-color:rgba(255,184,77,0.4)">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="text-warn" style="font-size:var(--text-xs);font-weight:700">▼ ${t(lang, 'stocks.shortActive')}</span>
+            <button type="button" class="chip chip-btn tactile text-pos" id="open-cover-btn" style="min-height:28px;font-size:11px">${t(lang, 'stocks.coverBtn')}</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--sp-2)">
+            <div>
+              <div class="widget-label">${t(lang, 'common.shares')}</div>
+              <div class="num" style="font-weight:700">${shortPos.shares}</div>
+            </div>
+            <div>
+              <div class="widget-label">${t(lang, 'stocks.shortEntry')}</div>
+              <div class="num" style="font-weight:700">${formatMoney(shortPos.entryPriceCents, lang)}</div>
+            </div>
+            <div>
+              <div class="widget-label">${t(lang, 'stocks.unrealizedPl')}</div>
+              <div class="num ${shortUnrealized >= 0 ? 'text-pos' : 'text-neg'}" id="detail-short-pl" style="font-weight:700">${formatMoney(shortUnrealized, lang, { signed: true, compact: true })}</div>
+            </div>
+          </div>
+        </div>
+      `
+        : ''}
+
       <div class="glass-card momentum-box">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--text-xs)">
           <span class="text-pos num" id="momentum-bull-lbl" style="font-weight:700">${t(lang, 'stocks.bullish')} ${bullPct}%</span>
@@ -456,6 +501,9 @@ export class StocksApp {
         <button type="button" class="btn btn-positive tactile" id="open-buy-btn">${t(lang, 'common.buy')}</button>
         <button type="button" class="btn btn-negative tactile" id="open-sell-btn" ${!pos || pos.shares === 0 ? 'disabled' : ''}>${t(lang, 'common.sell')}</button>
       </div>
+      <button type="button" class="btn btn-ghost tactile" id="open-short-btn" style="border-color:rgba(255,184,77,0.42);color:var(--warning)">
+        ${icon('arrowDown', 16)}<span>${t(lang, 'stocks.shortBtn')}</span>
+      </button>
 
       <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
         <div class="section-header">
@@ -498,6 +546,8 @@ export class StocksApp {
 
     document.getElementById('open-buy-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'buy'));
     document.getElementById('open-sell-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'sell'));
+    document.getElementById('open-short-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'short'));
+    document.getElementById('open-cover-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'cover'));
     document.getElementById('open-limit-btn')?.addEventListener('click', () => this._openLimitOrderSheet(c));
     this.bodyEl.querySelectorAll('[data-cancel-order]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -671,22 +721,68 @@ export class StocksApp {
     const price = state.market.prices[company.ticker];
     const feeBps = getBrokerFeeBps(state);
     const ownedShares = state.holdings[company.ticker]?.shares || 0;
+    const shortPos = (state.shortPositions || {})[company.ticker];
+    const shortShares = shortPos?.shares || 0;
     const maxAffordable = Math.floor((state.cashCents * 10000) / Math.max(1, price * (10000 + feeBps)));
-    const maxQty = mode === 'buy' ? Math.max(0, maxAffordable) : ownedShares;
+
+    const isCashSpend = mode === 'buy' || mode === 'short';
+    const maxQty = isCashSpend ? Math.max(0, maxAffordable) : mode === 'cover' ? shortShares : ownedShares;
 
     let qtyStr = maxQty > 0 ? '1' : '0';
+
+    const titleKey =
+      mode === 'buy'
+        ? 'stocks.buyTitle'
+        : mode === 'sell'
+          ? 'stocks.sellTitle'
+          : mode === 'short'
+            ? 'stocks.shortTitle'
+            : 'stocks.coverTitle';
+    const summaryKey =
+      mode === 'buy'
+        ? 'stocks.estCost'
+        : mode === 'sell'
+          ? 'stocks.estProceeds'
+          : mode === 'short'
+            ? 'stocks.estLock'
+            : 'stocks.estCover';
+    const actionLabel =
+      mode === 'buy'
+        ? t(lang, 'common.buy')
+        : mode === 'sell'
+          ? t(lang, 'common.sell')
+          : mode === 'short'
+            ? t(lang, 'stocks.shortBtn')
+            : t(lang, 'stocks.coverBtn');
+    const btnCls = mode === 'buy' || mode === 'cover' ? 'btn-positive' : 'btn-negative';
 
     const renderSheetBody = () => {
       const qty = Math.max(0, parseInt(qtyStr || '0', 10) || 0);
       const gross = qty * price;
-      const fee = calcFeeCents(gross, feeBps);
-      const total = mode === 'buy' ? gross + fee : Math.max(0, gross - fee);
-      const balAfter = mode === 'buy' ? state.cashCents - total : state.cashCents + total;
-      const insufficient = mode === 'buy' ? total > state.cashCents : qty > ownedShares;
+      let fee = calcFeeCents(gross, feeBps);
+      let total = 0;
+      if (isCashSpend) {
+        total = gross + fee;
+      } else if (mode === 'sell') {
+        total = Math.max(0, gross - fee);
+      } else {
+        const colRel =
+          shortShares > 0
+            ? qty === shortShares
+              ? shortPos.collateralCents
+              : Math.round((shortPos.collateralCents * Math.min(qty, shortShares)) / shortShares)
+            : 0;
+        const grossReturn = Math.max(0, colRel + (qty * (shortPos?.entryPriceCents || price) - gross));
+        fee = Math.min(grossReturn, fee);
+        total = Math.max(0, grossReturn - fee);
+      }
+
+      const balAfter = isCashSpend ? state.cashCents - total : state.cashCents + total;
+      const insufficient = isCashSpend ? total > state.cashCents : qty > maxQty;
 
       return `
         <div style="display:flex;align-items:center;justify-content:space-between">
-          <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, mode === 'buy' ? 'stocks.buyTitle' : 'stocks.sellTitle', { ticker: company.ticker })}</h3>
+          <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, titleKey, { ticker: company.ticker })}</h3>
           <span class="num text-muted" style="font-size:var(--text-sm)">${formatMoney(price, lang)}</span>
         </div>
 
@@ -710,18 +806,18 @@ export class StocksApp {
 
         <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-1);font-size:var(--text-xs)">
           <div style="display:flex;justify-content:space-between"><span class="text-muted">${t(lang, 'stocks.brokerFee')} (${formatBpsPercent(feeBps, lang)})</span><span class="num">${formatMoney(fee, lang)}</span></div>
-          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:var(--text-sm)"><span>${t(lang, mode === 'buy' ? 'stocks.estCost' : 'stocks.estProceeds')}</span><span class="num">${formatMoney(total, lang)}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:var(--text-sm)"><span>${t(lang, summaryKey)}</span><span class="num">${formatMoney(total, lang)}</span></div>
           <div style="display:flex;justify-content:space-between"><span class="text-muted">${t(lang, 'common.balanceAfter')}</span><span class="num ${balAfter < 0 ? 'text-neg' : ''}">${formatMoney(balAfter, lang)}</span></div>
         </div>
 
-        ${insufficient && qty > 0
+        ${insufficient && qty > 0 && isCashSpend
           ? renderNotEnoughCashHtml(lang, formatMoney(Math.max(0, total - state.cashCents), lang))
           : ''}
 
         ${renderHoldButton(
           'confirm-trade-btn',
-          `${t(lang, mode === 'buy' ? 'common.buy' : 'common.sell')} · ${t(lang, 'common.holdToConfirm')}`,
-          mode === 'buy' ? 'btn-positive' : 'btn-negative',
+          `${actionLabel} · ${t(lang, 'common.holdToConfirm')}`,
+          btnCls,
           qty <= 0 || insufficient
         )}
       `;
@@ -758,17 +854,18 @@ export class StocksApp {
         onConfirm: (btn) => {
           const qty = parseInt(qtyStr, 10) || 0;
           const now = Date.now();
-          const res =
-            mode === 'buy'
-              ? buyStock(state, company.ticker, qty, now)
-              : sellStock(state, company.ticker, qty, now);
+          let res;
+          if (mode === 'buy') res = buyStock(state, company.ticker, qty, now);
+          else if (mode === 'sell') res = sellStock(state, company.ticker, qty, now);
+          else if (mode === 'short') res = openShortPosition(state, company.ticker, qty, now);
+          else res = closeShortPosition(state, company.ticker, qty, now);
 
           if (!res.ok) return;
 
-          if (mode === 'buy') {
+          if (isCashSpend) {
             playCashRegister();
             hapticSuccess();
-            this.ctx.fx.burstAtElement(btn, ['#00e5c3', '#ff4d8d', '#fbbf24'], 24);
+            this.ctx.fx.burstAtElement(btn, mode === 'short' ? ['#fbbf24', '#ff5c77'] : ['#00e5c3', '#ff4d8d', '#fbbf24'], 24);
           } else {
             if (res.realizedProfitCents > 0) {
               playCoinChime();
@@ -812,6 +909,13 @@ export class StocksApp {
       if (pctEl) {
         pctEl.className = `num ${isUp ? 'text-pos' : 'text-neg'}`;
         pctEl.textContent = formatPctChange(ratio, lang);
+      }
+      const sp = (state.shortPositions || {})[c.ticker];
+      const splEl = document.getElementById('detail-short-pl');
+      if (sp && splEl) {
+        const spnl = (sp.entryPriceCents - price) * sp.shares;
+        splEl.className = `num ${spnl >= 0 ? 'text-pos' : 'text-neg'}`;
+        splEl.textContent = formatMoney(spnl, lang, { signed: true, compact: true });
       }
       if (this.chart) {
         this.chart.setData(getChartSeries(state.market, c.ticker, this.range), [], {

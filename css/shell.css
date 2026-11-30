@@ -430,13 +430,32 @@
   justify-content: center;
   box-shadow: var(--shadow-2);
   border: 1px solid rgba(255, 255, 255, 0.24);
-  overflow: hidden;
+  overflow: visible;
+}
+
+.app-tile-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--negative);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: var(--wt-bold);
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid var(--bg-base);
+  z-index: 2;
 }
 
 .app-squircle::before {
   content: "";
   position: absolute;
   inset: 0;
+  border-radius: 18px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.06) 46%, rgba(0, 0, 0, 0.16) 100%);
   pointer-events: none;
 }

@@ -30,6 +30,8 @@ const ICON_PATHS = {
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M16 12h5"/><circle cx="16" cy="12" r="1" fill="currentColor" stroke="none"/>',
   trade: '<path d="M7 16V4"/><path d="M3 8l4-4 4 4"/><path d="M17 8v12"/><path d="M13 16l4 4 4-4"/>',
   chart: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20v-4"/>',
+  message: '<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5 8.8 8.8 0 0 1-3.8-.9L3 21l1.4-5.4A8.5 8.5 0 1 1 21 12z"/><path d="M8.5 12h.01"/><path d="M12 12h.01"/><path d="M15.5 12h.01"/>',
+  map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14"/><path d="M15 6v14"/>',
 
   // Commerce, Badges & Actions (23-45)
   star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
@@ -74,6 +76,8 @@ export const APP_DEFS = [
   { id: 'news', icon: 'news', gradient: 'linear-gradient(135deg, #ff8a4c, #ff4d8d)' },
   { id: 'bazaar', icon: 'bazaar', gradient: 'linear-gradient(135deg, #fbbf24, #f97316)' },
   { id: 'assets', icon: 'assets', gradient: 'linear-gradient(135deg, #34d399, #059669)' },
+  { id: 'burner', icon: 'message', gradient: 'linear-gradient(135deg, #10b981, #06b6d4)' },
+  { id: 'map', icon: 'map', gradient: 'linear-gradient(135deg, #f43f5e, #a855f7)' },
   { id: 'profile', icon: 'profile', gradient: 'linear-gradient(135deg, #a855f7, #ec4899)' },
   { id: 'settings', icon: 'settings', gradient: 'linear-gradient(135deg, #64748b, #334155)' },
 ];

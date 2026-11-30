@@ -26,12 +26,19 @@ export function createInitialState(seed, nowMs = Date.now()) {
     highestRankIdx: 0,
     nextTxId: 1,
     holdings: {},
+    shortPositions: {},
     ownedItems: {},
     equipped: {},
     watchlist: ['VPD', 'JOH', 'BTP'],
     limitOrders: [],
     activeOps: [],
     lastDividendCycle: Math.floor(WARMUP_TICKS / 16),
+    burner: {
+      messages: [],
+      rep: { cal: 10, boobie: 5, drequan: 5, raul: 0, brian: 5 },
+      lastCycle: Math.floor(WARMUP_TICKS / 10),
+      lastPingTick: {},
+    },
     hustle: {
       cycleIdx: -1,
       baseline: { trades: 0, claims: 0, buys: 0 },
@@ -43,6 +50,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
       bestTradeProfitCents: 0,
       claimsCount: 0,
       opsWon: 0,
+      burnerDeals: 0,
     },
     ledger: [],
     netWorthHistory: [{ ts: nowMs, value: STARTING_CASH_CENTS }],
@@ -82,6 +90,7 @@ export function migrateSaveState(raw) {
   state.alias = typeof state.alias === 'string' && state.alias.trim() ? state.alias.trim().slice(0, 20) : 'Jason Duval';
 
   state.holdings = state.holdings && typeof state.holdings === 'object' ? state.holdings : {};
+  state.shortPositions = state.shortPositions && typeof state.shortPositions === 'object' ? state.shortPositions : {};
   state.ownedItems = state.ownedItems && typeof state.ownedItems === 'object' ? state.ownedItems : {};
   state.equipped = state.equipped && typeof state.equipped === 'object' ? state.equipped : {};
   state.watchlist = Array.isArray(state.watchlist) ? state.watchlist : [];
@@ -109,6 +118,21 @@ export function migrateSaveState(raw) {
   state.lastDividendCycle = Number.isInteger(state.lastDividendCycle)
     ? state.lastDividendCycle
     : Math.floor((state.market?.tickIndex || 0) / 16);
+  const rawBurner = state.burner && typeof state.burner === 'object' ? state.burner : {};
+  state.burner = {
+    messages: Array.isArray(rawBurner.messages) ? rawBurner.messages.slice(0, 24) : [],
+    rep: {
+      cal: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.cal ?? 10)))),
+      boobie: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.boobie ?? 5)))),
+      drequan: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.drequan ?? 5)))),
+      raul: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.raul ?? 0)))),
+      brian: Math.max(0, Math.min(100, Math.round(Number(rawBurner.rep?.brian ?? 5)))),
+    },
+    lastCycle: Number.isInteger(rawBurner.lastCycle)
+      ? rawBurner.lastCycle
+      : Math.floor((state.market?.tickIndex || 0) / 10),
+    lastPingTick: rawBurner.lastPingTick && typeof rawBurner.lastPingTick === 'object' ? rawBurner.lastPingTick : {},
+  };
   state.hustle =
     state.hustle && typeof state.hustle === 'object'
       ? {

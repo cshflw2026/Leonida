@@ -15,6 +15,7 @@ import {
   getNetWorthCents,
   getPortfolioValueCents,
   getPropertyAccrual,
+  getUnreadBurnerCount,
 } from '../engine/economy.js';
 import { APP_DEFS, icon } from '../icons.js';
 import { drawSparkline } from '../charts.js';
@@ -479,11 +480,13 @@ export class PhoneShell {
     const sparkSeries = nwSeries.length >= 2 ? nwSeries : [nw, nw];
     drawSparkline(document.getElementById('home-sparkline'), sparkSeries, nw >= 2_500_000 ? '#2ee59d' : '#ff5c77');
 
-    // Render 7 app squircle icons
+    // Render app squircle icons
+    const unreadBurner = getUnreadBurnerCount(state);
     this.appGrid.innerHTML = APP_DEFS.map((app, i) => `
       <button type="button" class="app-tile tactile ${firstLoad ? 'anim-stagger' : ''}" data-app="${app.id}" style="--stagger-i:${i}" aria-label="${t(lang, `apps.${app.id}`)}">
         <div class="app-squircle" style="background:${app.gradient};color:#ffffff">
           ${icon(app.icon, 28)}
+          ${app.id === 'burner' && unreadBurner > 0 ? `<span class="app-tile-badge num">${unreadBurner}</span>` : ''}
         </div>
         <span class="app-label">${t(lang, `apps.${app.id}`)}</span>
       </button>

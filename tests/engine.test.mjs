@@ -38,6 +38,13 @@ import {
   startViceOp,
   claimViceOp,
   processDividends,
+  openShortPosition,
+  closeShortPosition,
+  getShortEquityCents,
+  getDistrictStatus,
+  syncBurnerMessages,
+  pingBurnerContact,
+  resolveBurnerChoice,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -531,5 +538,105 @@ test('BAWSAQ dividends pay every 16 ticks for >=10 shares and boost +50% at $50k
   assert.equal(dBoard.totalCents, Math.round((5_000_000 * 27) / 10000));
   assert.equal(sBoard.cashCents, cashBoardBefore + dBoard.totalCents);
 });
+
+test('BAWSAQ short-selling profits on price drop, floors losses at collateral, and tracks net worth', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(808, t0);
+  state.cashCents = 10_000_000;
+  state.market.prices.GRP = 10_000; // $100
+
+  // Short 10 shares @ $100 -> collateral $1,000 (100,000 cents) + 0.50% fee ($5 / 500 cents)
+  const openRes = openShortPosition(state, 'GRP', 10, t0);
+  assert.equal(openRes.ok, true);
+  assert.equal(state.cashCents, 10_000_000 - 100_500);
+  assert.equal(state.shortPositions.GRP.shares, 10);
+
+  // Price drops 40% to $60 -> short equity is $1,000 + $400 = $1,400
+  state.market.prices.GRP = 6_000;
+  assert.equal(getShortEquityCents(state), 140_000);
+
+  const cashBeforeCover = state.cashCents;
+  const closeRes = closeShortPosition(state, 'GRP', 10, t0 + 1000);
+  assert.equal(closeRes.ok, true);
+  assert.equal(state.shortPositions.GRP, undefined);
+  assert.equal(closeRes.realizedProfitCents > 39_000, true);
+  assert.equal(state.cashCents, cashBeforeCover + closeRes.proceedsCents);
+
+  // Extreme spike loss caps cleanly at zero return (collateral wiped, cash never goes negative)
+  state.market.prices.GRP = 5_000;
+  assert.equal(openShortPosition(state, 'GRP', 10, t0 + 2000).ok, true);
+  state.market.prices.GRP = 25_000; // 5x spike
+  assert.equal(getShortEquityCents(state), 0);
+  const wipeClose = closeShortPosition(state, 'GRP', 10, t0 + 3000);
+  assert.equal(wipeClose.ok, true);
+  assert.equal(wipeClose.proceedsCents, 0);
+});
+
+test('Leonida turf monopolies boost property rent +25% and global Ops odds +2% per district', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(909, t0);
+  state.cashCents = 100_000_000;
+
+  const propId = 'prop-bayview-studio'; // in leonida_keys
+  assert.equal(buyCatalogItem(state, propId, t0).ok, true);
+
+  let status = getDistrictStatus(state);
+  let keys = status.districts.find((d) => d.id === 'leonida_keys');
+  assert.equal(keys.influence, 1);
+  assert.equal(keys.controlled, false);
+
+  const opBefore = getOpSuccessChancePct(state, VICE_OPS[0]);
+  assert.equal(opBefore.turfBonus, 0);
+
+  // Renovate to Lv.3 -> hits requiredInfluence 3 -> Captures leonida_keys Monopoly!
+  assert.equal(upgradeProperty(state, propId, t0 + 1000).ok, true);
+  assert.equal(upgradeProperty(state, propId, t0 + 2000).ok, true);
+
+  status = getDistrictStatus(state);
+  keys = status.districts.find((d) => d.id === 'leonida_keys');
+  assert.equal(keys.influence, 3);
+  assert.equal(keys.controlled, true);
+  assert.equal(status.controlledCount, 1);
+
+  const opAfter = getOpSuccessChancePct(state, VICE_OPS[0]);
+  assert.equal(opAfter.turfBonus, 2);
+
+  // Verify +25% turf bonus is included in Lv.3 property accrual (1.70 * 1.25 = 2.125)
+  const acc = getPropertyAccrual(state, propId, t0 + DAY_MS);
+  assert.equal(acc.turfControlled, true);
+  assert.equal(acc.grossCents, Math.round(CATALOG_MAP[propId].dailyGrossCents * 1.7 * 1.25));
+});
+
+test('burner messenger spawns jobs, enforces ping cooldown, and resolves choices deterministically', () => {
+  const t0 = 1_700_000_000_000;
+  const s1 = createInitialState(1010, t0);
+  const s2 = createInitialState(1010, t0);
+  s1.cashCents = 5_000_000;
+  s2.cashCents = 5_000_000;
+
+  const initRes1 = syncBurnerMessages(s1, t0);
+  const initRes2 = syncBurnerMessages(s2, t0);
+  assert.equal(initRes1.created.length, 1);
+  assert.equal(s1.burner.messages.length, 1);
+
+  const msg1 = s1.burner.messages[0];
+  const msg2 = s2.burner.messages[0];
+  const repBefore = s1.burner.rep[msg1.contactId];
+
+  // Resolve guaranteed choice ('quiet' index 1 on opening scenario)
+  const r1 = resolveBurnerChoice(s1, msg1.uid, msg1.choices[1].id, t0 + 100);
+  const r2 = resolveBurnerChoice(s2, msg2.uid, msg2.choices[1].id, t0 + 100);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.won, r2.won);
+  assert.equal(r1.payoutCents, r2.payoutCents);
+  assert.equal(s1.burner.rep[msg1.contactId] > repBefore, true);
+  assert.equal(resolveBurnerChoice(s1, msg1.uid, msg1.choices[1].id, t0 + 200).error, 'already_resolved');
+
+  // Direct ping succeeds then enforces cooldown
+  const pingOk = pingBurnerContact(s1, 'boobie', t0 + 300);
+  assert.equal(pingOk.ok, true);
+  assert.equal(pingBurnerContact(s1, 'boobie', t0 + 400).error, 'cooldown');
+});
+
 
 

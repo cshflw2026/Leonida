@@ -29,6 +29,8 @@ const PRECACHE_URLS = [
   './js/data/events.js',
   './js/data/catalog.js',
   './js/data/ranks.js',
+  './js/data/districts.js',
+  './js/data/burner.js',
   './js/data/i18n.js',
   './js/engine/prng.js',
   './js/engine/money.js',
@@ -44,6 +46,8 @@ const PRECACHE_URLS = [
   './js/components/apps/news.js',
   './js/components/apps/bazaar.js',
   './js/components/apps/assets.js',
+  './js/components/apps/burner.js',
+  './js/components/apps/map.js',
   './js/components/apps/profile.js',
   './js/components/apps/settings.js',
 ];
