@@ -183,6 +183,17 @@ function drawVehicleArtwork(item, gid, c1, c2) {
         <circle cx="45" cy="42" r="5.2" fill="#090b14" stroke="#fff" stroke-width="1.8"/>
         <circle cx="45" cy="42" r="2" fill="${c1}"/>`;
 
+    case 'veh-enforcer-suv':
+      // Armored Enforcer SUV — stealth matte armored chassis with orange-neon grille
+      return floor + `
+        <path d="M8 38l5-12h28l11 6 4 6H8z" fill="${c1}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M17 28h19l6 5H15z" fill="#090d16" stroke="${c2}" stroke-width="1.2"/>
+        <path d="M12 35h40" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="19" cy="42" r="5.5" fill="#090b14" stroke="#fff" stroke-width="1.9"/>
+        <circle cx="19" cy="42" r="2.2" fill="${c2}"/>
+        <circle cx="45" cy="42" r="5.5" fill="#090b14" stroke="#fff" stroke-width="1.9"/>
+        <circle cx="45" cy="42" r="2.2" fill="${c2}"/>`;
+
     case 'veh-zenith-jet':
     default:
       // Buckingham Private Jet — swept-wing VIP jet climbing through dusk
@@ -210,6 +221,14 @@ function drawWardrobeArtwork(item, gid, c1, c2) {
         <path d="M26 19h12v30H26z" fill="${c2}" fill-opacity="0.5"/>
         <path d="M32 20v29" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 2"/>
         <path d="M20 46h24" stroke="#f8fafc" stroke-width="2.4" stroke-linecap="round"/>`;
+
+    case 'outfit-neon-phantom':
+      // Neon Phantom Tactical Rig — midnight stealth armor coat with glowing cyan collar
+      return `
+        <path d="M18 15l7 4h14l7-4 8 9-4 10-5-2v18H19V32l-5 2-4-10z" fill="#0f172a" stroke="${c2}" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M25 20h14v24H25z" fill="${c1}" fill-opacity="0.45"/>
+        <path d="M25 23l7 6 7-6M25 32h14" stroke="${c2}" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="32" cy="39" r="2.5" fill="${c2}"/>`;
 
     case 'outfit-silk-tuxedo':
       // Goodtime Gear Gold Tuxedo — midnight tailored tux with golden lapels & bow tie
@@ -427,6 +446,14 @@ function drawLegacyArtwork(item, gid, c1, c2) {
         <path d="M29 15v37M35 15v37M25 27h14M24 37h16" stroke="${c2}" stroke-width="1.3"/>
         <path d="M13 46c5-3 10-3 15 0M38 42c5-3 10-3 14 0" stroke="#fff" stroke-opacity="0.5" stroke-width="1.8" stroke-linecap="round"/>`;
 
+    case 'legacy-neon-vault-gold':
+      // Sovereign Bullion Vault — stacked neon-lit gold bars inside open vault ring
+      return `
+        <circle cx="32" cy="32" r="19" fill="#090b14" stroke="${c1}" stroke-width="2.2"/>
+        <path d="M17 42l4-8h22l4 8z" fill="${c1}" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/>
+        <path d="M21 34l3-7h16l3 7z" fill="#fde047" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/>
+        <path d="M25 27l2-6h10l2 6z" fill="${c2}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>`;
+
     case 'legacy-orbital-port':
     default:
       // VCIA & Mile Zero Private Complex — aerospace launch gantry & shuttle
@@ -537,6 +564,11 @@ function drawUpgradeArtwork(item, gid, c1, c2) {
         return `
           <path d="M21 15h7l4 5 4-5h7l3 10-4 2v21H22V27l-4-2z" fill="#1e293b" stroke="${c1}" stroke-width="1.8" stroke-linejoin="round"/>
           <rect x="26" y="27" width="12" height="14" rx="2" fill="${c2}" fill-opacity="0.35" stroke="${c2}" stroke-width="1.3"/>`;
+      case 'gear-neon-rig':
+        return `
+          <rect x="17" y="16" width="30" height="32" rx="5" fill="#090b14" stroke="${c1}" stroke-width="1.8"/>
+          <path d="M23 24h18M23 32h18M23 40h12" stroke="${c2}" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="41" cy="40" r="3" fill="${c1}"/>`;
       case 'gear-recon-drone':
       default:
         return `

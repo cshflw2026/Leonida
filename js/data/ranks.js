@@ -35,4 +35,12 @@ export const ACHIEVEMENTS = [
   { id: 'nw_100m', icon: 'crown', tier: 'legendary' },
   { id: 'legacy_owner', icon: 'trophy', tier: 'legendary' },
   { id: 'prestige_1', icon: 'spark', tier: 'legendary' },
+  { id: 'heist3d_first', icon: 'shield', tier: 'common' },
+  { id: 'heist3d_ghost', icon: 'eye', tier: 'rare' },
+  { id: 'heist3d_combo_8', icon: 'flame', tier: 'rare' },
+  { id: 'heist3d_apc', icon: 'alert', tier: 'epic' },
+  { id: 'heist3d_daily', icon: 'star', tier: 'rare' },
+  { id: 'heist3d_crew_full', icon: 'profile', tier: 'rare' },
+  { id: 'heist3d_apex', icon: 'crown', tier: 'legendary' },
+  { id: 'heist3d_ragdoll_50', icon: 'trophy', tier: 'epic' },
 ];

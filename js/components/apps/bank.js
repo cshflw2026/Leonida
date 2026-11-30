@@ -287,7 +287,11 @@ export class BankApp {
           tx.type === 'launder' ||
           tx.type === 'bribe' ||
           tx.type === 'achievement_bounty' ||
-          tx.type === 'syndicate_checkin'
+          tx.type === 'syndicate_checkin' ||
+          tx.type === 'heist3d_crew_hire' ||
+          tx.type === 'heist3d_gear' ||
+          tx.type === 'heist3d_take' ||
+          tx.type === 'heist3d_fine'
         );
       }
       return true;

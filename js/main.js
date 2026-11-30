@@ -21,6 +21,8 @@ import {
   resolvePoliceEscape,
   resolveStreetRun,
   resolveTurfRaid,
+  settle3dHeistRun,
+  start3dHeistRun,
   startStreetRunStake,
   STREET_RACE_TRACK_MAP,
   syncBleeterFeed,
@@ -51,6 +53,7 @@ import { AssetsApp } from './components/apps/assets.js';
 import { BurnerApp } from './components/apps/burner.js';
 import { MapApp } from './components/apps/map.js';
 import { DarknetApp } from './components/apps/darknet.js';
+import { HeistsApp } from './components/apps/heists.js';
 import { ProfileApp } from './components/apps/profile.js';
 import { SettingsApp } from './components/apps/settings.js';
 
@@ -251,6 +254,8 @@ function boot() {
     }
   };
 
+  let activeHeistModal = null;
+
   const ctx = {
     getState: () => state,
     shell,
@@ -319,6 +324,81 @@ function boot() {
       });
       return { ok: true };
     },
+    launch3dHeist: async ({
+      contract,
+      difficulty = 'standard',
+      approach = 'tactical',
+      crewIds = [],
+      weaponId = 'pistol',
+      vehicleId = null,
+    }) => {
+      if (activeHeistModal && !activeHeistModal.closed) return { ok: false, error: 'already_open' };
+      const res = start3dHeistRun(state, { contract, difficulty }, Date.now());
+      if (!res.ok) return res;
+
+      const chosenVehicleId = vehicleId && state.ownedItems?.[vehicleId] ? vehicleId : null;
+      const vehicleItem = chosenVehicleId ? CATALOG_MAP[chosenVehicleId] : null;
+      const tuning = chosenVehicleId ? state.vehicleTuning?.[chosenVehicleId] || null : null;
+
+      try {
+        const { HeistModal } = await import('./heist/heistModal.js');
+        activeHeistModal = new HeistModal({
+          phoneFrameEl: shell.phoneFrame,
+          fxCanvas: fx,
+          onRunFinish: (payload) => {
+            const sRes = settle3dHeistRun(state, payload, Date.now());
+            ctx.persist();
+            shell.updateLiveIsland(state);
+            if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+              apps[shell.activeAppId].refresh();
+            }
+            ctx.handleProgression(sRes);
+            return sRes;
+          },
+          onAbortNoWebGL: (refundCents) => {
+            if (refundCents > 0) state.cashCents += refundCents;
+            if (state.heist3d?.contractCooldowns) {
+              delete state.heist3d.contractCooldowns[contract.id];
+            }
+            ctx.persist();
+            shell.updateLiveIsland(state);
+            if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+              apps[shell.activeAppId].refresh();
+            }
+          },
+          onLowPerf: () => {
+            lowPerfDetected = true;
+            if (shell.activeAppId === 'settings') apps.settings.refresh();
+          },
+        });
+
+        activeHeistModal.open({
+          contract,
+          difficulty,
+          approach,
+          crewIds,
+          weaponId,
+          vehicleItem,
+          tuning,
+          gearCostCents: res.gearCostCents,
+          aimAssist: state.settings.aimAssist !== false,
+          lang: state.settings.lang,
+        });
+
+        ctx.persist();
+        shell.updateLiveIsland(state);
+        return res;
+      } catch (err) {
+        console.error('3D Heist launch error:', err);
+        if (res.gearCostCents > 0) state.cashCents += res.gearCostCents;
+        if (state.heist3d?.contractCooldowns) {
+          delete state.heist3d.contractCooldowns[contract.id];
+        }
+        activeHeistModal?.close?.();
+        ctx.persist();
+        return { ok: false, error: 'launch_failed' };
+      }
+    },
     isLowPerfDetected: () => lowPerfDetected,
     getPwaInstall: () => ({
       isStandalone,
@@ -378,6 +458,7 @@ function boot() {
     burner: new BurnerApp(ctx),
     map: new MapApp(ctx),
     darknet: new DarknetApp(ctx),
+    heists: new HeistsApp(ctx),
     profile: new ProfileApp(ctx),
     settings: new SettingsApp(ctx),
   };
@@ -555,7 +636,11 @@ function boot() {
 
     shell.updateLiveIsland(state);
 
-    const hasFullscreenMiniGame = !raceModal.closed || !hackModal.closed || onboarding.isOpen;
+    const hasFullscreenMiniGame =
+      !raceModal.closed ||
+      !hackModal.closed ||
+      Boolean(activeHeistModal && !activeHeistModal.closed) ||
+      onboarding.isOpen;
     const activeEl = document.activeElement;
     const isEditingInput =
       Boolean(activeEl) &&

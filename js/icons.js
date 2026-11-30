@@ -35,6 +35,7 @@ const ICON_PATHS = {
   darknet: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2.5L7 15"/><path d="M13 15h4"/>',
   radio: '<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 18.5a9 9 0 0 1 0-13"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
   flame: '<path d="M12 2c1 4-2 6-2 9a4 4 0 0 0 8 0c0-3-2-5-2-7 3 2 5 5 5 9a9 9 0 1 1-18 0c0-4 3-7 9-11z"/>',
+  heists: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="11" cy="12" r="4"/><path d="M11 10v4"/><path d="M9 12h4"/><path d="M18 9v6"/>',
 
   // Commerce, Badges & Actions (23-45)
   star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
@@ -82,6 +83,7 @@ export const APP_DEFS = [
   { id: 'burner', icon: 'message', gradient: 'linear-gradient(135deg, #10b981, #06b6d4)' },
   { id: 'map', icon: 'map', gradient: 'linear-gradient(135deg, #f43f5e, #a855f7)' },
   { id: 'darknet', icon: 'darknet', gradient: 'linear-gradient(135deg, #f43f5e, #0f172a)' },
+  { id: 'heists', icon: 'heists', gradient: 'linear-gradient(135deg, #ff4d8d, #7c5cff)' },
   { id: 'profile', icon: 'profile', gradient: 'linear-gradient(135deg, #a855f7, #ec4899)' },
   { id: 'settings', icon: 'settings', gradient: 'linear-gradient(135deg, #64748b, #334155)' },
 ];

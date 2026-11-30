@@ -83,6 +83,15 @@ export class SettingsApp {
             <span class="switch-knob"></span>
           </button>
         </div>
+        <div class="glass-card setting-row">
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <div style="display:flex;align-items:center;gap:var(--sp-2)">${icon('heists', 18)}<span>${t(lang, 'settings.aimAssist')}</span></div>
+            <span class="text-muted" style="font-size:11px">${t(lang, 'settings.aimAssistDesc')}</span>
+          </div>
+          <button type="button" class="switch-btn ${s.aimAssist !== false ? 'is-on' : ''}" id="toggle-aim-assist" role="switch" aria-checked="${s.aimAssist !== false}" aria-label="${t(lang, 'settings.aimAssist')}">
+            <span class="switch-knob"></span>
+          </button>
+        </div>
         <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <span style="font-size:var(--text-sm)">${t(lang, 'settings.ringtone')}</span>
@@ -189,6 +198,13 @@ export class SettingsApp {
       s.haptics = !s.haptics;
       setHapticsEnabled(s.haptics);
       if (s.haptics) hapticSuccess();
+      this.ctx.persist();
+      this.refresh();
+    });
+
+    document.getElementById('toggle-aim-assist')?.addEventListener('click', () => {
+      playTap();
+      s.aimAssist = !(s.aimAssist !== false);
       this.ctx.persist();
       this.refresh();
     });

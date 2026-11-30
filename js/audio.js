@@ -18,6 +18,14 @@ export function setSoundEnabled(val) {
   enabled = Boolean(val);
 }
 
+export function isSoundEnabled() {
+  return enabled;
+}
+
+export function getSharedAudioContext() {
+  return enabled ? getCtx() : null;
+}
+
 function playTone({ freq = 440, endFreq = null, type = 'sine', duration = 0.08, gain = 0.08, delay = 0 }) {
   if (!enabled) return;
   const ac = getCtx();

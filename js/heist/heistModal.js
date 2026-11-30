@@ -1,0 +1,558 @@
+// Fullscreen 3D Heist Coordinator Modal inside #phone-frame
+// Orchestrates Stages 2-6, adaptive quality scaling, pause/resume, WebGL context loss, fallback UI, and strict GPU disposal.
+
+import { HEIST_WEAPONS } from './contracts.js';
+import {
+  HEIST_STAGES,
+  createHeistRunState,
+  isTerminalStage,
+  transitionHeistStage,
+} from './stateMachine.js';
+import { HeistWebGLRenderer } from './webgl/renderer.js';
+import { HeistCamera } from './webgl/camera.js';
+import { ParticlePool } from './particles.js';
+import { HeistInputController } from './input.js';
+import { HeistMusicLayer } from './audio.js';
+import { InfiltrationStage } from './stages/infiltrationStage.js';
+import { VaultStage } from './stages/vaultStage.js';
+import { ShootoutStage } from './stages/shootoutStage.js';
+import { EscapeStage } from './stages/escapeStage.js';
+import { formatMoney } from '../engine/money.js';
+import { icon } from '../icons.js';
+import { isReducedMotion } from '../motion.js';
+import { playFanfare, playTap } from '../audio.js';
+import { hapticLight, hapticSuccess } from '../haptics.js';
+import { t } from '../data/i18n.js';
+
+export class HeistModal {
+  constructor({ phoneFrameEl, fxCanvas, onRunFinish, onAbortNoWebGL, onLowPerf }) {
+    this.phoneFrameEl = phoneFrameEl;
+    this.fx = fxCanvas;
+    this.onRunFinish = onRunFinish;
+    this.onAbortNoWebGL = onAbortNoWebGL;
+    this.onLowPerf = onLowPerf;
+
+    this.rootEl = null;
+    this.renderer = null;
+    this.camera = null;
+    this.particles = null;
+    this.input = null;
+    this.music = null;
+    this.activeStage = null;
+    this.run = null;
+    this.rafId = null;
+    this.resizeObserver = null;
+    this.windowResizeFn = null;
+    this.closed = true;
+    this.paused = false;
+    this.titleCardTimer = 0;
+    this.lastFrameMs = 0;
+    this.slowAccumMs = 0;
+    this.adaptiveDropped = false;
+  }
+
+  open({
+    contract,
+    difficulty = 'standard',
+    approach = 'tactical',
+    crewIds = [],
+    weaponId = 'pistol',
+    vehicleItem = null,
+    tuning = null,
+    gearCostCents = 0,
+    aimAssist = true,
+    lang = 'hr',
+  }) {
+    this.close();
+    this.closed = false;
+    this.paused = false;
+    this.lang = lang;
+    this.contract = contract;
+    this.vehicleItem = vehicleItem;
+    this.tuning = tuning;
+    this.gearCostCents = gearCostCents;
+    this.aimAssist = Boolean(aimAssist);
+    this.slowAccumMs = 0;
+    this.adaptiveDropped = false;
+
+    this.run = createHeistRunState({
+      contract,
+      difficulty,
+      approach,
+      crewIds,
+      weaponId,
+      vehicleId: vehicleItem?.id || null,
+    });
+
+    this.rootEl = document.createElement('div');
+    this.rootEl.className = 'heist-modal';
+    this.rootEl.setAttribute('role', 'dialog');
+    this.rootEl.setAttribute('aria-modal', 'true');
+    this.rootEl.innerHTML = `
+      <div class="heist-stage" id="heist-stage">
+        <canvas class="heist-canvas" id="heist-canvas"></canvas>
+        <div class="heist-letterbox heist-letterbox-top" id="heist-lb-top"></div>
+        <div class="heist-letterbox heist-letterbox-bot" id="heist-lb-bot"></div>
+        <div class="heist-hurt-vignette is-hidden" id="heist-hurt-vignette">
+          <div class="heist-dmg-arrow" id="heist-dmg-arrow">▲</div>
+        </div>
+
+        <div class="heist-hud" id="heist-hud">
+          <div class="heist-hud-top">
+            <button type="button" class="btn btn-ghost tactile heist-pause-btn" id="heist-pause-btn" aria-label="Pause">
+              ${icon('close', 16)}
+            </button>
+            <div class="heist-hud-meta">
+              <div class="heist-stage-pill" id="heist-stage-pill"></div>
+              <div class="heist-objective" id="heist-objective"></div>
+            </div>
+            <div class="heist-metric-box num">
+              <span id="heist-metric-label" style="font-size:10px;opacity:0.75"></span>
+              <span id="heist-metric-val" style="font-size:12px;font-weight:700">100%</span>
+            </div>
+          </div>
+          <div class="heist-dial-bar is-hidden" id="heist-dial-bar">
+            <div class="heist-dial-zone" id="heist-dial-zone"></div>
+            <div class="heist-dial-needle" id="heist-dial-needle"></div>
+          </div>
+          <div class="heist-weapon-bar is-hidden" id="heist-weapon-bar">
+            <button type="button" class="chip chip-btn tactile" id="heist-weapon-btn"></button>
+            <span class="chip num" id="heist-ammo-pill" style="font-size:11px"></span>
+            <button type="button" class="chip chip-btn tactile" id="heist-reload-btn">${t(lang, 'heists.hud.reloadBtn')}</button>
+          </div>
+        </div>
+
+        <div class="heist-title-card is-hidden" id="heist-title-card">
+          <div class="heist-tc-eyebrow" id="heist-tc-eyebrow"></div>
+          <div class="heist-tc-title" id="heist-tc-title"></div>
+          <div class="heist-tc-sub" id="heist-tc-sub"></div>
+        </div>
+
+        <div class="heist-controls" id="heist-controls">
+          <div class="heist-stick" id="heist-move-stick" aria-label="Move">
+            <div class="heist-stick-knob" id="heist-move-knob"></div>
+          </div>
+          <div class="heist-action-col">
+            <button type="button" class="btn btn-primary tactile heist-act-btn" id="heist-primary-btn"></button>
+            <button type="button" class="btn btn-ghost tactile heist-act-btn" id="heist-special-btn"></button>
+          </div>
+          <div class="heist-stick is-aim" id="heist-aim-stick" aria-label="Aim & Fire">
+            <div class="heist-stick-knob" id="heist-aim-knob"></div>
+          </div>
+        </div>
+
+        <div class="heist-overlay-panel is-hidden" id="heist-pause-panel"></div>
+        <div class="heist-overlay-panel is-hidden" id="heist-payout-panel"></div>
+      </div>
+    `;
+
+    this.phoneFrameEl.appendChild(this.rootEl);
+
+    const stageEl = this.rootEl.querySelector('#heist-stage');
+    const canvas = this.rootEl.querySelector('#heist-canvas');
+    this.dom = {
+      stageEl,
+      canvas,
+      lbTop: this.rootEl.querySelector('#heist-lb-top'),
+      lbBot: this.rootEl.querySelector('#heist-lb-bot'),
+      hurtVignette: this.rootEl.querySelector('#heist-hurt-vignette'),
+      dmgArrow: this.rootEl.querySelector('#heist-dmg-arrow'),
+      stagePill: this.rootEl.querySelector('#heist-stage-pill'),
+      objective: this.rootEl.querySelector('#heist-objective'),
+      metricLabel: this.rootEl.querySelector('#heist-metric-label'),
+      metricVal: this.rootEl.querySelector('#heist-metric-val'),
+      dialBar: this.rootEl.querySelector('#heist-dial-bar'),
+      dialZone: this.rootEl.querySelector('#heist-dial-zone'),
+      dialNeedle: this.rootEl.querySelector('#heist-dial-needle'),
+      weaponBar: this.rootEl.querySelector('#heist-weapon-bar'),
+      weaponBtn: this.rootEl.querySelector('#heist-weapon-btn'),
+      ammoPill: this.rootEl.querySelector('#heist-ammo-pill'),
+      reloadBtn: this.rootEl.querySelector('#heist-reload-btn'),
+      titleCard: this.rootEl.querySelector('#heist-title-card'),
+      tcEyebrow: this.rootEl.querySelector('#heist-tc-eyebrow'),
+      tcTitle: this.rootEl.querySelector('#heist-tc-title'),
+      tcSub: this.rootEl.querySelector('#heist-tc-sub'),
+      primaryBtn: this.rootEl.querySelector('#heist-primary-btn'),
+      specialBtn: this.rootEl.querySelector('#heist-special-btn'),
+      aimStick: this.rootEl.querySelector('#heist-aim-stick'),
+      pausePanel: this.rootEl.querySelector('#heist-pause-panel'),
+      payoutPanel: this.rootEl.querySelector('#heist-payout-panel'),
+    };
+
+    this.renderer = new HeistWebGLRenderer(canvas, {
+      onContextLost: () => this._showPauseOverlay('context_lost'),
+      onContextRestored: () => {
+        if (!this.closed && this.paused) {
+          this.paused = false;
+          this.dom.pausePanel?.classList.add('is-hidden');
+        }
+      },
+    });
+
+    if (!this.renderer.supported) {
+      this._renderWebGLFallback();
+      return;
+    }
+
+    const reduced = isReducedMotion();
+    this.renderer.reducedEffects = reduced;
+    this.camera = new HeistCamera();
+    this.camera.setReducedMotion(reduced);
+    this.particles = new ParticlePool();
+    this.particles.setReducedDensity(reduced);
+    this.music = new HeistMusicLayer();
+    this.music.start();
+
+    const syncResize = () => {
+      if (this.closed || !this.renderer || !stageEl) return;
+      const r = stageEl.getBoundingClientRect();
+      this.renderer.resize(Math.max(240, r.width), Math.max(240, r.height));
+    };
+    this.windowResizeFn = syncResize;
+    window.addEventListener('resize', syncResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(syncResize);
+      this.resizeObserver.observe(stageEl);
+    }
+    syncResize();
+
+    this.input = new HeistInputController({
+      stageEl,
+      moveStickEl: this.rootEl.querySelector('#heist-move-stick'),
+      moveKnobEl: this.rootEl.querySelector('#heist-move-knob'),
+      aimStickEl: this.dom.aimStick,
+      aimKnobEl: this.rootEl.querySelector('#heist-aim-knob'),
+      onAction: (act) => this.activeStage?.onAction?.(act),
+      onTapAim: (nx, ny) => this.activeStage?.onTapAim?.(nx, ny),
+      onPause: () => {
+        if (!this.paused && !isTerminalStage(this.run.stage) && this.run.stage !== HEIST_STAGES.PAYOUT) {
+          this.togglePause(true);
+        }
+      },
+    });
+
+    this.rootEl.querySelector('#heist-pause-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticLight();
+      this.togglePause(true);
+    });
+    this.dom.primaryBtn?.addEventListener('click', () => {
+      const act = this.activeStage?.getHudState?.().primaryAction || 'primary';
+      this.activeStage?.onAction?.(act);
+    });
+    this.dom.specialBtn?.addEventListener('click', () => {
+      this.activeStage?.onAction?.('special');
+    });
+    this.dom.weaponBtn?.addEventListener('click', () => {
+      this.activeStage?.onAction?.('cycle_weapon');
+    });
+    this.dom.reloadBtn?.addEventListener('click', () => {
+      this.activeStage?.onAction?.('reload');
+    });
+
+    // Enter initial stage (INFILTRATION or SHOOTOUT if loud)
+    const firstStage = approach === 'loud' ? HEIST_STAGES.INFILTRATION : HEIST_STAGES.INFILTRATION;
+    this._enterStage(firstStage);
+
+    this.lastFrameMs = performance.now();
+    const tick = (nowMs) => {
+      if (this.closed) return;
+      const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+      const frameDeltaMs = nowMs - this.lastFrameMs;
+      this.lastFrameMs = nowMs;
+
+      // Adaptive performance monitor (>24ms for 1s)
+      if (!this.paused && !this.adaptiveDropped) {
+        if (frameDeltaMs > 24) {
+          this.slowAccumMs += frameDeltaMs;
+          if (this.slowAccumMs >= 1000) {
+            this.adaptiveDropped = true;
+            this.renderer.renderScale = 0.78;
+            this.particles.setReducedDensity(true);
+            syncResize();
+            if (this.onLowPerf) this.onLowPerf();
+          }
+        } else {
+          this.slowAccumMs = Math.max(0, this.slowAccumMs - frameDeltaMs * 0.5);
+        }
+      }
+
+      if (!this.paused && this.activeStage && !this.renderer.contextLost) {
+        const dt = this.camera.stepEffects(rawDt);
+        if (this.titleCardTimer > 0) {
+          this.titleCardTimer = Math.max(0, this.titleCardTimer - rawDt);
+          if (this.titleCardTimer <= 0) {
+            this.dom.titleCard?.classList.add('is-hidden');
+            this.dom.lbTop?.classList.remove('is-open');
+            this.dom.lbBot?.classList.remove('is-open');
+          }
+        }
+
+        if (dt > 0) {
+          const outcome = this.activeStage.update(dt, this.input);
+          this.particles.step(dt);
+          if (outcome && outcome.done) {
+            this._handleStageOutcome(outcome);
+          }
+        }
+
+        if (this.activeStage && this.renderer.beginFrame(this.camera)) {
+          this.activeStage.render(this.renderer);
+          this._renderParticles();
+        }
+        this._syncHud();
+      }
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  _renderParticles() {
+    const items = this.particles.items;
+    for (let i = 0; i < items.length; i++) {
+      const p = items[i];
+      if (!p.active) continue;
+      const a = Math.max(0, p.life / p.maxLife);
+      const rgbHex = `#${Math.round(p.r * 255).toString(16).padStart(2, '0')}${Math.round(p.g * 255).toString(16).padStart(2, '0')}${Math.round(p.b * 255).toString(16).padStart(2, '0')}`;
+      this.renderer.drawMesh('box', {
+        x: p.x, y: p.y, z: p.z,
+        rx: p.rx, ry: p.ry, rz: p.rz,
+        sx: p.size * a, sy: p.size * a, sz: p.size * a,
+        color: rgbHex,
+        emissive: rgbHex,
+        emissiveMult: p.kind === 1 ? 1.1 : 0.3,
+        alpha: a,
+      });
+    }
+  }
+
+  _showTitleCard(stageKey) {
+    const dur = isReducedMotion() ? 0.85 : 1.45;
+    this.titleCardTimer = dur;
+    if (this.dom.tcEyebrow) this.dom.tcEyebrow.textContent = t(this.lang, `heists.contracts.${this.contract.baseContractId || this.contract.id}.name`);
+    if (this.dom.tcTitle) this.dom.tcTitle.textContent = t(this.lang, `heists.stages.${stageKey}`);
+    if (this.dom.tcSub) this.dom.tcSub.textContent = t(this.lang, `heists.stageBrief.${stageKey}`);
+    this.dom.titleCard?.classList.remove('is-hidden');
+    if (!isReducedMotion()) {
+      this.dom.lbTop?.classList.add('is-open');
+      this.dom.lbBot?.classList.add('is-open');
+    }
+  }
+
+  _enterStage(stageName, payload = {}) {
+    const tr = transitionHeistStage(this.run, stageName, payload);
+    if (!tr.ok) return;
+
+    this.particles.reset();
+
+    if (stageName === HEIST_STAGES.INFILTRATION) {
+      this.activeStage = new InfiltrationStage({
+        contract: this.contract, run: this.run, lang: this.lang,
+        camera: this.camera, particles: this.particles, music: this.music,
+      });
+      this._showTitleCard('INFILTRATION');
+    } else if (stageName === HEIST_STAGES.VAULT) {
+      this.activeStage = new VaultStage({
+        contract: this.contract, run: this.run, lang: this.lang,
+        camera: this.camera, particles: this.particles, music: this.music,
+      });
+      this._showTitleCard('VAULT');
+    } else if (stageName === HEIST_STAGES.SHOOTOUT) {
+      this.activeStage = new ShootoutStage({
+        contract: this.contract, run: this.run, lang: this.lang,
+        camera: this.camera, particles: this.particles, music: this.music,
+        aimAssist: this.aimAssist, reducedMotion: isReducedMotion(),
+      });
+      this._showTitleCard('SHOOTOUT');
+    } else if (stageName === HEIST_STAGES.ESCAPE) {
+      this.activeStage = new EscapeStage({
+        contract: this.contract, run: this.run,
+        vehicleItem: this.vehicleItem, tuning: this.tuning,
+        lang: this.lang, camera: this.camera, particles: this.particles, music: this.music,
+      });
+      this._showTitleCard('ESCAPE');
+    } else if (stageName === HEIST_STAGES.PAYOUT) {
+      this.activeStage = null;
+      this._finishAndShowPayout(true);
+    }
+  }
+
+  _handleStageOutcome(outcome) {
+    if (outcome.failed) {
+      transitionHeistStage(this.run, HEIST_STAGES.FAILED, { reason: outcome.reason });
+      this.activeStage = null;
+      this._finishAndShowPayout(false);
+      return;
+    }
+    this._enterStage(outcome.nextStage, outcome);
+  }
+
+  _syncHud() {
+    if (!this.activeStage) return;
+    const h = this.activeStage.getHudState();
+    if (this.dom.stagePill) this.dom.stagePill.textContent = h.stageLabel;
+    if (this.dom.objective) this.dom.objective.textContent = h.objectiveText;
+    if (this.dom.metricLabel) this.dom.metricLabel.textContent = h.topMetricLabel;
+    if (this.dom.metricVal) {
+      this.dom.metricVal.textContent = `${h.topMetricPct}%`;
+      this.dom.metricVal.className = h.alertDanger ? 'text-neg' : 'text-accent-2';
+    }
+    if (this.dom.primaryBtn) this.dom.primaryBtn.textContent = h.primaryLabel;
+    if (this.dom.specialBtn) {
+      this.dom.specialBtn.textContent = h.specialLabel;
+      this.dom.specialBtn.disabled = Boolean(h.specialDisabled);
+    }
+    this.dom.aimStick?.classList.toggle('is-hidden', !h.showAimStick);
+    this.dom.weaponBar?.classList.toggle('is-hidden', !h.showWeaponBar);
+    if (h.showWeaponBar && this.dom.weaponBtn && this.dom.ammoPill) {
+      this.dom.weaponBtn.textContent = t(this.lang, `heists.weapons.${h.weaponId}`);
+      this.dom.ammoPill.textContent = h.ammoText;
+    }
+    if (this.dom.dialBar) {
+      this.dom.dialBar.classList.toggle('is-hidden', !h.vaultDial);
+      if (h.vaultDial && this.dom.dialZone && this.dom.dialNeedle) {
+        const left = Math.max(0, h.vaultDial.targetPct - h.vaultDial.tolPct);
+        const width = Math.min(100 - left, h.vaultDial.tolPct * 2);
+        this.dom.dialZone.style.transform = `translate3d(${left}%, 0, 0) scaleX(${(width / 100).toFixed(3)})`;
+        this.dom.dialNeedle.style.transform = `translate3d(${h.vaultDial.needlePct * 2.2}px, 0, 0)`;
+      }
+    }
+    if (this.dom.hurtVignette) {
+      this.dom.hurtVignette.classList.toggle('is-hidden', !h.hurtPulse);
+      if (h.hurtPulse && this.dom.dmgArrow) {
+        const deg = Math.round(((h.hurtAngleRad || 0) * 180) / Math.PI);
+        this.dom.dmgArrow.style.transform = `rotate(${deg}deg)`;
+      }
+    }
+  }
+
+  togglePause(force = null) {
+    if (this.closed) return;
+    this.paused = force === null ? !this.paused : Boolean(force);
+    if (this.paused) {
+      this._showPauseOverlay('paused');
+    } else {
+      this.dom.pausePanel?.classList.add('is-hidden');
+      this.lastFrameMs = performance.now();
+    }
+  }
+
+  _showPauseOverlay(mode = 'paused') {
+    if (!this.dom.pausePanel) return;
+    const isLost = mode === 'context_lost';
+    this.paused = true;
+    this.dom.pausePanel.classList.remove('is-hidden');
+    this.dom.pausePanel.innerHTML = `
+      <div class="glass-card-raised heist-card-dialog">
+        <h2 style="margin:0;font-size:var(--text-xl)">${isLost ? t(this.lang, 'heists.ui.contextLost') : t(this.lang, 'heists.ui.pausedTitle')}</h2>
+        <p class="text-muted" style="margin:0;font-size:var(--text-xs)">${isLost ? t(this.lang, 'heists.ui.contextLostSub') : t(this.lang, 'heists.ui.pausedSub')}</p>
+        ${!isLost ? `<button type="button" class="btn btn-primary tactile" id="heist-resume-btn">${t(this.lang, 'heists.ui.resumeBtn')}</button>` : ''}
+        <button type="button" class="btn btn-danger-outline tactile" id="heist-abort-btn">${t(this.lang, 'heists.ui.abortBtn')}</button>
+      </div>
+    `;
+    this.dom.pausePanel.querySelector('#heist-resume-btn')?.addEventListener('click', () => {
+      playTap();
+      this.togglePause(false);
+    });
+    this.dom.pausePanel.querySelector('#heist-abort-btn')?.addEventListener('click', () => {
+      playTap();
+      transitionHeistStage(this.run, HEIST_STAGES.ABORTED, {});
+      this._finishAndShowPayout(false, true);
+    });
+  }
+
+  _renderWebGLFallback() {
+    if (!this.dom.payoutPanel) return;
+    this.dom.payoutPanel.classList.remove('is-hidden');
+    this.dom.payoutPanel.innerHTML = `
+      <div class="glass-card-raised heist-card-dialog">
+        <h2 style="margin:0;font-size:var(--text-lg)">${t(this.lang, 'heists.ui.noWebglTitle')}</h2>
+        <p class="text-muted" style="margin:0;font-size:var(--text-xs)">${t(this.lang, 'heists.ui.noWebglSub')}</p>
+        <button type="button" class="btn btn-primary tactile" id="heist-nowebgl-close">${t(this.lang, 'common.close')}</button>
+      </div>
+    `;
+    this.dom.payoutPanel.querySelector('#heist-nowebgl-close')?.addEventListener('click', () => {
+      if (this.onAbortNoWebGL) this.onAbortNoWebGL(this.gearCostCents);
+      this.close();
+    });
+  }
+
+  _finishAndShowPayout(won, aborted = false) {
+    this.music?.stop();
+    if (won) {
+      transitionHeistStage(this.run, HEIST_STAGES.COMPLETED);
+      playFanfare();
+      hapticSuccess();
+    }
+    const result = this.onRunFinish
+      ? this.onRunFinish({ run: this.run, contract: this.contract, gearCostCents: this.gearCostCents, won, aborted })
+      : null;
+
+    if (aborted || !result || !this.dom.payoutPanel) {
+      this.close();
+      return;
+    }
+
+    const p = result.payout;
+    const lang = this.lang;
+    this.dom.payoutPanel.classList.remove('is-hidden');
+    this.dom.payoutPanel.innerHTML = `
+      <div class="glass-card-raised heist-card-dialog">
+        <div class="heist-rank-badge">${p.tierRank}</div>
+        <h2 style="margin:0;font-size:var(--text-xl);color:${won ? 'var(--positive)' : 'var(--negative)'}">
+          ${won ? t(lang, 'heists.payout.successTitle') : t(lang, 'heists.payout.failTitle')}
+        </h2>
+        <div class="heist-breakdown num">
+          <div><span>${t(lang, 'heists.payout.grossTake')}</span><span class="text-pos">+${formatMoney(p.grossTakeCents, lang)}</span></div>
+          ${p.sideLootCents > 0 ? `<div><span>${t(lang, 'heists.payout.sideLoot')}</span><span class="text-accent-2">+${formatMoney(p.sideLootCents, lang)}</span></div>` : ''}
+          ${p.crewCutsCents > 0 ? `<div><span>${t(lang, 'heists.payout.crewCuts')}</span><span class="text-neg">-${formatMoney(p.crewCutsCents, lang)}</span></div>` : ''}
+          <div><span>${t(lang, 'heists.payout.gearCost')}</span><span class="text-neg">-${formatMoney(p.gearCostCents, lang)}</span></div>
+          ${p.fineCents > 0 ? `<div><span>${t(lang, 'heists.payout.bailFine')}</span><span class="text-neg">-${formatMoney(p.fineCents, lang)}</span></div>` : ''}
+          <div class="heist-breakdown-total">
+            <span>${t(lang, 'heists.payout.netProfit')}</span>
+            <span class="${p.netPayoutCents >= 0 ? 'text-pos' : 'text-neg'}">${formatMoney(p.netPayoutCents, lang, { signed: true })}</span>
+          </div>
+        </div>
+        <div class="text-muted num" style="font-size:11px">
+          ${t(lang, 'heists.payout.scoreLine', { score: p.score, combo: this.run.stageMetrics.shootout.maxCombo, ragdolls: this.run.stageMetrics.shootout.ragdollsSpawned })}
+        </div>
+        ${result.bazaarUnlockedId ? `<div class="chip text-accent-2" style="font-size:11px">${t(lang, 'heists.payout.bazaarUnlocked', { item: t(lang, `items.${result.bazaarUnlockedId}.name`) })}</div>` : ''}
+        <button type="button" class="btn btn-primary tactile" id="heist-payout-done-btn">${t(lang, 'common.done')}</button>
+      </div>
+    `;
+    this.dom.payoutPanel.querySelector('#heist-payout-done-btn')?.addEventListener('click', () => {
+      playTap();
+      this.close();
+    });
+  }
+
+  close() {
+    if (this.closed && !this.rootEl) return;
+    this.closed = true;
+    this.paused = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.windowResizeFn) {
+      window.removeEventListener('resize', this.windowResizeFn);
+      this.windowResizeFn = null;
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+    this.music?.stop();
+    this.music = null;
+    this.input?.dispose();
+    this.input = null;
+    this.renderer?.dispose();
+    this.renderer = null;
+    this.activeStage = null;
+    if (this.rootEl) {
+      this.rootEl.remove();
+      this.rootEl = null;
+    }
+  }
+}

@@ -1,0 +1,412 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  CONTRACT_COOLDOWN_MS,
+  HEIST_CONTRACTS,
+  generateDailyContract,
+  getCalendarDayNumber,
+  getContractCooldownRemainingMs,
+  getContractRepeatCountToday,
+  getDiminishingReturnsMult,
+} from '../js/heist/contracts.js';
+import {
+  HEIST_STAGES,
+  createHeistRunState,
+  transitionHeistStage,
+  isTerminalStage,
+} from '../js/heist/stateMachine.js';
+import {
+  calculateHeistEntryCostCents,
+  calculateHeistPayout,
+  getNetWorthPayoutCapCents,
+} from '../js/heist/payout.js';
+import {
+  ENEMY_ARCHETYPES,
+  LEGAL_AI_ACTIONS,
+  createEnemyAgent,
+  decideEnemyAction,
+} from '../js/heist/ai.js';
+import {
+  JOINT,
+  JOINT_COUNT,
+  RAGDOLL_MAX_SUBSTEPS,
+  RAGDOLL_POOL_SIZE,
+  RagdollPool,
+  applyBlastImpulse,
+  applyPointImpulse,
+  getMaxBoneLengthError,
+  getRagdollKineticEnergy,
+} from '../js/heist/ragdoll.js';
+
+test('H1: daily heist contract is deterministic per saveSeed and calendar day', () => {
+  const dayMs1 = 1_750_000_000_000;
+  const dayMs2 = dayMs1 + 86_400_000;
+
+  const d1a = generateDailyContract(424242, dayMs1);
+  const d1b = generateDailyContract(424242, dayMs1 + 3600_000); // same UTC day
+  const d2 = generateDailyContract(424242, dayMs2);
+  const dOtherSeed = generateDailyContract(999999, dayMs1);
+
+  assert.equal(d1a.id, d1b.id);
+  assert.equal(d1a.dailySeed, d1b.dailySeed);
+  assert.equal(d1a.modifier.id, d1b.modifier.id);
+  assert.notEqual(d1a.dayNumber, d2.dayNumber);
+  assert.notEqual(d1a.dailySeed, dOtherSeed.dailySeed);
+  assert.equal(d1a.isDaily, true);
+  assert.equal(Number.isInteger(d1a.baseTakeCents), true);
+});
+
+test('H1: heist stage state machine enforces valid progression and prevents skipping', () => {
+  const contract = HEIST_CONTRACTS[0];
+  const run = createHeistRunState({
+    contract,
+    difficulty: 'standard',
+    approach: 'stealth',
+    crewIds: ['ghost', 'driller'],
+    weaponId: 'pistol',
+  });
+
+  assert.equal(run.stage, HEIST_STAGES.PLANNING);
+
+  // Cannot skip directly to VAULT or PAYOUT from PLANNING
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.VAULT).ok, false);
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.PAYOUT).ok, false);
+
+  // PLANNING -> INFILTRATION
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.INFILTRATION).ok, true);
+
+  // In stealth mode without forcedBreach, cannot skip VAULT straight to SHOOTOUT
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.SHOOTOUT).ok, false);
+
+  // INFILTRATION -> VAULT -> SHOOTOUT -> ESCAPE -> PAYOUT -> COMPLETED
+  assert.equal(
+    transitionHeistStage(run, HEIST_STAGES.VAULT, { metrics: { ghost: true, terminalsHacked: 1 } }).ok,
+    true
+  );
+  assert.equal(
+    transitionHeistStage(run, HEIST_STAGES.SHOOTOUT, { metrics: { cracked: true, bonusLootCount: 2 } }).ok,
+    true
+  );
+  // Cannot move to ESCAPE unless shootoutCleared is true
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.ESCAPE, { shootoutCleared: false }).ok, false);
+  assert.equal(
+    transitionHeistStage(run, HEIST_STAGES.ESCAPE, { shootoutCleared: true, metrics: { kills: 14, maxCombo: 7 } }).ok,
+    true
+  );
+  assert.equal(
+    transitionHeistStage(run, HEIST_STAGES.PAYOUT, { escaped: true, metrics: { escaped: true, cashPickedCents: 400_000 } }).ok,
+    true
+  );
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.COMPLETED).ok, true);
+  assert.equal(isTerminalStage(run.stage), true);
+  assert.equal(transitionHeistStage(run, HEIST_STAGES.PLANNING).ok, false);
+});
+
+test('H1: payout math scales cleanly in integer cents with anti-exploit cooldowns, diminishing returns, and negative clock clamp', () => {
+  const now = 1_750_000_000_000;
+  const contract = HEIST_CONTRACTS[0]; // Rialto Vault (mid-tier $125k-$260k)
+  const run = createHeistRunState({
+    contract,
+    difficulty: 'veteran',
+    approach: 'tactical',
+    crewIds: ['ghost', 'enforcer'], // 8% + 12% = 20% crew cut
+  });
+  run.stageMetrics.infiltration = { ghost: true, alarmTriggered: false, bonusCents: 200_000 };
+  run.stageMetrics.vault = { cracked: true, bonusLootCount: 2 };
+  run.stageMetrics.shootout = { cleared: true, maxCombo: 6, headshots: 5, damageTaken: 30, styleScore: 3200 };
+  run.stageMetrics.escape = { escaped: true, cashPickedCents: 300_000, nearMisses: 3 };
+
+  const gearCost = calculateHeistEntryCostCents(contract, 'veteran');
+  const winPayout = calculateHeistPayout({
+    contract,
+    run,
+    netWorthCents: 50_000_000, // $500k NW
+    repeatCount: 0,
+    prestigeCount: 0,
+    gearCostCents: gearCost,
+    won: true,
+  });
+
+  assert.equal(winPayout.won, true);
+  assert.equal(Number.isInteger(winPayout.grossTakeCents), true);
+  assert.equal(Number.isInteger(winPayout.crewCutsCents), true);
+  assert.equal(Number.isInteger(winPayout.bankCreditCents), true);
+  assert.equal(winPayout.bankCreditCents, winPayout.grossTakeCents - winPayout.crewCutsCents);
+  assert.equal(winPayout.grossTakeCents <= getNetWorthPayoutCapCents(contract, 50_000_000), true);
+  assert.equal(winPayout.ghostRun, true);
+
+  // Diminishing returns lowers payout on repeated clears of same contract
+  const repeatPayout = calculateHeistPayout({
+    contract,
+    run,
+    netWorthCents: 50_000_000,
+    repeatCount: 3,
+    prestigeCount: 0,
+    gearCostCents: gearCost,
+    won: true,
+  });
+  assert.equal(repeatPayout.diminishingMult, 0.5);
+  assert.equal(repeatPayout.grossTakeCents < winPayout.grossTakeCents, true);
+
+  // Defeat gives 0 bank credit & positive bail fine
+  const losePayout = calculateHeistPayout({
+    contract,
+    run,
+    netWorthCents: 50_000_000,
+    repeatCount: 0,
+    gearCostCents: gearCost,
+    won: false,
+  });
+  assert.equal(losePayout.won, false);
+  assert.equal(losePayout.bankCreditCents, 0);
+  assert.equal(losePayout.fineCents > 0, true);
+
+  // Negative clock delta clamps to 0 elapsed -> full cooldown remains
+  const heistState = {
+    contractCooldowns: { [contract.id]: now },
+    repeatCounts: { [contract.id]: { day: getCalendarDayNumber(now), count: 2 } },
+  };
+  assert.equal(getContractCooldownRemainingMs(heistState, contract.id, now - 50_000), CONTRACT_COOLDOWN_MS);
+  assert.equal(getContractCooldownRemainingMs(heistState, contract.id, now + CONTRACT_COOLDOWN_MS + 1), 0);
+  assert.equal(getContractRepeatCountToday(heistState, contract.id, now), 2);
+  assert.equal(getContractRepeatCountToday(heistState, contract.id, now + 86_400_000), 0);
+  assert.equal(getDiminishingReturnsMult(0), 1.0);
+  assert.equal(getDiminishingReturnsMult(10), 0.5);
+});
+
+test('H1: enemy AI covers >=4 archetypes, selects only legal actions, and never deadlocks', () => {
+  const archetypes = ['rusher', 'flanker', 'shield', 'sniper', 'apc_boss'];
+  for (const a of archetypes) {
+    assert.ok(ENEMY_ARCHETYPES[a], `Missing archetype ${a}`);
+  }
+
+  const coverNodes = [
+    { x: 4, z: 5, halfW: 1.2, halfD: 0.6, height: 1.2, hp: 100 },
+    { x: -5, z: 7, halfW: 1.2, halfD: 0.6, height: 1.2, hp: 100 },
+  ];
+  const playerPos = { x: 0, z: -8 };
+
+  for (let idx = 0; idx < archetypes.length; idx++) {
+    const agent = createEnemyAgent({ id: idx + 1, archetypeId: archetypes[idx], x: 3, z: 12 });
+    for (let step = 0; step < 180; step++) {
+      const dec = decideEnemyAction(agent, playerPos, coverNodes, 1 / 60, step % 3 === 0);
+      assert.equal(LEGAL_AI_ACTIONS.includes(dec.action), true);
+      assert.equal(Number.isFinite(dec.moveDirX), true);
+      assert.equal(Number.isFinite(dec.moveDirZ), true);
+    }
+    assert.equal(agent.stuckTicks < 75, true);
+  }
+});
+
+test('H1: pure Verlet ragdoll solver preserves bone lengths, settles to sleep, handles AABB + blast impulses, and caps pool at 12', () => {
+  const pool = new RagdollPool(RAGDOLL_POOL_SIZE);
+  const colliders = [{ x: 0, y: 0, z: 2, halfW: 1.5, halfD: 0.8, height: 1.4, hp: 100 }];
+
+  // Spawn 15 bodies -> active count must cap at 12 and totalSpawned == 15
+  for (let i = 0; i < 15; i++) {
+    const b = pool.spawn({
+      x: (i % 4) * 2 - 3,
+      y: 0,
+      z: Math.floor(i / 4) * 2 - 2,
+      hitPoint: { x: (i % 4) * 2 - 3, y: 1.65, z: Math.floor(i / 4) * 2 - 2 },
+      impulse: { x: 4, y: 2, z: 9 },
+    });
+    assert.equal(b.pos.length, JOINT_COUNT * 3);
+  }
+  assert.equal(pool.getActiveCount(), 12);
+  assert.equal(pool.totalSpawned, 15);
+
+  // Step simulation and verify catch-up cap & solver stability
+  const substepsLargeDt = pool.step(0.5, colliders); // huge lag spike
+  assert.equal(substepsLargeDt, RAGDOLL_MAX_SUBSTEPS);
+
+  for (let i = 0; i < 240; i++) {
+    pool.step(1 / 60, colliders);
+  }
+
+  for (const body of pool.bodies) {
+    assert.equal(body.active, true);
+    assert.equal(getMaxBoneLengthError(body) < 0.08, true, 'Bone constraints stayed within tolerance');
+    for (let j = 0; j < JOINT_COUNT; j++) {
+      const y = body.pos[j * 3 + 1];
+      assert.equal(Number.isFinite(y), true);
+      assert.equal(y >= body.radii[j] - 0.001, true, 'Joint stayed above ground plane');
+    }
+  }
+
+  // Test sleep convergence on isolated ragdoll
+  pool.reset();
+  const solo = pool.spawn({ x: 0, y: 0, z: 0 });
+  for (let i = 0; i < 240; i++) {
+    pool.step(1 / 60, []);
+  }
+  assert.equal(solo.sleeping, true);
+  assert.equal(getRagdollKineticEnergy(solo) < 0.01, true);
+
+  // Post-collapse hit wakes ragdoll with directional velocity at hit joint
+  const headBeforeZ = solo.pos[JOINT.HEAD * 3 + 2];
+  applyPointImpulse(
+    solo,
+    { x: solo.pos[JOINT.HEAD * 3], y: solo.pos[JOINT.HEAD * 3 + 1], z: headBeforeZ },
+    { x: 0, y: 4, z: 16 },
+    0.75
+  );
+  assert.equal(solo.sleeping, false);
+  pool.step(1 / 60, []);
+  assert.equal(solo.pos[JOINT.HEAD * 3 + 2] > headBeforeZ, true);
+
+  // Blast impulse pushes nearby sleeping body outward/upward without NaN or infinite energy
+  for (let i = 0; i < 240; i++) pool.step(1 / 60, []);
+  const pelvisZBefore = solo.pos[JOINT.PELVIS * 3 + 2];
+  applyBlastImpulse(solo, { x: solo.pos[JOINT.PELVIS * 3], y: 0.2, z: pelvisZBefore - 2.0 }, 18, 7.5);
+  assert.equal(solo.sleeping, false);
+  pool.step(1 / 60, []);
+  assert.equal(solo.pos[JOINT.PELVIS * 3 + 2] > pelvisZBefore, true);
+  assert.equal(getRagdollKineticEnergy(solo) < 8000, true);
+});
+
+import {
+  SAVE_SCHEMA_VERSION,
+  createInitialState,
+  migrateSaveState,
+  parseAndValidateSaveJson,
+} from '../js/engine/state.js';
+import {
+  buyCatalogItem,
+  hireHeistSpecialist,
+  start3dHeistRun,
+  settle3dHeistRun,
+} from '../js/engine/economy.js';
+import { ParticlePool } from '../js/heist/particles.js';
+
+test('H5: save schema v3 migrates v2 saves cleanly and strictly validates heist3d imports', () => {
+  assert.equal(SAVE_SCHEMA_VERSION, 3);
+  const s3 = createInitialState(777, 1_750_000_000_000);
+  assert.equal(s3.schemaVersion, 3);
+  assert.equal(s3.settings.aimAssist, true);
+  assert.ok(s3.heist3d && typeof s3.heist3d === 'object');
+
+  // Simulate v2 save lacking heist3d & settings.aimAssist
+  const v2 = createInitialState(555, 1_750_000_000_000);
+  v2.schemaVersion = 2;
+  v2.cashCents = 12_345_600;
+  delete v2.heist3d;
+  delete v2.settings.aimAssist;
+
+  const migrated = migrateSaveState(v2);
+  assert.equal(migrated.schemaVersion, 3);
+  assert.equal(migrated.cashCents, 12_345_600);
+  assert.equal(migrated.settings.aimAssist, true);
+  assert.equal(migrated.heist3d.bestScore, 0);
+
+  // Round-trip export/import valid
+  const okImport = parseAndValidateSaveJson(JSON.stringify(migrated));
+  assert.equal(okImport.ok, true);
+  assert.equal(okImport.state.cashCents, 12_345_600);
+
+  // Invalid heist3d fields rejected
+  const badSave = structuredClone(migrated);
+  badSave.heist3d.bestScore = -100;
+  assert.equal(parseAndValidateSaveJson(JSON.stringify(badSave)).ok, false);
+});
+
+test('H5: 3D heist crew hire, start fee, win/loss ledger settlement, Bazaar lock, and achievements work atomically', () => {
+  const now = 1_750_000_000_000;
+  const state = createInitialState(888, now);
+  state.cashCents = 150_000_000; // $1,500,000
+
+  // Locked Bazaar reward cannot be purchased before clearing its contract
+  const lockedBuy = buyCatalogItem(state, 'gear-neon-rig', now);
+  assert.equal(lockedBuy.ok, false);
+  assert.equal(lockedBuy.error, 'heist_locked');
+
+  // Hire all 4 specialists -> unlocks heist3d_crew_full
+  for (const cid of ['ghost', 'driller', 'enforcer', 'driver']) {
+    const hRes = hireHeistSpecialist(state, cid, now);
+    assert.equal(hRes.ok, true);
+  }
+  assert.equal(Boolean(state.achievements.heist3d_crew_full), true);
+
+  // Launch Daily Contract
+  const daily = generateDailyContract(state.saveSeed, now);
+  const startRes = start3dHeistRun(state, { contract: daily, difficulty: 'standard' }, now);
+  assert.equal(startRes.ok, true);
+
+  // Cannot immediately relaunch same contract during cooldown
+  const cdRes = start3dHeistRun(state, { contract: daily, difficulty: 'standard' }, now + 5000);
+  assert.equal(cdRes.ok, false);
+  assert.equal(cdRes.error, 'cooldown');
+
+  // Complete full run with ghost + 8x combo + ragdolls
+  const run = createHeistRunState({
+    contract: daily,
+    difficulty: 'standard',
+    approach: 'stealth',
+    crewIds: ['ghost', 'driller'],
+  });
+  run.stageMetrics.infiltration = { ghost: true, alarmTriggered: false, bonusCents: 100_000 };
+  run.stageMetrics.vault = { cracked: true, bonusLootCount: 2 };
+  run.stageMetrics.shootout = { cleared: true, maxCombo: 8, headshots: 6, damageTaken: 20, styleScore: 4500, ragdollsSpawned: 52 };
+  run.stageMetrics.escape = { escaped: true, cashPickedCents: 250_000, nearMisses: 2 };
+
+  const settleWin = settle3dHeistRun(
+    state,
+    { run, contract: daily, gearCostCents: startRes.gearCostCents, won: true, aborted: false },
+    now + 60_000
+  );
+  assert.equal(settleWin.ok, true);
+  assert.equal(settleWin.won, true);
+  assert.equal(state.heist3d.heists3dCompleted, 1);
+  assert.equal(state.heist3d.ghostRuns, 1);
+  assert.equal(Boolean(state.achievements.heist3d_first), true);
+  assert.equal(Boolean(state.achievements.heist3d_ghost), true);
+  assert.equal(Boolean(state.achievements.heist3d_combo_8), true);
+  assert.equal(Boolean(state.achievements.heist3d_daily), true);
+  assert.equal(Boolean(state.achievements.heist3d_ragdoll_50), true);
+
+  // Contract reward unlocked in Bazaar and can now be purchased
+  if (daily.bazaarUnlockId) {
+    assert.equal(Boolean(state.heist3d.unlockedRewards[daily.bazaarUnlockId]), true);
+    state.cashCents = 60_000_000_000; // $600M covers even Apex Legacy trophy
+    const unlockedBuy = buyCatalogItem(state, daily.bazaarUnlockId, now + 61_000);
+    assert.equal(unlockedBuy.ok, true);
+  }
+
+  // Defeat bail fine never drives cash negative
+  const broke = createInitialState(999, now);
+  broke.cashCents = 10_000; // $100
+  const loseRun = createHeistRunState({ contract: HEIST_CONTRACTS[0], difficulty: 'standard' });
+  const settleLose = settle3dHeistRun(
+    broke,
+    { run: loseRun, contract: HEIST_CONTRACTS[0], gearCostCents: 0, won: false, aborted: false },
+    now
+  );
+  assert.equal(settleLose.ok, true);
+  assert.equal(broke.cashCents >= 0, true);
+  assert.equal(settleLose.payout.fineCents <= 10_000, true);
+});
+
+test('H6: ragdoll and particle pools support 20 consecutive mount/reset cycles cleanly', () => {
+  const ragPool = new RagdollPool(RAGDOLL_POOL_SIZE);
+  const partPool = new ParticlePool(120);
+
+  for (let cycle = 0; cycle < 20; cycle++) {
+    ragPool.reset();
+    partPool.reset();
+    for (let i = 0; i < 16; i++) {
+      ragPool.spawn({ x: i - 8, y: 0, z: 2, impulse: { x: 2, y: 3, z: 5 } });
+      partPool.spawnBurst(0, 1, 0, '#ff4d8d', 12, { speed: 6, life: 0.4 });
+    }
+    ragPool.step(1 / 60, []);
+    partPool.step(1 / 60);
+    assert.equal(ragPool.getActiveCount(), RAGDOLL_POOL_SIZE);
+    assert.equal(partPool.items.length, 120);
+  }
+
+  ragPool.reset();
+  partPool.reset();
+  assert.equal(ragPool.getActiveCount(), 0);
+  assert.equal(partPool.items.some((p) => p.active), false);
+});
+

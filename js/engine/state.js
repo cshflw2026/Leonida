@@ -3,7 +3,7 @@
 import { STARTING_CASH_CENTS } from './money.js';
 import { createMarketState, advanceMarketTicks } from './market.js';
 
-export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_SCHEMA_VERSION = 3;
 export const APP_VERSION = '2.0.0';
 export const WARMUP_TICKS = 1200; // ~5 hours of 15s ticks so 1H/1D charts start rich
 
@@ -95,10 +95,25 @@ export function createInitialState(seed, nowMs = Date.now()) {
     ledger: [],
     netWorthHistory: [{ ts: nowMs, value: STARTING_CASH_CENTS }],
     market,
+    heist3d: {
+      hiredCrew: {},
+      completedContracts: {},
+      contractCooldowns: {},
+      repeatCounts: {},
+      unlockedRewards: {},
+      bestScore: 0,
+      longestCombo: 0,
+      ghostRuns: 0,
+      heists3dCompleted: 0,
+      apcDefeated: 0,
+      dailyCleared: 0,
+      totalRagdolls: 0,
+    },
     settings: {
       lang: 'hr',
       sound: false,
       haptics: false,
+      aimAssist: true,
       visualEffects: 'full', // 'full' | 'reduced'
       theme: 'neon-sunset',
       wallpaper: 'default',
@@ -324,10 +339,37 @@ export function migrateSaveState(raw) {
         completedAt: null,
       };
 
+  const rawH3 = raw.heist3d && typeof raw.heist3d === 'object' ? raw.heist3d : {};
+  state.heist3d = {
+    hiredCrew: rawH3.hiredCrew && typeof rawH3.hiredCrew === 'object' ? { ...rawH3.hiredCrew } : {},
+    completedContracts:
+      rawH3.completedContracts && typeof rawH3.completedContracts === 'object'
+        ? { ...rawH3.completedContracts }
+        : {},
+    contractCooldowns:
+      rawH3.contractCooldowns && typeof rawH3.contractCooldowns === 'object'
+        ? { ...rawH3.contractCooldowns }
+        : {},
+    repeatCounts:
+      rawH3.repeatCounts && typeof rawH3.repeatCounts === 'object' ? { ...rawH3.repeatCounts } : {},
+    unlockedRewards:
+      rawH3.unlockedRewards && typeof rawH3.unlockedRewards === 'object'
+        ? { ...rawH3.unlockedRewards }
+        : {},
+    bestScore: Math.max(0, Math.round(Number(rawH3.bestScore ?? 0))),
+    longestCombo: Math.max(0, Math.round(Number(rawH3.longestCombo ?? 0))),
+    ghostRuns: Math.max(0, Math.round(Number(rawH3.ghostRuns ?? 0))),
+    heists3dCompleted: Math.max(0, Math.round(Number(rawH3.heists3dCompleted ?? 0))),
+    apcDefeated: Math.max(0, Math.round(Number(rawH3.apcDefeated ?? 0))),
+    dailyCleared: Math.max(0, Math.round(Number(rawH3.dailyCleared ?? 0))),
+    totalRagdolls: Math.max(0, Math.round(Number(rawH3.totalRagdolls ?? 0))),
+  };
+
   state.settings = {
     lang: state.settings?.lang === 'en' ? 'en' : 'hr',
     sound: Boolean(state.settings?.sound),
     haptics: Boolean(state.settings?.haptics),
+    aimAssist: state.settings?.aimAssist === undefined ? true : Boolean(state.settings.aimAssist),
     visualEffects: state.settings?.visualEffects === 'reduced' ? 'reduced' : 'full',
     theme: typeof state.settings?.theme === 'string' ? state.settings.theme : 'neon-sunset',
     wallpaper: typeof state.settings?.wallpaper === 'string' ? state.settings.wallpaper : 'default',
@@ -374,6 +416,19 @@ export function parseAndValidateSaveJson(jsonText) {
     for (const pos of Object.values(parsed.holdings)) {
       if (!pos || !Number.isInteger(pos.shares) || pos.shares < 0 || !Number.isInteger(pos.totalCostCents) || pos.totalCostCents < 0) {
         return { ok: false, error: 'invalid_holdings' };
+      }
+    }
+  }
+
+  // Validate heist3d integers if present
+  if (parsed.heist3d !== undefined) {
+    if (!parsed.heist3d || typeof parsed.heist3d !== 'object' || Array.isArray(parsed.heist3d)) {
+      return { ok: false, error: 'invalid_heist3d' };
+    }
+    for (const numKey of ['bestScore', 'longestCombo', 'ghostRuns', 'heists3dCompleted', 'totalRagdolls']) {
+      const v = parsed.heist3d[numKey];
+      if (v !== undefined && (!Number.isInteger(v) || v < 0)) {
+        return { ok: false, error: 'invalid_heist3d_stats' };
       }
     }
   }

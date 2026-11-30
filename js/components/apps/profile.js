@@ -94,6 +94,14 @@ export class ProfileApp {
             <span class="widget-label">${t(lang, 'profile.statOps')}</span>
             <span class="num" style="font-weight:700;font-size:var(--text-base)">${stats.opsWon || 0}</span>
           </div>
+          <div class="career-stat">
+            <span class="widget-label">${t(lang, 'profile.statHeistScore')}</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-base)">${state.heist3d?.bestScore || 0}</span>
+          </div>
+          <div class="career-stat">
+            <span class="widget-label">${t(lang, 'profile.statGhostRuns')}</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-base)">${state.heist3d?.ghostRuns || 0}</span>
+          </div>
         </div>
       </div>
 

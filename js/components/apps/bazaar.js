@@ -119,6 +119,7 @@ export class BazaarApp {
     const lang = state.settings.lang;
     const owned = Boolean(state.ownedItems[item.id]);
     const missingReq = item.requires && !state.ownedItems[item.requires];
+    const missingHeist = item.requiresHeistUnlock && !state.heist3d?.unlockedRewards?.[item.id];
     const [c1, c2] = item.art?.colors || ['#ff4d8d', '#7c5cff'];
     const isFlipping = this.justBoughtId === item.id;
     const rarityCls = item.rarity === 'epic' ? 'is-epic' : item.rarity === 'legendary' ? 'is-legendary' : '';
@@ -143,7 +144,11 @@ export class BazaarApp {
       extraInfo = `<div class="text-muted num" style="font-size:var(--text-xs)">${t(lang, 'bazaar.sellPrice')}: ${formatMoney(calcResaleCents(item.priceCents), lang, { compact: true })}</div>`;
     }
 
-    const reqName = missingReq ? t(lang, `items.${item.requires}.name`) : '';
+    const reqName = missingReq
+      ? t(lang, `items.${item.requires}.name`)
+      : missingHeist
+        ? t(lang, 'bazaar.heistLocked')
+        : '';
 
     return `
       <div class="glass-card item-card ${rarityCls} ${shimmerCls} anim-stagger" style="--stagger-i:${Math.min(idx, 10)}">
@@ -162,7 +167,7 @@ export class BazaarApp {
             ${
               owned
                 ? `<span class="chip text-pos" style="border-color:var(--positive)">${icon('check', 13)}<span>${t(lang, 'common.owned')}</span></span>`
-                : missingReq
+                : missingReq || missingHeist
                   ? `<span class="text-muted" style="font-size:var(--text-xs)">${icon('lock', 12)} ${reqName}</span>`
                   : `<button type="button" class="btn btn-primary tactile" data-buy-id="${item.id}" style="min-height:38px;padding:var(--sp-1) var(--sp-3)">${t(lang, 'common.buy')}</button>`
             }

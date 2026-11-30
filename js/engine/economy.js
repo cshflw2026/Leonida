@@ -6,6 +6,16 @@ import { DISTRICTS, PROPERTY_TO_DISTRICT } from '../data/districts.js';
 import { BURNER_CONTACT_MAP, BURNER_SCENARIOS, BURNER_SCENARIO_MAP, STORY_CHAPTERS, BLEETER_AMBIENT_POSTS } from '../data/burner.js';
 import { RANKS, ACHIEVEMENTS } from '../data/ranks.js';
 import { calcFeeCents, calcResaleCents, STARTING_CASH_CENTS } from './money.js';
+import {
+  HEIST_SPECIALIST_MAP,
+  getCalendarDayNumber,
+  getContractCooldownRemainingMs,
+  getContractRepeatCountToday,
+} from '../heist/contracts.js';
+import {
+  calculateHeistEntryCostCents,
+  calculateHeistPayout,
+} from '../heist/payout.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const PRESTIGE_THRESHOLD_CENTS = 10_000_000_000; // $100,000,000
@@ -504,6 +514,9 @@ export function buyCatalogItem(state, itemId, nowMs) {
   if (item.requires && !state.ownedItems[item.requires]) {
     return { ok: false, error: 'missing_prerequisite', requires: item.requires };
   }
+  if (item.requiresHeistUnlock && !state.heist3d?.unlockedRewards?.[item.id]) {
+    return { ok: false, error: 'heist_locked', heistId: item.requiresHeistUnlock };
+  }
   if (state.cashCents < item.priceCents) {
     return { ok: false, error: 'insufficient_funds', neededCents: item.priceCents - state.cashCents };
   }
@@ -841,6 +854,14 @@ export function evaluateProgression(state) {
     nw_100m: nw >= 10_000_000_000,
     legacy_owner: ownedLegacy >= 1,
     prestige_1: (state.prestigeCount || 0) >= 1,
+    heist3d_first: (state.heist3d?.heists3dCompleted || 0) >= 1,
+    heist3d_ghost: (state.heist3d?.ghostRuns || 0) >= 1,
+    heist3d_combo_8: (state.heist3d?.longestCombo || 0) >= 8,
+    heist3d_apc: (state.heist3d?.apcDefeated || 0) >= 1,
+    heist3d_daily: (state.heist3d?.dailyCleared || 0) >= 1,
+    heist3d_crew_full: Object.keys(state.heist3d?.hiredCrew || {}).length >= 4,
+    heist3d_apex: (state.heist3d?.completedContracts?.heist_fed_reserve || 0) >= 1,
+    heist3d_ragdoll_50: (state.heist3d?.totalRagdolls || 0) >= 50,
   };
 
   const newlyUnlockedAchievements = [];
@@ -3244,6 +3265,189 @@ export function getEmpireCashflowSummary(state) {
     eligibleHoldingsCount,
   };
 }
+
+// =========================================================
+// 3D HEIST: CREW HIRING, LAUNCH FEE & LEDGER SETTLEMENT
+// =========================================================
+
+function ensureHeist3dState(state) {
+  if (!state.heist3d || typeof state.heist3d !== 'object') {
+    state.heist3d = {
+      hiredCrew: {},
+      completedContracts: {},
+      contractCooldowns: {},
+      repeatCounts: {},
+      unlockedRewards: {},
+      bestScore: 0,
+      longestCombo: 0,
+      ghostRuns: 0,
+      heists3dCompleted: 0,
+      apcDefeated: 0,
+      dailyCleared: 0,
+      totalRagdolls: 0,
+    };
+  }
+  state.heist3d.hiredCrew = state.heist3d.hiredCrew || {};
+  state.heist3d.completedContracts = state.heist3d.completedContracts || {};
+  state.heist3d.contractCooldowns = state.heist3d.contractCooldowns || {};
+  state.heist3d.repeatCounts = state.heist3d.repeatCounts || {};
+  state.heist3d.unlockedRewards = state.heist3d.unlockedRewards || {};
+  return state.heist3d;
+}
+
+export function hireHeistSpecialist(state, specialistId, nowMs = Date.now()) {
+  const spec = HEIST_SPECIALIST_MAP[specialistId];
+  if (!spec) return { ok: false, error: 'invalid_specialist' };
+
+  const h3 = ensureHeist3dState(state);
+  if (h3.hiredCrew[specialistId]) {
+    return { ok: false, error: 'already_hired' };
+  }
+  if (state.cashCents < spec.hireCostCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: spec.hireCostCents - state.cashCents };
+  }
+
+  state.cashCents -= spec.hireCostCents;
+  h3.hiredCrew[specialistId] = nowMs;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'heist3d_crew_hire',
+    amountCents: -spec.hireCostCents,
+    detail: spec.fullName,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, specialist: spec, ...unlocked };
+}
+
+export function start3dHeistRun(state, { contract, difficulty = 'standard' }, nowMs = Date.now()) {
+  if (!contract || !contract.id) return { ok: false, error: 'invalid_contract' };
+  const h3 = ensureHeist3dState(state);
+
+  const nw = getNetWorthCents(state);
+  if (nw < (contract.minNetWorthCents || 0)) {
+    return { ok: false, error: 'net_worth_too_low', requiredCents: contract.minNetWorthCents };
+  }
+  if ((state.heat || 0) >= 90) {
+    return { ok: false, error: 'heat_too_high' };
+  }
+
+  const remainingMs = getContractCooldownRemainingMs(h3, contract.id, nowMs);
+  if (remainingMs > 0) {
+    return { ok: false, error: 'cooldown', remainingMs };
+  }
+
+  const gearCostCents = calculateHeistEntryCostCents(contract, difficulty);
+  if (state.cashCents < gearCostCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: gearCostCents - state.cashCents };
+  }
+
+  state.cashCents -= gearCostCents;
+  h3.contractCooldowns[contract.id] = nowMs;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'heist3d_gear',
+    amountCents: -gearCostCents,
+    detail: contract.baseContractId || contract.id,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  return { ok: true, gearCostCents };
+}
+
+export function settle3dHeistRun(
+  state,
+  { run, contract, gearCostCents = 0, won = false, aborted = false },
+  nowMs = Date.now()
+) {
+  if (!run || !contract) return { ok: false, error: 'invalid_settlement' };
+  const h3 = ensureHeist3dState(state);
+  const baseId = contract.baseContractId || contract.id;
+  const repeatCount = getContractRepeatCountToday(h3, baseId, nowMs);
+  const nw = getNetWorthCents(state);
+  const isVictory = Boolean(won && !aborted);
+
+  const payout = calculateHeistPayout({
+    contract,
+    run,
+    netWorthCents: nw,
+    repeatCount,
+    prestigeCount: state.prestigeCount || 0,
+    gearCostCents,
+    won: isVictory,
+  });
+
+  let bazaarUnlockedId = null;
+
+  if (aborted) {
+    payout.fineCents = 0;
+    payout.heatGain = 0;
+  } else if (isVictory) {
+    state.cashCents += payout.bankCreditCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'heist3d_take',
+      amountCents: payout.bankCreditCents,
+      detail: `${baseId} (${payout.tierRank})`,
+    });
+
+    h3.completedContracts[baseId] = (h3.completedContracts[baseId] || 0) + 1;
+    const day = getCalendarDayNumber(nowMs);
+    const prevRep = h3.repeatCounts[baseId];
+    h3.repeatCounts[baseId] = {
+      day,
+      count: prevRep && prevRep.day === day ? prevRep.count + 1 : 1,
+    };
+    h3.heists3dCompleted = (h3.heists3dCompleted || 0) + 1;
+    state.stats.heistsWon = (state.stats.heistsWon || 0) + 1;
+    if (contract.isDaily) h3.dailyCleared = (h3.dailyCleared || 0) + 1;
+    if (payout.ghostRun) h3.ghostRuns = (h3.ghostRuns || 0) + 1;
+    if (contract.hasApcBoss || run.difficulty === 'elite') {
+      h3.apcDefeated = (h3.apcDefeated || 0) + 1;
+    }
+    if (contract.bazaarUnlockId && !h3.unlockedRewards[contract.bazaarUnlockId]) {
+      h3.unlockedRewards[contract.bazaarUnlockId] = nowMs;
+      bazaarUnlockedId = contract.bazaarUnlockId;
+    }
+  } else {
+    const fineDeducted = Math.min(state.cashCents, payout.fineCents);
+    payout.fineCents = fineDeducted;
+    payout.netPayoutCents = -Math.max(0, Math.round(gearCostCents)) - fineDeducted;
+    if (fineDeducted > 0) {
+      state.cashCents -= fineDeducted;
+      appendLedger(state, {
+        ts: nowMs,
+        type: 'heist3d_fine',
+        amountCents: -fineDeducted,
+        detail: baseId,
+      });
+    }
+  }
+
+  const shoot = run.stageMetrics?.shootout || {};
+  h3.bestScore = Math.max(h3.bestScore || 0, payout.score || 0);
+  h3.longestCombo = Math.max(h3.longestCombo || 0, shoot.maxCombo || 0);
+  h3.totalRagdolls = (h3.totalRagdolls || 0) + Math.max(0, shoot.ragdollsSpawned || 0);
+  if (!aborted) {
+    state.heat = Math.max(0, Math.min(100, (state.heat || 0) + payout.heatGain));
+  }
+  run.settled = true;
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won: isVictory,
+    aborted: Boolean(aborted),
+    payout,
+    bazaarUnlockedId,
+    ...unlocked,
+  };
+}
+
 
 
 

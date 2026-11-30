@@ -103,4 +103,44 @@ if (totalBytes >= maxBytes) {
   fail(`Total shipped size ${totalBytes} bytes exceeds 1.5 MB budget`);
 }
 
+// 7. Check bilingual I18N coverage for 3D Heist keys (hr & en)
+const { I18N } = await import('../js/data/i18n.js');
+const requiredHeistKeys = [
+  'apps.heists',
+  'settings.aimAssist',
+  'settings.aimAssistDesc',
+  'bazaar.heistLocked',
+  'profile.statHeistScore',
+  'profile.statGhostRuns',
+  'heists.title',
+  'heists.stages.INFILTRATION',
+  'heists.stages.VAULT',
+  'heists.stages.SHOOTOUT',
+  'heists.stages.ESCAPE',
+  'heists.stages.PAYOUT',
+  'achievements.heist3d_first.name',
+  'achievements.heist3d_ghost.name',
+  'achievements.heist3d_combo_8.name',
+  'achievements.heist3d_apc.name',
+  'achievements.heist3d_daily.name',
+  'achievements.heist3d_crew_full.name',
+  'achievements.heist3d_apex.name',
+  'achievements.heist3d_ragdoll_50.name',
+  'items.gear-neon-rig.name',
+  'items.veh-enforcer-suv.name',
+  'items.outfit-neon-phantom.name',
+  'items.legacy-neon-vault-gold.name',
+];
+for (const lang of ['hr', 'en']) {
+  for (const keyPath of requiredHeistKeys) {
+    let cur = I18N[lang];
+    for (const part of keyPath.split('.')) {
+      cur = cur && typeof cur === 'object' ? cur[part] : undefined;
+    }
+    if (typeof cur !== 'string' || cur.length === 0) {
+      fail(`Missing I18N.${lang}.${keyPath}`);
+    }
+  }
+}
+
 console.log(`VALIDATION OK: ${shippedFiles.size} assets verified, total size ${(totalBytes / 1024).toFixed(1)} KB (< 1536 KB).`);

@@ -2,6 +2,11 @@
 
 Neslužbena fan-made PWA aplikacija — fikcionalni pametni telefon i simulacija burze (*BAWSAQ Leonida*), bez ikakvih vanjskih ovisnosti ili poslužitelja. Sve radi lokalno u pregledniku i izvan mreže (offline).
 
+## Aplikacija Pljačke (Operacija Neon Vault · 3D)
+
+- **6 povezanih 3D faza (WebGL)**: Planiranje i dnevni ugovori (Daily Seeded Contract), tiha 3D infiltracija sa stražama i kamerama, obijanje trezora uz rotacijske cilindre i lasere, policijski okršaj s **16-zglobnom Verlet ragdoll fizikom** i uništivim zaklonima, te 3D bijeg autocestom u vlastitim vozilima iz garaže.
+- **Ekipa i Arsenal**: Unajmi 4 stalna specijalista (*Ghost*, *Spark*, *Tank*, *Nitro*) i biraj između 4 oružja (Prigušeni pištolj, Taktički SMG, Sačmarica, Karabin) uz opciju pomoći pri ciljanju u Postavkama.
+
 ## Postavljanje na GitHub Pages (jednokratno)
 
 1. Otvori repozitorij na GitHubu i klikni **Settings → Pages**.

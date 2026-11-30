@@ -773,6 +773,59 @@ export const CATALOG_ITEMS = [
     isLegacy: true,
     art: { type: 'legacy', shape: 'orbit', colors: ['#a855f7', '#fbbf24'] },
   },
+  // =========================================================
+  // 6. 3D HEIST UNLOCKABLE REWARDS (unlocked via 3D Heist clears)
+  // =========================================================
+  {
+    id: 'gear-neon-rig',
+    category: 'upgrades',
+    subcategory: 'heist_gear',
+    rarity: 'rare',
+    priceCents: 3_500_000, // $35,000
+    resellable: false,
+    unique: true,
+    requiresHeistUnlock: 'heist_rialto_vault',
+    tacticalBonusPct: 8,
+    haulBonusPct: 12,
+    heatReduction: 4,
+    art: { type: 'perk', icon: 'shield', colors: ['#00e5c3', '#ff4d8d'] },
+  },
+  {
+    id: 'veh-enforcer-suv',
+    category: 'vehicles',
+    subcategory: 'suv',
+    rarity: 'epic',
+    priceCents: 28_000_000, // $280,000
+    resellable: true,
+    unique: true,
+    requiresHeistUnlock: 'heist_harbor_armory',
+    specs: { speed: 158, power: 460 },
+    art: { type: 'vehicle', shape: 'suv', colors: ['#1e293b', '#ff8a4c'] },
+  },
+  {
+    id: 'outfit-neon-phantom',
+    category: 'wardrobe',
+    subcategory: 'outfit',
+    slot: 'outfit',
+    rarity: 'epic',
+    priceCents: 9_500_000, // $95,000
+    resellable: true,
+    unique: true,
+    requiresHeistUnlock: 'heist_starfish_cage',
+    art: { type: 'wardrobe', shape: 'tactical', colors: ['#7c5cff', '#00e5c3'] },
+  },
+  {
+    id: 'legacy-neon-vault-gold',
+    category: 'legacy',
+    subcategory: 'trophy',
+    rarity: 'legendary',
+    priceCents: 50_000_000_000, // $500,000,000
+    resellable: true,
+    unique: true,
+    isLegacy: true,
+    requiresHeistUnlock: 'heist_fed_reserve',
+    art: { type: 'legacy', shape: 'bullion', colors: ['#fbbf24', '#ff4d8d'] },
+  },
 ];
 
 export const CATALOG_MAP = Object.fromEntries(CATALOG_ITEMS.map((item) => [item.id, item]));
