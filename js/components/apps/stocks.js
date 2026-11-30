@@ -8,6 +8,7 @@ import { COMPANIES, COMPANY_MAP } from '../../data/companies.js';
 import { calcFeeCents, formatBpsPercent, formatMoney, formatPctChange } from '../../engine/money.js';
 import { getChartSeries, getDayChangeRatio, getInsiderHint } from '../../engine/market.js';
 import {
+  BOARD_SEAT_THRESHOLD_CENTS,
   buyStock,
   cancelLimitOrder,
   createLimitOrder,
@@ -411,22 +412,32 @@ export class StocksApp {
       </div>
 
       ${pos && pos.shares > 0
-        ? `
-        <div class="glass-card" style="padding:var(--sp-3);display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--sp-2)">
-          <div>
-            <div class="widget-label">${t(lang, 'common.shares')}</div>
-            <div class="num" style="font-weight:700">${pos.shares}</div>
+        ? (() => {
+            const stakeVal = pos.shares * price;
+            const isBoard = stakeVal >= BOARD_SEAT_THRESHOLD_CENTS;
+            const boardPct = Math.min(100, Math.round((stakeVal / BOARD_SEAT_THRESHOLD_CENTS) * 100));
+            return `
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--sp-2)">
+            <div>
+              <div class="widget-label">${t(lang, 'common.shares')}</div>
+              <div class="num" style="font-weight:700">${pos.shares}</div>
+            </div>
+            <div>
+              <div class="widget-label">${t(lang, 'stocks.avgCost')}</div>
+              <div class="num" style="font-weight:700">${formatMoney(avgCost, lang)}</div>
+            </div>
+            <div>
+              <div class="widget-label">${t(lang, 'stocks.unrealizedPl')}</div>
+              <div class="num ${unrealized >= 0 ? 'text-pos' : 'text-neg'}" style="font-weight:700">${formatMoney(unrealized, lang, { signed: true, compact: true })}</div>
+            </div>
           </div>
-          <div>
-            <div class="widget-label">${t(lang, 'stocks.avgCost')}</div>
-            <div class="num" style="font-weight:700">${formatMoney(avgCost, lang)}</div>
-          </div>
-          <div>
-            <div class="widget-label">${t(lang, 'stocks.unrealizedPl')}</div>
-            <div class="num ${unrealized >= 0 ? 'text-pos' : 'text-neg'}" style="font-weight:700">${formatMoney(unrealized, lang, { signed: true, compact: true })}</div>
+          <div style="padding-top:var(--sp-1);border-top:1px solid var(--border);font-size:11px;font-weight:700" class="${isBoard ? 'text-warn' : 'text-muted'}">
+            ${isBoard ? `★ ${t(lang, 'stocks.boardMember')}` : t(lang, 'stocks.boardGoal', { pct: boardPct })}
           </div>
         </div>
-      `
+      `;
+          })()
         : ''}
 
       <div class="glass-card momentum-box">

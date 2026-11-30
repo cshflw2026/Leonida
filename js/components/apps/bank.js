@@ -155,9 +155,15 @@ export class BankApp {
     if (!listEl) return;
 
     const filtered = state.ledger.filter((tx) => {
-      if (this.ledgerFilter === 'stocks') return tx.type === 'buy_stock' || tx.type === 'sell_stock';
-      if (this.ledgerFilter === 'properties') return tx.type === 'claim_income' || tx.type === 'upkeep_tax';
-      if (this.ledgerFilter === 'bazaar') return tx.type === 'buy_item' || tx.type === 'sell_item';
+      if (this.ledgerFilter === 'stocks') {
+        return tx.type === 'buy_stock' || tx.type === 'sell_stock' || tx.type === 'dividend';
+      }
+      if (this.ledgerFilter === 'properties') {
+        return tx.type === 'claim_income' || tx.type === 'upkeep_tax' || tx.type === 'upgrade_property';
+      }
+      if (this.ledgerFilter === 'bazaar') {
+        return tx.type === 'buy_item' || tx.type === 'sell_item' || tx.type === 'op_stake' || tx.type === 'op_win';
+      }
       return true;
     });
 

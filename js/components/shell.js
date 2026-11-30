@@ -270,10 +270,10 @@ export class PhoneShell {
     });
   }
 
-  triggerIslandAlert({ text, positive = true, ticker = null, appId = null, durationMs = 6000 }) {
+  triggerIslandAlert({ text, positive = true, ticker = null, appId = null, params = null, durationMs = 6000 }) {
     if (!this.statusIsland || !this.statusIslandText) return;
     this.islandAlertUntil = Date.now() + durationMs;
-    this.islandTarget = { ticker, appId, params: ticker ? { ticker } : {} };
+    this.islandTarget = { ticker, appId, params: params || (ticker ? { ticker } : {}) };
     this.statusIslandText.textContent = text;
     if (this.statusIslandDot) {
       this.statusIslandDot.style.background = positive ? 'var(--positive)' : 'var(--accent)';
@@ -327,6 +327,9 @@ export class PhoneShell {
       }
     }
 
+    const curTick = state.market?.tickIndex || 0;
+    const readyOps = (state.activeOps || []).filter((op) => curTick >= op.endTick);
+
     const hustles = getHustleMissions(state);
 
     this.updateLiveIsland(state);
@@ -358,6 +361,19 @@ export class PhoneShell {
             <span>${t(lang, 'home.quickClaim')}</span>
           </span>
           <span class="num text-pos" style="font-weight:700;font-size:var(--text-sm)">+${formatMoney(claimableCents, lang, { compact: true })}</span>
+        </button>
+      `
+        : '';
+
+    const opReadyHtml =
+      readyOps.length > 0
+        ? `
+        <button type="button" class="glass-card home-claim-bar tactile" id="home-op-ready-btn" style="width:100%;border-color:rgba(255,184,77,0.45)">
+          <span style="display:flex;align-items:center;gap:var(--sp-2);font-size:var(--text-xs);font-weight:700" class="text-warn">
+            ${icon('trophy', 16)}
+            <span>${t(lang, 'home.opReady')}</span>
+          </span>
+          <span class="num text-warn" style="font-weight:700;font-size:var(--text-xs)">${readyOps.length} →</span>
         </button>
       `
         : '';
@@ -415,6 +431,7 @@ export class PhoneShell {
       </button>
 
       ${quickClaimHtml}
+      ${opReadyHtml}
 
       <div class="widget-dual">
         <button type="button" class="glass-card widget-mini tactile" id="widget-mover-btn">
@@ -499,6 +516,10 @@ export class PhoneShell {
     });
     document.getElementById('home-quick-claim-btn')?.addEventListener('click', (e) => {
       if (this.onQuickClaim) this.onQuickClaim(e.currentTarget);
+    });
+    document.getElementById('home-op-ready-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('assets', null, { tab: 'ops' });
     });
     this.homeWidgets.querySelectorAll('[data-claim-hustle]').forEach((btn) => {
       btn.addEventListener('click', (e) => {

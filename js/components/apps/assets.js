@@ -6,25 +6,38 @@ import { calcResaleCents, formatMoney } from '../../engine/money.js';
 import {
   claimAllProperties,
   claimPropertyIncome,
+  claimViceOp,
   getAssetsResaleValueCents,
+  getOpSuccessChancePct,
   getPropertyAccrual,
+  getPropertyUpgradeCostCents,
   getSetBonuses,
+  MAX_ACTIVE_OPS,
+  MAX_PROPERTY_LEVEL,
   sellCatalogItem,
+  startViceOp,
+  upgradeProperty,
+  VICE_OPS,
+  VICE_OP_MAP,
 } from '../../engine/economy.js';
 import { icon, itemArtworkSvg } from '../../icons.js';
 import { renderEmptyState } from '../overlays.js';
 import { isReducedMotion } from '../../motion.js';
 import { playCashRegister, playCoinChime, playTap } from '../../audio.js';
-import { hapticLight, hapticSuccess } from '../../haptics.js';
+import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 
 export class AssetsApp {
   constructor(ctx) {
     this.ctx = ctx;
-    this.tab = 'garage'; // 'garage' | 'properties' | 'wardrobe'
+    this.tab = 'garage'; // 'garage' | 'properties' | 'ops' | 'wardrobe'
+    this.lastOpBanner = null;
   }
 
-  mount(bodyEl) {
+  mount(bodyEl, params = {}) {
     this.bodyEl = bodyEl;
+    if (params.tab && ['garage', 'properties', 'ops', 'wardrobe'].includes(params.tab)) {
+      this.tab = params.tab;
+    }
     this.refresh();
   }
 
@@ -47,9 +60,11 @@ export class AssetsApp {
     let tabContent = '';
     if (this.tab === 'garage') tabContent = this._renderGarage(state, vehicles, lang);
     else if (this.tab === 'properties') tabContent = this._renderProperties(state, properties, lang);
+    else if (this.tab === 'ops') tabContent = this._renderOps(state, lang);
     else tabContent = this._renderWardrobe(state, wardrobe, lang);
 
     const bonuses = getSetBonuses(state);
+    const activeOpsCount = (state.activeOps || []).length;
 
     this.bodyEl.innerHTML = `
       <div class="glass-card-raised" style="padding:var(--sp-3);display:flex;justify-content:space-between;align-items:center">
@@ -75,6 +90,7 @@ export class AssetsApp {
       <div class="seg-bar" role="tablist">
         <button type="button" class="seg-btn ${this.tab === 'garage' ? 'is-active' : ''}" data-atab="garage">${t(lang, 'assets.tabs.garage')} (${vehicles.length})</button>
         <button type="button" class="seg-btn ${this.tab === 'properties' ? 'is-active' : ''}" data-atab="properties">${t(lang, 'assets.tabs.properties')} (${properties.length})</button>
+        <button type="button" class="seg-btn ${this.tab === 'ops' ? 'is-active' : ''}" data-atab="ops">${t(lang, 'assets.tabs.ops')}${activeOpsCount ? ` (${activeOpsCount})` : ''}</button>
         <button type="button" class="seg-btn ${this.tab === 'wardrobe' ? 'is-active' : ''}" data-atab="wardrobe">${t(lang, 'assets.tabs.wardrobe')} (${wardrobe.length})</button>
       </div>
 
@@ -168,15 +184,25 @@ export class AssetsApp {
     const rows = properties.map((p, idx) => {
       const acc = getPropertyAccrual(state, p.id, now);
       totalClaimable += acc.netCents;
-      const resale = calcResaleCents(p.priceCents);
-      const [c1, c2] = p.art?.colors || ['#00e5c3', '#1e293b'];
+      const owned = state.ownedItems[p.id];
+      const resale = calcResaleCents(p.priceCents + (owned?.upgradeInvestedCents || 0));
+      const lvl = acc.level || 1;
+      const nextCost = getPropertyUpgradeCostCents(p.id, lvl);
+      const canUpgrade = lvl < MAX_PROPERTY_LEVEL && state.cashCents >= nextCost;
+      const lvlNetDaily = Math.round(
+        p.dailyGrossCents * (1 + (lvl - 1) * 0.35) - p.dailyUpkeepCents * (1 + (lvl - 1) * 0.15)
+      );
+
       return `
         <div class="glass-card anim-stagger" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-3);--stagger-i:${idx}">
           <div style="display:flex;align-items:center;gap:var(--sp-3)">
             <div class="item-art" style="width:60px;height:60px">${itemArtworkSvg(p, 60)}</div>
             <div style="flex:1;min-width:0">
-              <div style="font-weight:700">${t(lang, `items.${p.id}.name`)}</div>
-              <div class="text-muted num" style="font-size:var(--text-xs)">+${formatMoney(p.dailyGrossCents - p.dailyUpkeepCents, lang, { compact: true })} / 24h</div>
+              <div style="display:flex;align-items:center;gap:var(--sp-2)">
+                <span style="font-weight:700">${t(lang, `items.${p.id}.name`)}</span>
+                <span class="chip text-warn num" style="font-size:10px;padding:1px 6px">LV.${lvl}</span>
+              </div>
+              <div class="text-muted num" style="font-size:var(--text-xs)">+${formatMoney(lvlNetDaily, lang, { compact: true })} / 24h</div>
             </div>
             ${acc.capReached ? `<span class="chip text-warn">${t(lang, 'assets.capReached')}</span>` : `<span class="chip num text-accent-2" style="font-size:11px">${Math.round(acc.progress * 100)}%</span>`}
           </div>
@@ -185,10 +211,17 @@ export class AssetsApp {
             <span class="text-muted">${t(lang, 'assets.accruedIncome')}: <strong class="num text-pos">+${formatMoney(acc.grossCents, lang)}</strong></span>
             <span class="text-muted">${t(lang, 'assets.upkeepDeducted')}: <strong class="num text-neg">-${formatMoney(acc.upkeepCents, lang)}</strong></span>
           </div>
-          <div style="display:flex;gap:var(--sp-2)">
+          <div style="display:flex;gap:var(--sp-2);flex-wrap:wrap">
             <button type="button" class="btn btn-positive tactile" style="flex:1" data-claim-prop="${p.id}" ${acc.netCents <= 0 ? 'disabled' : ''}>
               ${t(lang, 'assets.claim')} (${formatMoney(acc.netCents, lang, { compact: true })})
             </button>
+            ${
+              lvl < MAX_PROPERTY_LEVEL
+                ? `<button type="button" class="btn btn-primary tactile" data-upgrade-prop="${p.id}" ${canUpgrade ? '' : 'disabled'}>
+                    ${t(lang, 'assets.upgradeProp', { next: lvl + 1 })} · ${formatMoney(nextCost, lang, { compact: true })}
+                  </button>`
+                : `<span class="chip text-warn">${t(lang, 'assets.maxLevel')}</span>`
+            }
             <button type="button" class="btn btn-ghost tactile" data-sell-asset="${p.id}">
               ${formatMoney(resale, lang, { compact: true })}
             </button>
@@ -203,6 +236,83 @@ export class AssetsApp {
         <span>${t(lang, 'assets.claimAll')} · ${formatMoney(totalClaimable, lang)}</span>
       </button>
       ${rows.join('')}
+    `;
+  }
+
+  _renderOps(state, lang) {
+    const curTick = state.market?.tickIndex || 0;
+    const active = state.activeOps || [];
+    const opsFull = active.length >= MAX_ACTIVE_OPS;
+
+    const resultBanner = this.lastOpBanner
+      ? `<div class="glass-card" style="padding:var(--sp-3);border-color:${this.lastOpBanner.won ? 'var(--positive)' : 'var(--negative)'}">
+          <div style="font-size:var(--text-xs);font-weight:700" class="${this.lastOpBanner.won ? 'text-pos' : 'text-neg'}">${this.lastOpBanner.msg}</div>
+        </div>`
+      : '';
+
+    const activeHtml = active
+      .map((entry) => {
+        const op = VICE_OP_MAP[entry.opId];
+        if (!op) return '';
+        const ticksLeft = Math.max(0, entry.endTick - curTick);
+        const totalTicks = Math.max(1, entry.endTick - entry.startTick);
+        const pct = Math.min(1, Math.max(0.05, (totalTicks - ticksLeft) / totalTicks));
+        const ready = ticksLeft === 0;
+        return `
+          <div class="glass-card-raised" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);border-color:${ready ? 'var(--positive)' : 'var(--accent)'}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+              <span style="font-weight:700;font-size:var(--text-sm)">${t(lang, `assets.ops.${op.id}.name`)}</span>
+              <span class="chip num ${ready ? 'text-pos' : 'text-accent'}" style="font-size:11px">${ready ? t(lang, 'assets.opClaimWin') : t(lang, 'assets.opInProgress', { n: ticksLeft })}</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="transform:scaleX(${pct.toFixed(3)})"></div></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--text-xs)">
+              <span class="text-muted num">${t(lang, 'assets.opPayout')}: <strong class="text-pos">+${formatMoney(entry.payoutCents, lang, { compact: true })}</strong> · ${entry.chancePct}%</span>
+              ${
+                ready
+                  ? `<button type="button" class="btn btn-positive tactile" style="min-height:36px;padding:var(--sp-1) var(--sp-3)" data-claim-op="${entry.uid}">${t(lang, 'assets.opClaimWin')}</button>`
+                  : ''
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const catalogHtml = VICE_OPS.map((op, idx) => {
+      const { chancePct, bonusActive } = getOpSuccessChancePct(state, op);
+      const canAfford = state.cashCents >= op.stakeCents && !opsFull;
+      return `
+        <div class="glass-card anim-stagger" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);--stagger-i:${idx}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+            <span style="font-weight:700;font-size:var(--text-base)">${t(lang, `assets.ops.${op.id}.name`)}</span>
+            <span class="chip num ${bonusActive ? 'text-pos' : 'text-warn'}" style="font-size:11px">${t(lang, 'assets.opChance')}: ${chancePct}%</span>
+          </div>
+          <p class="text-muted" style="margin:0;font-size:var(--text-xs)">${t(lang, `assets.ops.${op.id}.desc`)}</p>
+          <div style="font-size:11px" class="${bonusActive ? 'text-pos' : 'text-muted'}">
+            ● ${t(lang, `assets.opsBonus.${op.bonusType}`, { pct: op.bonusPct })}
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2);padding-top:var(--sp-1);border-top:1px solid var(--border)">
+            <div class="num" style="font-size:var(--text-xs)">
+              <span class="text-muted">${t(lang, 'assets.opDuration', { n: op.durationTicks })} · </span>
+              <span class="text-pos" style="font-weight:700">${formatMoney(op.payoutCents, lang, { compact: true })}</span>
+            </div>
+            <button type="button" class="btn btn-primary tactile" style="min-height:38px;padding:var(--sp-1) var(--sp-3)" data-start-op="${op.id}" ${canAfford ? '' : 'disabled'}>
+              ${t(lang, 'assets.opStart', { amount: formatMoney(op.stakeCents, lang, { compact: true }) })}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="glass-card" style="padding:var(--sp-3);font-size:var(--text-xs);color:var(--text-secondary)">
+        <div style="font-weight:700;color:var(--text);margin-bottom:2px">${t(lang, 'assets.opTitle')} (${active.length}/${MAX_ACTIVE_OPS})</div>
+        <div>${t(lang, 'assets.opSub')}</div>
+      </div>
+      ${resultBanner}
+      ${activeHtml}
+      ${opsFull ? `<div class="text-warn" style="font-size:var(--text-xs)">${t(lang, 'assets.opMaxReached')}</div>` : ''}
+      ${catalogHtml}
     `;
   }
 
@@ -284,6 +394,57 @@ export class AssetsApp {
       this.ctx.persist();
       this.ctx.handleProgression(res);
       this.refresh();
+    });
+
+    this.bodyEl.querySelectorAll('[data-upgrade-prop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = upgradeProperty(state, btn.dataset.upgradeProp, Date.now());
+        if (!res.ok) return;
+        playCashRegister();
+        hapticSuccess();
+        this.ctx.fx.burstAtElement(btn, ['#fbbf24', '#00e5c3', '#ffffff'], 22);
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-start-op]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = startViceOp(state, btn.dataset.startOp, Date.now());
+        if (!res.ok) return;
+        this.lastOpBanner = null;
+        playTap();
+        hapticLight();
+        this.ctx.persist();
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-claim-op]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = claimViceOp(state, btn.dataset.claimOp, Date.now());
+        if (!res.ok) return;
+        const lang = state.settings.lang;
+        if (res.won) {
+          playCoinChime();
+          hapticSuccess();
+          this.ctx.fx.burstAtElement(btn, ['#2ee59d', '#fbbf24', '#00e5c3'], 30);
+          this.lastOpBanner = {
+            won: true,
+            msg: t(lang, 'assets.opWinMsg', { amount: formatMoney(res.payoutCents, lang) }),
+          };
+        } else {
+          hapticHeavy();
+          this.lastOpBanner = {
+            won: false,
+            msg: t(lang, 'assets.opBustMsg'),
+          };
+        }
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.refresh();
+      });
     });
 
     this.bodyEl.querySelectorAll('[data-equip-id]').forEach((btn) => {

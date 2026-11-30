@@ -12,6 +12,59 @@ export const MAX_NET_WORTH_POINTS = 240;
 
 export const MAX_LIMIT_ORDERS = 12;
 export const HUSTLE_CYCLE_TICKS = 120; // New deterministic hustle cycle every ~30 minutes of ticks
+export const MAX_PROPERTY_LEVEL = 5;
+export const DIVIDEND_INTERVAL_TICKS = 16; // Every ~4 minutes of 15s ticks
+export const BOARD_SEAT_THRESHOLD_CENTS = 5_000_000; // $50,000 stake unlocks Board Seat (+50% dividend)
+export const MAX_ACTIVE_OPS = 2;
+
+export const VICE_OPS = [
+  {
+    id: 'op_keys_run',
+    stakeCents: 150_000, // $1,500
+    payoutCents: 290_000, // $2,900
+    durationTicks: 3,
+    baseChancePct: 72,
+    bonusPct: 14,
+    bonusType: 'vehicle',
+  },
+  {
+    id: 'op_club_promo',
+    stakeCents: 1_200_000, // $12,000
+    payoutCents: 2_450_000, // $24,500
+    durationTicks: 4,
+    baseChancePct: 68,
+    bonusPct: 15,
+    bonusType: 'drip',
+  },
+  {
+    id: 'op_port_cargo',
+    stakeCents: 7_500_000, // $75,000
+    payoutCents: 15_600_000, // $156,000
+    durationTicks: 6,
+    baseChancePct: 64,
+    bonusPct: 16,
+    bonusType: 'property',
+  },
+  {
+    id: 'op_rialto_convoy',
+    stakeCents: 45_000_000, // $450,000
+    payoutCents: 96_000_000, // $960,000
+    durationTicks: 8,
+    baseChancePct: 60,
+    bonusPct: 18,
+    bonusType: 'fleet',
+  },
+  {
+    id: 'op_vcia_heist',
+    stakeCents: 250_000_000, // $2,500,000
+    payoutCents: 560_000_000, // $5,600,000
+    durationTicks: 12,
+    baseChancePct: 58,
+    bonusPct: 22,
+    bonusType: 'empire',
+  },
+];
+export const VICE_OP_MAP = Object.fromEntries(VICE_OPS.map((o) => [o.id, o]));
 
 /**
  * Computes passive collection set bonuses from equipped gear, vehicles, and properties.
@@ -92,14 +145,15 @@ export function getPortfolioValueCents(state) {
 }
 
 /**
- * Computes total 60% resale value of all resellable owned items in integer cents.
+ * Computes total 60% resale value of all resellable owned items (including property upgrades) in integer cents.
  */
 export function getAssetsResaleValueCents(state) {
   let total = 0;
-  for (const itemId of Object.keys(state.ownedItems || {})) {
+  for (const [itemId, owned] of Object.entries(state.ownedItems || {})) {
     const item = CATALOG_MAP[itemId];
     if (item && item.resellable) {
-      total += calcResaleCents(item.priceCents);
+      const invested = item.priceCents + (owned?.upgradeInvestedCents || 0);
+      total += calcResaleCents(invested);
     }
   }
   return total;
@@ -317,9 +371,11 @@ export function buyCatalogItem(state, itemId, nowMs) {
 export function sellCatalogItem(state, itemId, nowMs) {
   const item = CATALOG_MAP[itemId];
   if (!item || !item.resellable) return { ok: false, error: 'not_resellable' };
-  if (!state.ownedItems[itemId]) return { ok: false, error: 'not_owned' };
+  const owned = state.ownedItems[itemId];
+  if (!owned) return { ok: false, error: 'not_owned' };
 
-  const resaleCents = calcResaleCents(item.priceCents);
+  const invested = item.priceCents + (owned.upgradeInvestedCents || 0);
+  const resaleCents = calcResaleCents(invested);
   delete state.ownedItems[itemId];
 
   // Unequip if currently equipped
@@ -341,6 +397,51 @@ export function sellCatalogItem(state, itemId, nowMs) {
 }
 
 /**
+ * Returns the cash cost in integer cents to upgrade an owned property to level + 1 (or 0 if maxed).
+ */
+export function getPropertyUpgradeCostCents(itemId, currentLevel = 1) {
+  const item = CATALOG_MAP[itemId];
+  if (!item || item.category !== 'properties') return 0;
+  const lvl = Math.max(1, Math.round(currentLevel));
+  if (lvl >= MAX_PROPERTY_LEVEL) return 0;
+  return Math.round(item.priceCents * 0.55 * lvl);
+}
+
+/**
+ * Upgrades an owned property from Lv.1 up to Lv.5 (+35% daily yield per level).
+ */
+export function upgradeProperty(state, itemId, nowMs) {
+  const item = CATALOG_MAP[itemId];
+  const owned = state.ownedItems?.[itemId];
+  if (!item || item.category !== 'properties' || !owned) {
+    return { ok: false, error: 'not_owned' };
+  }
+  const curLevel = Math.max(1, owned.level || 1);
+  if (curLevel >= MAX_PROPERTY_LEVEL) {
+    return { ok: false, error: 'max_level' };
+  }
+  const costCents = getPropertyUpgradeCostCents(itemId, curLevel);
+  if (state.cashCents < costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
+  }
+
+  state.cashCents -= costCents;
+  owned.level = curLevel + 1;
+  owned.upgradeInvestedCents = (owned.upgradeInvestedCents || 0) + costCents;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'upgrade_property',
+    amountCents: -costCents,
+    detail: `${itemId} Lv.${owned.level}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, item, level: owned.level, costCents, ...unlocked };
+}
+
+/**
  * Computes accrued property gross income, upkeep, and net claimable cents (capped at 24h).
  * Negative clock deltas are clamped to 0.
  */
@@ -348,8 +449,12 @@ export function getPropertyAccrual(state, itemId, nowMs) {
   const item = CATALOG_MAP[itemId];
   const owned = state.ownedItems[itemId];
   if (!item || item.category !== 'properties' || !owned) {
-    return { grossCents: 0, upkeepCents: 0, netCents: 0, capReached: false, progress: 0 };
+    return { grossCents: 0, upkeepCents: 0, netCents: 0, capReached: false, progress: 0, level: 1 };
   }
+
+  const level = Math.max(1, owned.level || 1);
+  const lvlGrossMult = 1 + (level - 1) * 0.35;
+  const lvlUpkeepMult = 1 + (level - 1) * 0.15;
 
   const lastClaim = owned.lastClaimAt ?? owned.purchasedAt ?? nowMs;
   const elapsedMs = Math.max(0, Math.min(DAY_MS, nowMs - lastClaim));
@@ -357,8 +462,8 @@ export function getPropertyAccrual(state, itemId, nowMs) {
   const prestigeMult = (1 + (state.prestigeCount || 0) * 0.1) * (1 + bonuses.incomeBonusPct / 100);
   const upkeepMult = Math.max(0.5, 1 - bonuses.upkeepDiscountPct / 100);
 
-  const grossCents = Math.round((item.dailyGrossCents * prestigeMult * elapsedMs) / DAY_MS);
-  const upkeepCents = Math.round((item.dailyUpkeepCents * upkeepMult * elapsedMs) / DAY_MS);
+  const grossCents = Math.round((item.dailyGrossCents * lvlGrossMult * prestigeMult * elapsedMs) / DAY_MS);
+  const upkeepCents = Math.round((item.dailyUpkeepCents * lvlUpkeepMult * upkeepMult * elapsedMs) / DAY_MS);
   const netCents = Math.max(0, grossCents - upkeepCents);
 
   return {
@@ -367,6 +472,7 @@ export function getPropertyAccrual(state, itemId, nowMs) {
     netCents,
     capReached: elapsedMs >= DAY_MS,
     progress: elapsedMs / DAY_MS,
+    level,
   };
 }
 
@@ -556,6 +662,7 @@ export function triggerPrestige(state, nowMs) {
   state.ownedItems = {};
   state.equipped = {};
   state.limitOrders = [];
+  state.activeOps = [];
   state.highestRankIdx = 0;
   state.settings.theme = 'neon-sunset';
   state.settings.wallpaper = 'default';
@@ -571,6 +678,170 @@ export function triggerPrestige(state, nowMs) {
 
   const unlocked = evaluateProgression(state);
   return { ok: true, prestigeCount: state.prestigeCount, ...unlocked };
+}
+
+/**
+ * Computes Vice Operation success chance (%) boosted by owned vehicles, style, and properties.
+ */
+export function getOpSuccessChancePct(state, op) {
+  const bonuses = getSetBonuses(state);
+  const ownedIds = Object.keys(state.ownedItems || {});
+  let bonusActive = false;
+
+  if (op.bonusType === 'vehicle') bonusActive = bonuses.vehicleCount >= 1;
+  else if (op.bonusType === 'drip') bonusActive = bonuses.equippedSlots >= 1;
+  else if (op.bonusType === 'property') bonusActive = bonuses.propertyCount >= 1;
+  else if (op.bonusType === 'fleet') {
+    bonusActive =
+      bonuses.garageActive ||
+      ownedIds.some((id) => {
+        const it = CATALOG_MAP[id];
+        return it?.category === 'vehicles' && (it.rarity === 'epic' || it.rarity === 'legendary');
+      });
+  } else if (op.bonusType === 'empire') {
+    bonusActive =
+      bonuses.baronActive ||
+      ownedIds.some((id) => {
+        const it = CATALOG_MAP[id];
+        return it?.category === 'legacy' || id === 'veh-skylift-v9' || id === 'veh-zenith-jet' || id === 'veh-maris-catamaran';
+      });
+  }
+
+  const prestigeBonus = Math.min(8, (state.prestigeCount || 0) * 2);
+  const total = op.baseChancePct + (bonusActive ? op.bonusPct : 0) + prestigeBonus;
+  return {
+    chancePct: Math.min(94, total),
+    bonusActive,
+  };
+}
+
+/**
+ * Launches a timed Syndicate Vice Operation using upfront cash stake.
+ */
+export function startViceOp(state, opId, nowMs) {
+  const op = VICE_OP_MAP[opId];
+  if (!op) return { ok: false, error: 'invalid_op' };
+  state.activeOps = state.activeOps || [];
+  if (state.activeOps.length >= MAX_ACTIVE_OPS) {
+    return { ok: false, error: 'ops_full', max: MAX_ACTIVE_OPS };
+  }
+  if (state.cashCents < op.stakeCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: op.stakeCents - state.cashCents };
+  }
+
+  const { chancePct } = getOpSuccessChancePct(state, op);
+  const startTick = state.market?.tickIndex || 0;
+  state.cashCents -= op.stakeCents;
+
+  const entry = {
+    uid: `op-${state.nextTxId++}`,
+    opId: op.id,
+    startTick,
+    endTick: startTick + op.durationTicks,
+    stakeCents: op.stakeCents,
+    payoutCents: op.payoutCents,
+    chancePct,
+    startedAt: nowMs,
+  };
+  state.activeOps.push(entry);
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'op_stake',
+    amountCents: -op.stakeCents,
+    detail: op.id,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  return { ok: true, entry };
+}
+
+/**
+ * Resolves and claims a completed Vice Operation deterministically from saveSeed & startTick.
+ */
+export function claimViceOp(state, uid, nowMs) {
+  state.activeOps = state.activeOps || [];
+  const idx = state.activeOps.findIndex((o) => o.uid === uid);
+  if (idx < 0) return { ok: false, error: 'not_found' };
+
+  const entry = state.activeOps[idx];
+  const curTick = state.market?.tickIndex || 0;
+  if (curTick < entry.endTick) {
+    return { ok: false, error: 'in_progress', ticksLeft: entry.endTick - curTick };
+  }
+
+  state.activeOps.splice(idx, 1);
+
+  // Deterministic 32-bit mix from saveSeed + startTick + op character sum
+  let h = (state.saveSeed ^ Math.imul(entry.startTick + 1, 2654435761)) >>> 0;
+  for (let i = 0; i < entry.opId.length; i++) {
+    h = (Math.imul(h ^ entry.opId.charCodeAt(i), 2246822519) + 3266489917) >>> 0;
+  }
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  const roll = h % 100;
+  const won = roll < entry.chancePct;
+
+  if (won) {
+    state.cashCents += entry.payoutCents;
+    state.stats.opsWon = (state.stats.opsWon || 0) + 1;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'op_win',
+      amountCents: entry.payoutCents,
+      detail: entry.opId,
+    });
+  }
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won,
+    payoutCents: won ? entry.payoutCents : 0,
+    stakeCents: entry.stakeCents,
+    opId: entry.opId,
+    ...unlocked,
+  };
+}
+
+/**
+ * Pays periodic BAWSAQ cash dividends when tickIndex crosses multiples of 16 ticks.
+ * Companies where player holds >= $50,000 get Board Seat (+50% dividend rate).
+ */
+export function processDividends(state, nowMs) {
+  const curCycle = Math.floor((state.market?.tickIndex || 0) / DIVIDEND_INTERVAL_TICKS);
+  const prevCycle = state.lastDividendCycle ?? curCycle;
+  if (curCycle <= prevCycle) return { totalCents: 0, cycles: 0 };
+
+  const cycles = Math.min(96, curCycle - prevCycle); // Cap catch-up payout cycles safely
+  state.lastDividendCycle = curCycle;
+
+  let perCycleCents = 0;
+  for (const [ticker, pos] of Object.entries(state.holdings || {})) {
+    if (!pos || pos.shares < 10) continue;
+    const price = state.market.prices[ticker] || 0;
+    const posVal = pos.shares * price;
+    if (posVal <= 0) continue;
+    const isBoard = posVal >= BOARD_SEAT_THRESHOLD_CENTS;
+    const rateBps = isBoard ? 27 : 18; // 0.18% or 0.27% per 4-min cycle
+    perCycleCents += Math.round((posVal * rateBps) / 10000);
+  }
+
+  const totalCents = perCycleCents * cycles;
+  if (totalCents <= 0) return { totalCents: 0, cycles };
+
+  state.cashCents += totalCents;
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'dividend',
+    amountCents: totalCents,
+    detail: `×${cycles}`,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { totalCents, cycles, ...unlocked };
 }
 
 /**

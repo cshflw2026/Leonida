@@ -13,9 +13,11 @@ import {
   claimHustleReward,
   getNewsWireLevel,
   evaluateProgression,
+  processDividends,
   processLimitOrders,
   recordNetWorthSnapshot,
 } from './engine/economy.js';
+import { formatMoney } from './engine/money.js';
 import { getInsiderHint, syncMarketToWallClock, TICK_MS } from './engine/market.js';
 import { setSoundEnabled, playCoinChime, playRingtone } from './audio.js';
 import { setHapticsEnabled, hapticSuccess } from './haptics.js';
@@ -198,11 +200,15 @@ function boot() {
     const syncRes = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
     if (syncRes.ticksSimulated > 0) {
       const ordRes = processLimitOrders(state, Date.now());
+      const divRes = processDividends(state, Date.now());
       recordNetWorthSnapshot(state, Date.now());
       const prog = evaluateProgression(state);
       ctx.handleProgression(prog);
       if (ordRes.rankedUpTo || ordRes.newlyUnlockedAchievements?.length) {
         ctx.handleProgression(ordRes);
+      }
+      if (divRes.rankedUpTo || divRes.newlyUnlockedAchievements?.length) {
+        ctx.handleProgression(divRes);
       }
       saveNow(state);
     }
@@ -226,15 +232,20 @@ function boot() {
 
     const nowMs = Date.now();
     const ordRes = processLimitOrders(state, nowMs);
+    const divRes = processDividends(state, nowMs);
     recordNetWorthSnapshot(state, nowMs);
     const prog = evaluateProgression(state);
     ctx.handleProgression(prog);
     if (ordRes.rankedUpTo || ordRes.newlyUnlockedAchievements?.length) {
       ctx.handleProgression(ordRes);
     }
+    if (divRes.rankedUpTo || divRes.newlyUnlockedAchievements?.length) {
+      ctx.handleProgression(divRes);
+    }
     ctx.persist();
 
-    // Burner alert on executed auto-order
+    // Burner / System alerts on Live Island
+    const readyOp = (state.activeOps || []).find((op) => state.market.tickIndex === op.endTick);
     if (ordRes.executed.length > 0) {
       const filled = ordRes.executed[0].order;
       playCoinChime();
@@ -242,6 +253,22 @@ function boot() {
         text: t(state.settings.lang, 'home.orderFilledAlert', { ticker: filled.ticker }),
         positive: true,
         ticker: filled.ticker,
+      });
+    } else if (readyOp) {
+      playCoinChime();
+      shell.triggerIslandAlert({
+        text: t(state.settings.lang, 'home.opReady'),
+        positive: true,
+        appId: 'assets',
+        params: { tab: 'ops' },
+      });
+    } else if (divRes.totalCents > 0) {
+      shell.triggerIslandAlert({
+        text: t(state.settings.lang, 'home.dividendAlert', {
+          amount: formatMoney(divRes.totalCents, state.settings.lang, { compact: true }),
+        }),
+        positive: true,
+        appId: 'bank',
       });
     } else if (state.ownedItems['insider-contact']) {
       // Burner alert when Cal Hampton spots a new event tip

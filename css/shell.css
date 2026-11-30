@@ -211,6 +211,10 @@
   overflow-y: auto;
 }
 
+.home-screen > * {
+  flex-shrink: 0;
+}
+
 .home-screen.is-backgrounded {
   transform: scale(0.92);
   opacity: 0.45;
@@ -256,8 +260,8 @@
   gap: 2px;
 }
 
-.wealth-seg-cash { background: var(--accent-2); }
-.wealth-seg-stocks { background: var(--accent); }
+.wealth-seg-cash { background: var(--positive); }
+.wealth-seg-stocks { background: var(--accent-2); }
 .wealth-seg-assets { background: var(--warning); }
 
 .wealth-legend {
@@ -525,6 +529,7 @@
 
 .app-body {
   flex: 1;
+  min-height: 0;
   padding: var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -532,6 +537,10 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
+}
+
+.app-body > * {
+  flex-shrink: 0;
 }
 
 /* Mobile OS Persistent Bottom Navigation Dock + Home Gesture Bar */

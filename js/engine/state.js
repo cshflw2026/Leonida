@@ -30,6 +30,8 @@ export function createInitialState(seed, nowMs = Date.now()) {
     equipped: {},
     watchlist: ['VPD', 'JOH', 'BTP'],
     limitOrders: [],
+    activeOps: [],
+    lastDividendCycle: Math.floor(WARMUP_TICKS / 16),
     hustle: {
       cycleIdx: -1,
       baseline: { trades: 0, claims: 0, buys: 0 },
@@ -40,6 +42,7 @@ export function createInitialState(seed, nowMs = Date.now()) {
       totalTrades: 0,
       bestTradeProfitCents: 0,
       claimsCount: 0,
+      opsWon: 0,
     },
     ledger: [],
     netWorthHistory: [{ ts: nowMs, value: STARTING_CASH_CENTS }],
@@ -94,6 +97,18 @@ export function migrateSaveState(raw) {
           o.targetPriceCents > 0
       )
     : [];
+  state.activeOps = Array.isArray(state.activeOps)
+    ? state.activeOps.filter(
+        (op) =>
+          op &&
+          typeof op.opId === 'string' &&
+          Number.isInteger(op.endTick) &&
+          Number.isInteger(op.payoutCents)
+      )
+    : [];
+  state.lastDividendCycle = Number.isInteger(state.lastDividendCycle)
+    ? state.lastDividendCycle
+    : Math.floor((state.market?.tickIndex || 0) / 16);
   state.hustle =
     state.hustle && typeof state.hustle === 'object'
       ? {

@@ -30,6 +30,14 @@ import {
   processLimitOrders,
   getHustleMissions,
   claimHustleReward,
+  VICE_OPS,
+  BOARD_SEAT_THRESHOLD_CENTS,
+  getPropertyUpgradeCostCents,
+  upgradeProperty,
+  getOpSuccessChancePct,
+  startViceOp,
+  claimViceOp,
+  processDividends,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -407,4 +415,121 @@ test('daily hustle missions track trades and grant integer reward once per cycle
   // Double-claim rejected
   assert.equal(claimHustleReward(state, tradeMission.id, now + 400).ok, false);
 });
+
+test('property renovations scale daily accrual, resale value, and enforce max Lv.5', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(505, t0);
+  state.cashCents = 500_000_000; // $5M
+
+  const propId = 'prop-bayview-studio'; // $60,000
+  assert.equal(buyCatalogItem(state, propId, t0).ok, true);
+
+  const lv1Acc = getPropertyAccrual(state, propId, t0 + DAY_MS);
+  assert.equal(lv1Acc.level, 1);
+
+  const cost1 = getPropertyUpgradeCostCents(propId, 1);
+  assert.equal(Number.isInteger(cost1) && cost1 > 0, true);
+  const cashBefore = state.cashCents;
+  const upRes = upgradeProperty(state, propId, t0 + 1000);
+  assert.equal(upRes.ok, true);
+  assert.equal(upRes.level, 2);
+  assert.equal(state.cashCents, cashBefore - cost1);
+
+  // Lv.2 grants +35% gross income
+  const lv2Acc = getPropertyAccrual(state, propId, t0 + DAY_MS);
+  assert.equal(lv2Acc.level, 2);
+  assert.equal(lv2Acc.grossCents, Math.round(lv1Acc.grossCents * 1.35));
+
+  // Upgrade to max Lv.5 and verify Lv.6 is rejected
+  assert.equal(upgradeProperty(state, propId, t0 + 2000).ok, true);
+  assert.equal(upgradeProperty(state, propId, t0 + 3000).ok, true);
+  assert.equal(upgradeProperty(state, propId, t0 + 4000).ok, true);
+  assert.equal(state.ownedItems[propId].level, 5);
+  assert.equal(upgradeProperty(state, propId, t0 + 5000).error, 'max_level');
+
+  // Selling upgraded property returns 60% of purchase + upgrade spend
+  const totalInvested =
+    CATALOG_MAP[propId].priceCents + state.ownedItems[propId].upgradeInvestedCents;
+  const sellRes = sellCatalogItem(state, propId, t0 + 6000);
+  assert.equal(sellRes.ok, true);
+  assert.equal(sellRes.resaleCents, Math.round(totalInvested * 0.6));
+});
+
+test('syndicate vice operations boost odds from owned gear/vehicles and resolve deterministically', () => {
+  const t0 = 1_700_000_000_000;
+  const s1 = createInitialState(606, t0);
+  const s2 = createInitialState(606, t0);
+  s1.cashCents = 10_000_000;
+  s2.cashCents = 10_000_000;
+
+  const op = VICE_OPS[0]; // op-cargo-run, vehicle bonus
+  const baseOdds = getOpSuccessChancePct(s1, op);
+  assert.equal(baseOdds.bonusActive, false);
+
+  assert.equal(buyCatalogItem(s1, 'veh-solaris-coupe', t0).ok, true);
+  assert.equal(buyCatalogItem(s2, 'veh-solaris-coupe', t0).ok, true);
+  const boostedOdds = getOpSuccessChancePct(s1, op);
+  assert.equal(boostedOdds.bonusActive, true);
+  assert.equal(boostedOdds.chancePct, baseOdds.chancePct + op.bonusPct);
+
+  const cashBeforeStart = s1.cashCents;
+  const start1 = startViceOp(s1, op.id, t0 + 100);
+  const start2 = startViceOp(s2, op.id, t0 + 100);
+  assert.equal(start1.ok, true);
+  assert.equal(s1.cashCents, cashBeforeStart - op.stakeCents);
+
+  // Reject claim before durationTicks elapsed
+  assert.equal(claimViceOp(s1, start1.entry.uid, t0 + 200).error, 'in_progress');
+
+  // Advance market to endTick and claim on both identical states
+  s1.market.tickIndex = start1.entry.endTick;
+  s2.market.tickIndex = start2.entry.endTick;
+  const claim1 = claimViceOp(s1, start1.entry.uid, t0 + 1000);
+  const claim2 = claimViceOp(s2, start2.entry.uid, t0 + 1000);
+
+  assert.equal(claim1.ok, true);
+  assert.equal(claim1.won, claim2.won);
+  assert.equal(claim1.payoutCents, claim2.payoutCents);
+  assert.equal(s1.activeOps.length, 0);
+});
+
+test('BAWSAQ dividends pay every 16 ticks for >=10 shares and boost +50% at $50k Board Seat', () => {
+  const t0 = 1_700_000_000_000;
+  const sBase = createInitialState(707, t0);
+  const sBoard = createInitialState(707, t0);
+  sBase.cashCents = 100_000_000;
+  sBoard.cashCents = 100_000_000;
+
+  sBase.market.prices.VPD = 10_000; // $100/share
+  sBoard.market.prices.VPD = 10_000;
+
+  // $10,000 position (100 shares >= 10, below $50,000 Board threshold) -> 18 bps
+  assert.equal(buyStock(sBase, 'VPD', 100, t0).ok, true);
+  // $50,000 position (500 shares >= $50,000 Board threshold) -> 27 bps
+  assert.equal(buyStock(sBoard, 'VPD', 500, t0).ok, true);
+  assert.equal(500 * 10_000, BOARD_SEAT_THRESHOLD_CENTS);
+
+  const baseTick = sBase.market.tickIndex;
+  // Before next 16-tick cycle -> no dividends
+  sBase.market.tickIndex = baseTick + 15;
+  assert.equal(processDividends(sBase, t0 + 1000).totalCents, 0);
+
+  // At +16 ticks -> 1 cycle pays out
+  sBase.market.tickIndex = baseTick + 16;
+  sBoard.market.tickIndex = baseTick + 16;
+  const cashBaseBefore = sBase.cashCents;
+  const cashBoardBefore = sBoard.cashCents;
+
+  const dBase = processDividends(sBase, t0 + 2000);
+  const dBoard = processDividends(sBoard, t0 + 2000);
+
+  assert.equal(dBase.cycles, 1);
+  assert.equal(dBase.totalCents, Math.round((1_000_000 * 18) / 10000));
+  assert.equal(sBase.cashCents, cashBaseBefore + dBase.totalCents);
+
+  assert.equal(dBoard.cycles, 1);
+  assert.equal(dBoard.totalCents, Math.round((5_000_000 * 27) / 10000));
+  assert.equal(sBoard.cashCents, cashBoardBefore + dBoard.totalCents);
+});
+
 
