@@ -1,8 +1,17 @@
-// Stage 2: 3D Infiltration (Guard patrol vision cones, security cameras, EMP decoy, silent takedown, & terminal breach)
+// Stage 2: 3D Infiltration — Enclosed Leonida Bank Grand Atrium
+// Features: Architectural columns & marble reception desk, ray-clipped occluded vision cones,
+// wall-mounted security cameras, smooth angular turning, EMP decoy, silent takedown & terminal breach.
 
 import { HEIST_SPECIALIST_MAP } from '../contracts.js';
-import { clamp } from '../webgl/math.js';
-import { drawCharacter3D, drawNeonSkylineRing } from '../webgl/sceneHelpers.js';
+import { clamp, dampAngle } from '../webgl/math.js';
+import { writeOccludedVisionFan } from '../webgl/meshes.js';
+import {
+  drawCharacter3D,
+  drawCharacterShadow,
+  drawNeonSkylineRing,
+  drawPalmTree3D,
+  drawSecurityCamera3D,
+} from '../webgl/sceneHelpers.js';
 import { playAlarmKlaxon, playSafeClick } from '../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 import { t } from '../../data/i18n.js';
@@ -28,17 +37,17 @@ export class InfiltrationStage {
     const modAlertMult = run.approach === 'stealth' ? 0.82 : run.approach === 'loud' ? 1.25 : 1.0;
 
     this.visionHalfAngle = 0.44 * visionMult;
-    this.visionRange = 8.4 * visionMult;
+    this.visionRange = 8.6 * visionMult;
     this.alertRateMult = modAlertMult;
 
     this.player = { x: 0, z: 12, yaw: Math.PI, speed: 6.2, walkPhase: 0, moving: false };
-    this.suspicion = 0; // 0..100
+    this.suspicion = 0;
     this.alarmTriggered = false;
     this.ghost = true;
     this.decoysLeft = 2 + extraDecoys;
-    this.activeDecoy = null; // { x, z, timer }
+    this.activeDecoy = null;
     this.terminalHacked = false;
-    this.hackProgress = 0; // 0..100
+    this.hackProgress = 0;
     this.guardsNeutralized = 0;
     this.bonusLootTaken = false;
     this.timeSec = 0;
@@ -48,29 +57,33 @@ export class InfiltrationStage {
     this.terminal = { x: 0, z: -10.5 };
     this.sideStash = { x: 8.5, z: -2.0, taken: false };
 
+    // Architectural columns & central marble reception counter
     this.pillars = [
-      { x: -4.5, z: 4.5, halfW: 1.1, halfD: 1.1, height: 3.2 },
-      { x: 4.5, z: 4.5, halfW: 1.1, halfD: 1.1, height: 3.2 },
-      { x: -4.5, z: -4.0, halfW: 1.1, halfD: 1.1, height: 3.2 },
-      { x: 4.5, z: -4.0, halfW: 1.1, halfD: 1.1, height: 3.2 },
-      { x: 0, z: 0.5, halfW: 1.4, halfD: 0.7, height: 1.4 },
+      { x: -4.5, z: 4.5, halfW: 0.95, halfD: 0.95, height: 4.4, isColumn: true },
+      { x: 4.5, z: 4.5, halfW: 0.95, halfD: 0.95, height: 4.4, isColumn: true },
+      { x: -4.5, z: -4.0, halfW: 0.95, halfD: 0.95, height: 4.4, isColumn: true },
+      { x: 4.5, z: -4.0, halfW: 0.95, halfD: 0.95, height: 4.4, isColumn: true },
+      { x: 0, z: 0.5, halfW: 1.65, halfD: 0.72, height: 1.22, isDesk: true },
     ];
 
     this.guards = [
-      { id: 1, x: -7, z: 1.5, yaw: 0, wpA: [-7, 7], wpB: [-7, -6], dir: 1, speed: 2.3 * modGuardSpd, alive: true, stunned: 0, phase: 0 },
-      { id: 2, x: 7, z: -5, yaw: Math.PI, wpA: [7, -7], wpB: [7, 6], dir: 1, speed: 2.5 * modGuardSpd, alive: true, stunned: 0, phase: 1.2 },
-      { id: 3, x: -2, z: -7.5, yaw: Math.PI * 0.5, wpA: [-6, -7.5], wpB: [6, -7.5], dir: 1, speed: 2.2 * modGuardSpd, alive: true, stunned: 0, phase: 2.1 },
+      { id: 1, x: -7, z: 1.5, yaw: 0, targetYaw: 0, wpA: [-7, 7], wpB: [-7, -6], dir: 1, pause: 0, speed: 2.3 * modGuardSpd, alive: true, phase: 0 },
+      { id: 2, x: 7, z: -5, yaw: Math.PI, targetYaw: Math.PI, wpA: [7, -7], wpB: [7, 6], dir: 1, pause: 0, speed: 2.5 * modGuardSpd, alive: true, phase: 1.2 },
+      { id: 3, x: -2, z: -7.5, yaw: Math.PI * 0.5, targetYaw: Math.PI * 0.5, wpA: [-6, -7.5], wpB: [6, -7.5], dir: 1, pause: 0, speed: 2.2 * modGuardSpd, alive: true, phase: 2.1 },
     ];
 
     this.cameras = [
-      { x: -10.5, y: 3.2, z: -10.5, baseYaw: 0.75, sweep: 0.65, phase: 0, disabledTimer: 0 },
-      { x: 10.5, y: 3.2, z: -10.5, baseYaw: -0.75, sweep: 0.65, phase: 1.8, disabledTimer: 0 },
+      { x: -10.5, y: 3.4, z: -10.5, baseYaw: 0.75, sweep: 0.65, phase: 0, disabledTimer: 0 },
+      { x: 10.5, y: 3.4, z: -10.5, baseYaw: -0.75, sweep: 0.65, phase: 1.8, disabledTimer: 0 },
     ];
+
+    // Pre-allocated scratch buffer for dynamic occluded sight cones (26 segs * 3 verts * 8 floats)
+    this.fanScratch = new Float32Array(26 * 3 * 8);
 
     this.music?.setIntensity(0);
     this.camera.startSweep(
-      { x: 0, y: 15, z: 22, tx: 0, ty: 1, tz: -4 },
-      { x: 0, y: 11.5, z: 20, tx: 0, ty: 0.6, tz: 6 },
+      { x: -5, y: 14, z: 22, tx: 0, ty: 1.2, tz: -3 },
+      { x: 0, y: 11.2, z: 19.8, tx: 0, ty: 0.7, tz: 6 },
       1.3
     );
   }
@@ -86,8 +99,7 @@ export class InfiltrationStage {
     const dot = (dx / dist) * fx + (dz / dist) * fz;
     if (dot < Math.cos(halfAngle)) return false;
 
-    // Simple pillar occlusion check along ray
-    const steps = 6;
+    const steps = 8;
     for (let s = 1; s < steps; s++) {
       const u = s / steps;
       const sx = ox + dx * u;
@@ -103,8 +115,8 @@ export class InfiltrationStage {
   }
 
   _resolvePillars(ent, r = 0.45) {
-    ent.x = clamp(ent.x, -11.5, 11.5);
-    ent.z = clamp(ent.z, -12.0, 13.5);
+    ent.x = clamp(ent.x, -11.4, 11.4);
+    ent.z = clamp(ent.z, -11.8, 13.4);
     for (const p of this.pillars) {
       const minX = p.x - p.halfW - r;
       const maxX = p.x + p.halfW + r;
@@ -127,7 +139,6 @@ export class InfiltrationStage {
   onAction(action) {
     if (this.completed) return;
     if (action === 'special' && this.decoysLeft > 0) {
-      // Throw EMP decoy at player pos + forward
       this.decoysLeft--;
       const tx = clamp(this.player.x + Math.sin(this.player.yaw) * 3.5, -10.5, 10.5);
       const tz = clamp(this.player.z + Math.cos(this.player.yaw) * 3.5, -11.0, 12.0);
@@ -135,31 +146,29 @@ export class InfiltrationStage {
       for (const cam of this.cameras) {
         if (Math.hypot(cam.x - tx, cam.z - tz) < 12) cam.disabledTimer = 6.0;
       }
-      this.particles.spawnBurst(tx, 0.5, tz, '#00e5c3', 14, { speed: 6, life: 0.45 });
+      this.particles.spawnBurst(tx, 0.5, tz, '#00e5c3', 16, { speed: 6, life: 0.45 });
       playSafeClick(true);
       hapticLight();
       return;
     }
 
     if (action === 'primary') {
-      // Check silent takedown on nearby guard
       for (const g of this.guards) {
         if (!g.alive) continue;
         const d = Math.hypot(g.x - this.player.x, g.z - this.player.z);
         if (d < 2.25) {
           g.alive = false;
           this.guardsNeutralized++;
-          this.particles.spawnBurst(g.x, 1.0, g.z, '#7c5cff', 12, { speed: 5, life: 0.35 });
+          this.particles.spawnBurst(g.x, 1.0, g.z, '#7c5cff', 14, { speed: 5.5, life: 0.35 });
           playSafeClick(true);
           hapticSuccess();
           return;
         }
       }
-      // Grab side loot stash
       if (!this.sideStash.taken && Math.hypot(this.player.x - this.sideStash.x, this.player.z - this.sideStash.z) < 2.3) {
         this.sideStash.taken = true;
         this.bonusLootTaken = true;
-        this.particles.spawnBurst(this.sideStash.x, 0.9, this.sideStash.z, '#fbbf24', 16, { speed: 7, life: 0.5 });
+        this.particles.spawnBurst(this.sideStash.x, 0.9, this.sideStash.z, '#fbbf24', 18, { speed: 7, life: 0.5 });
         playSafeClick(true);
         hapticSuccess();
       }
@@ -175,7 +184,8 @@ export class InfiltrationStage {
     if (mag > 0.08) {
       this.player.x += mv.x * this.player.speed * dt;
       this.player.z += mv.z * this.player.speed * dt;
-      this.player.yaw = Math.atan2(mv.x, mv.z);
+      const targetYaw = Math.atan2(mv.x, mv.z);
+      this.player.yaw = dampAngle(this.player.yaw, targetYaw, 14, dt);
       this.player.walkPhase += dt * 11;
       this.player.moving = true;
     } else {
@@ -183,29 +193,26 @@ export class InfiltrationStage {
     }
     this._resolvePillars(this.player);
 
-    // Side loot auto-pickup when walking right over it
     if (!this.sideStash.taken && Math.hypot(this.player.x - this.sideStash.x, this.player.z - this.sideStash.z) < 1.55) {
       this.sideStash.taken = true;
       this.bonusLootTaken = true;
-      this.particles.spawnBurst(this.sideStash.x, 0.9, this.sideStash.z, '#fbbf24', 16, { speed: 7, life: 0.5 });
+      this.particles.spawnBurst(this.sideStash.x, 0.9, this.sideStash.z, '#fbbf24', 18, { speed: 7, life: 0.5 });
       playSafeClick(true);
       hapticSuccess();
     }
 
-    // Active decoy countdown
     if (this.activeDecoy) {
       this.activeDecoy.timer -= dt;
       if (this.activeDecoy.timer <= 0) this.activeDecoy = null;
     }
 
-    // Security terminal hack when standing near terminal (or tapping/holding primary)
     const distTerm = Math.hypot(this.player.x - this.terminal.x, this.player.z - this.terminal.z);
     if (distTerm < 2.25 && !this.terminalHacked) {
       const rate = input.isFiring() ? 58 : 38;
       this.hackProgress = Math.min(100, this.hackProgress + rate * dt);
       if (this.hackProgress >= 100) {
         this.terminalHacked = true;
-        this.particles.spawnBurst(this.terminal.x, 1.3, this.terminal.z, '#00e5c3', 18, { speed: 7, life: 0.5 });
+        this.particles.spawnBurst(this.terminal.x, 1.3, this.terminal.z, '#00e5c3', 20, { speed: 7, life: 0.5 });
         playSafeClick(true);
         hapticSuccess();
         this.completed = true;
@@ -225,19 +232,26 @@ export class InfiltrationStage {
     }
 
     let spotted = false;
-    // Update guards
     for (const g of this.guards) {
       if (!g.alive) continue;
       if (this.activeDecoy && Math.hypot(g.x - this.activeDecoy.x, g.z - this.activeDecoy.z) < 11) {
         const dx = this.activeDecoy.x - g.x;
         const dz = this.activeDecoy.z - g.z;
         const d = Math.hypot(dx, dz);
-        g.yaw = Math.atan2(dx, dz);
+        g.targetYaw = Math.atan2(dx, dz);
+        g.yaw = dampAngle(g.yaw, g.targetYaw, 8, dt);
         if (d > 1.4) {
           g.x += (dx / d) * g.speed * 0.9 * dt;
           g.z += (dz / d) * g.speed * 0.9 * dt;
           g.phase += dt * 8;
+          g.movingNow = true;
+        } else {
+          g.movingNow = false;
         }
+      } else if (g.pause > 0) {
+        g.pause -= dt;
+        g.movingNow = false;
+        g.yaw = dampAngle(g.yaw, g.targetYaw + Math.sin(this.timeSec * 2 + g.id) * 0.45, 5, dt);
       } else {
         const target = g.dir > 0 ? g.wpB : g.wpA;
         const dx = target[0] - g.x;
@@ -245,11 +259,14 @@ export class InfiltrationStage {
         const d = Math.hypot(dx, dz);
         if (d < 0.35) {
           g.dir *= -1;
+          g.pause = 0.75;
         } else {
           g.x += (dx / d) * g.speed * dt;
           g.z += (dz / d) * g.speed * dt;
-          g.yaw = Math.atan2(dx, dz);
+          g.targetYaw = Math.atan2(dx, dz);
+          g.yaw = dampAngle(g.yaw, g.targetYaw, 9, dt);
           g.phase += dt * 7;
+          g.movingNow = true;
         }
       }
 
@@ -258,7 +275,6 @@ export class InfiltrationStage {
       }
     }
 
-    // Update security cameras
     for (const cam of this.cameras) {
       if (cam.disabledTimer > 0) {
         cam.disabledTimer = Math.max(0, cam.disabledTimer - dt);
@@ -285,112 +301,230 @@ export class InfiltrationStage {
       this.suspicion = Math.max(0, this.suspicion - 22 * dt);
     }
 
-    this.camera.follow(this.player.x, 0.8, this.player.z, 0, 10.2, 10.5, dt, 7.5);
+    this.camera.follow(this.player.x, 0.85, this.player.z, 0, 10.0, 10.2, dt, 7.5);
     return null;
+  }
+
+  getShadowCenter() {
+    return { x: this.player.x * 0.35, z: this.player.z * 0.35, span: 18 };
+  }
+
+  renderShadowCasters(renderer) {
+    for (const p of this.pillars) {
+      renderer.drawShadowMesh(p.isColumn ? 'cyl' : 'box', {
+        x: p.x, y: p.height * 0.5, z: p.z,
+        sx: p.halfW * 2, sy: p.height, sz: p.halfD * 2,
+      });
+    }
+    renderer.drawShadowMesh('box', { x: this.terminal.x, y: 0.9, z: this.terminal.z, sx: 1.2, sy: 1.8, sz: 0.85 });
+    for (const g of this.guards) {
+      if (g.alive) drawCharacterShadow(renderer, { x: g.x, z: g.z });
+    }
+    drawCharacterShadow(renderer, { x: this.player.x, z: this.player.z });
   }
 
   render(renderer) {
     const pal = this.contract.palette;
-    renderer.setAtmosphere(pal.fog, 0.02);
+    renderer.setAtmosphere(pal.fog, 0.017);
 
-    // Floor & perimeter walls
+    // Dynamic Point Lights
+    renderer.addPointLight(this.terminal.x, 2.2, this.terminal.z, this.terminalHacked ? '#2ee59d' : '#00e5c3', 1.8, 10.0);
+    renderer.addPointLight(0, 4.2, 0.5, '#f8fafc', 0.9, 14.0);
+    if (this.activeDecoy) {
+      renderer.addPointLight(this.activeDecoy.x, 1.0, this.activeDecoy.z, '#00e5c3', 2.0, 8.5);
+    }
+    if (this.alarmTriggered) {
+      const flash = Math.sin(this.timeSec * 12) > 0;
+      renderer.addPointLight(-6, 4.0, -4, flash ? '#ff2e55' : '#38bdf8', 2.4, 15.0);
+      renderer.addPointLight(6, 4.0, 4, flash ? '#38bdf8' : '#ff2e55', 2.4, 15.0);
+    }
+
+    // Polished Veined Bank Marble Floor
     renderer.drawMesh('floor', {
-      x: 0, y: 0, z: 0,
-      sx: 26, sy: 1, sz: 29,
-      color: '#d8dcf5', tex: 'floor', reflective: 0.7,
+      x: 0, y: 0, z: 0.5,
+      sx: 25, sy: 1, sz: 27,
+      color: '#e2e8f0', tex: 'floor', texTile: 1.0, roughness: 0.16, metallic: 0.12,
     });
-    drawNeonSkylineRing(renderer, pal, 28);
+    drawNeonSkylineRing(renderer, pal, 32);
 
-    // Pillars & cover
-    for (const p of this.pillars) {
+    // Bank Atrium Curtain Wall Perimeter & Architectural Mullions
+    // Back lobby glass facade looking out onto Vice skyline
+    renderer.drawMesh('box', {
+      x: 0, y: 2.3, z: -12.6,
+      sx: 24.4, sy: 4.6, sz: 0.18,
+      color: '#38bdf8', roughness: 0.08, metallic: 0.8, alpha: 0.24,
+    });
+    for (let mx = -12; mx <= 12; mx += 4) {
       renderer.drawMesh('box', {
-        x: p.x, y: p.height * 0.5, z: p.z,
-        sx: p.halfW * 2, sy: p.height, sz: p.halfD * 2,
-        color: '#1b1d36', emissive: pal.secondary, emissiveMult: 0.14, tex: 'metal',
+        x: mx, y: 2.3, z: -12.6,
+        sx: 0.26, sy: 4.7, sz: 0.34,
+        color: '#1e293b', roughness: 0.3, metallic: 0.85, tex: 'metal',
+      });
+    }
+    // Side walls (lower marble wainscoting + upper glass)
+    for (let sx = -1; sx <= 1; sx += 2) {
+      renderer.drawMesh('box', {
+        x: sx * 12.2, y: 0.75, z: 0.5,
+        sx: 0.45, sy: 1.5, sz: 26.5,
+        color: '#1b2033', roughness: 0.35, metallic: 0.4, tex: 'metal',
+      });
+      renderer.drawMesh('box', {
+        x: sx * 12.2, y: 3.1, z: 0.5,
+        sx: 0.15, sy: 3.2, sz: 26.2,
+        color: '#38bdf8', roughness: 0.08, metallic: 0.8, alpha: 0.2,
+      });
+    }
+    // Overhead architectural skylight ceiling ribs
+    for (const cz of [-8, -2, 4, 10]) {
+      renderer.drawMesh('box', {
+        x: 0, y: 4.55, z: cz,
+        sx: 24.4, sy: 0.28, sz: 0.48,
+        color: '#111629', roughness: 0.4, metallic: 0.75,
       });
     }
 
-    // Security Terminal objective beacon
+    // Tropical Atrium Palm Planters in rear corners
+    drawPalmTree3D(renderer, -9.8, 11.2, 0.95, this.timeSec);
+    drawPalmTree3D(renderer, 9.8, 11.2, 0.95, this.timeSec + 1.5);
+
+    // Marble Architectural Columns & Reception Counter
+    for (const p of this.pillars) {
+      if (p.isColumn) {
+        // Plinth + fluted shaft + capital
+        renderer.drawMesh('box', {
+          x: p.x, y: 0.22, z: p.z,
+          sx: p.halfW * 2.15, sy: 0.44, sz: p.halfD * 2.15,
+          color: '#1e2436', roughness: 0.35, metallic: 0.5, tex: 'metal',
+        });
+        renderer.drawMesh('cyl', {
+          x: p.x, y: p.height * 0.5, z: p.z,
+          sx: p.halfW * 1.85, sy: p.height, sz: p.halfD * 1.85,
+          color: '#333d57', roughness: 0.24, metallic: 0.45, tex: 'metal',
+          emissive: pal.secondary, emissiveMult: 0.05,
+        });
+        renderer.drawMesh('box', {
+          x: p.x, y: p.height - 0.15, z: p.z,
+          sx: p.halfW * 2.1, sy: 0.3, sz: p.halfD * 2.1,
+          color: '#1e2436', roughness: 0.35, metallic: 0.6,
+        });
+      } else {
+        // Marble Bank Reception Counter
+        renderer.drawMesh('box', {
+          x: p.x, y: 0.56, z: p.z,
+          sx: p.halfW * 2, sy: 1.12, sz: p.halfD * 2,
+          color: '#252c44', roughness: 0.28, metallic: 0.4, tex: 'metal',
+        });
+        renderer.drawMesh('box', {
+          x: p.x, y: 1.16, z: p.z,
+          sx: p.halfW * 2.1, sy: 0.1, sz: p.halfD * 2.12,
+          color: '#cbd5e1', roughness: 0.15, metallic: 0.3,
+        });
+        renderer.drawMesh('box', {
+          x: p.x, y: 0.62, z: p.z + p.halfD + 0.02,
+          sx: p.halfW * 1.6, sy: 0.08, sz: 0.04,
+          color: pal.secondary, emissive: pal.secondary, emissiveMult: 0.75,
+        });
+      }
+    }
+
+    // Encrypted Bank Security Terminal Workstation
     renderer.drawMesh('box', {
-      x: this.terminal.x, y: 0.85, z: this.terminal.z,
-      sx: 1.2, sy: 1.7, sz: 0.8,
-      color: '#172038', emissive: this.terminalHacked ? '#2ee59d' : '#00e5c3', emissiveMult: 0.55,
+      x: this.terminal.x, y: 0.6, z: this.terminal.z,
+      sx: 1.4, sy: 1.2, sz: 0.85,
+      color: '#172036', roughness: 0.3, metallic: 0.78, tex: 'metal',
+    });
+    const termCol = this.terminalHacked ? '#2ee59d' : '#00e5c3';
+    renderer.drawMesh('box', {
+      x: this.terminal.x, y: 1.48, z: this.terminal.z - 0.1, rx: -0.22,
+      sx: 1.25, sy: 0.68, sz: 0.08,
+      color: termCol, emissive: termCol, emissiveMult: 0.95, roughness: 0.1,
     });
 
-    // Optional bonus stash
+    // Optional Bonus Bullion & Ledger Briefcase on Display Stand
     if (!this.sideStash.taken) {
       renderer.drawMesh('box', {
-        x: this.sideStash.x, y: 0.55 + Math.sin(this.timeSec * 3.5) * 0.12, z: this.sideStash.z,
+        x: this.sideStash.x, y: 0.32, z: this.sideStash.z,
+        sx: 0.95, sy: 0.64, sz: 0.95,
+        color: '#1e2438', roughness: 0.35, metallic: 0.6,
+      });
+      renderer.drawMesh('box', {
+        x: this.sideStash.x, y: 0.86 + Math.sin(this.timeSec * 3.5) * 0.08, z: this.sideStash.z,
         ry: this.timeSec * 1.4,
-        sx: 0.72, sy: 0.52, sz: 0.52,
-        color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.65,
+        sx: 0.64, sy: 0.26, sz: 0.44,
+        color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.45, roughness: 0.18, metallic: 0.95,
       });
     }
 
-    // Guard patrol characters + vision cones
+    // Patrol Guards + Ray-Clipped Occluded Vision Cones!
+    const coneCol = this.alarmTriggered ? '#f43f5e' : '#ff8a4c';
     for (const g of this.guards) {
       if (!g.alive) continue;
       drawCharacter3D(renderer, {
         x: g.x, z: g.z, yaw: g.yaw,
         bodyColor: '#1f2937',
-        accentColor: this.alarmTriggered ? '#f43f5e' : '#ff8a4c',
+        accentColor: coneCol,
         walkPhase: g.phase,
-        moving: true,
+        moving: Boolean(g.movingNow),
+        weaponId: 'pistol',
       });
-      renderer.drawMesh('visionCone', {
-        x: g.x, y: 0.02, z: g.z,
-        ry: g.yaw,
-        sx: this.visionRange * (this.visionHalfAngle / 0.46),
-        sy: 1,
-        sz: this.visionRange,
-        color: this.alarmTriggered ? '#f43f5e' : '#ff8a4c',
-        emissive: this.alarmTriggered ? '#f43f5e' : '#ff8a4c',
-        emissiveMult: 0.5,
-        alpha: 0.24,
+      const nFloats = writeOccludedVisionFan(
+        g.x, g.z, g.yaw, this.visionHalfAngle, this.visionRange,
+        this.pillars, this.fanScratch, 26
+      );
+      renderer.drawDynamicFan(this.fanScratch, nFloats, {
+        color: coneCol, emissive: coneCol, emissiveMult: 0.65, alpha: 0.25,
       });
     }
 
-    // Cameras + cones
+    // Security Cameras + Ray-Clipped Sight Cones
     for (const cam of this.cameras) {
       const yaw = cam.baseYaw + Math.sin(cam.phase) * cam.sweep;
-      renderer.drawMesh('box', {
-        x: cam.x, y: cam.y, z: cam.z, ry: yaw,
-        sx: 0.45, sy: 0.35, sz: 0.65,
-        color: '#0f172a', emissive: cam.disabledTimer > 0 ? '#64748b' : '#ff4d8d', emissiveMult: 0.6,
+      drawSecurityCamera3D(renderer, {
+        x: cam.x, y: cam.y, z: cam.z, yaw,
+        disabled: cam.disabledTimer > 0,
       });
       if (cam.disabledTimer <= 0) {
-        renderer.drawMesh('visionCone', {
-          x: cam.x, y: 0.03, z: cam.z, ry: yaw,
-          sx: 7.5, sy: 1, sz: 9.2,
-          color: '#ff4d8d', emissive: '#ff4d8d', emissiveMult: 0.45, alpha: 0.18,
+        const nFloats = writeOccludedVisionFan(
+          cam.x, cam.z, yaw, 0.36, 9.2,
+          this.pillars, this.fanScratch, 22
+        );
+        renderer.drawDynamicFan(this.fanScratch, nFloats, {
+          color: '#ff4d8d', emissive: '#ff4d8d', emissiveMult: 0.55, alpha: 0.18,
         });
       }
     }
 
-    // Active EMP decoy
+    // Active EMP Decoy Emitter
     if (this.activeDecoy) {
-      renderer.drawMesh('sphere', {
-        x: this.activeDecoy.x, y: 0.35, z: this.activeDecoy.z,
-        ry: this.timeSec * 4, sx: 0.45, sy: 0.45, sz: 0.45,
-        color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 0.9,
+      renderer.drawMesh('cyl', {
+        x: this.activeDecoy.x, y: 0.22, z: this.activeDecoy.z, ry: this.timeSec * 4,
+        sx: 0.42, sy: 0.32, sz: 0.42,
+        color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 1.0, roughness: 0.2, metallic: 0.85,
+      });
+      renderer.drawMesh('torus', {
+        x: this.activeDecoy.x, y: 0.08, z: this.activeDecoy.z,
+        rz: Math.PI * 0.5,
+        sx: 1.2 + Math.sin(this.timeSec * 8) * 0.25, sy: 1.2 + Math.sin(this.timeSec * 8) * 0.25, sz: 1.2,
+        color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 0.85, alpha: 0.45,
       });
     }
 
-    // Player
+    // Player infiltrator with suppressed pistol
     drawCharacter3D(renderer, {
       x: this.player.x, z: this.player.z, yaw: this.player.yaw,
       bodyColor: '#ff4d8d', accentColor: '#00e5c3',
       walkPhase: this.player.walkPhase, moving: this.player.moving,
+      weaponId: 'pistol',
     });
 
-    // Additive glow sprites
+    // Additive glow accents
     renderer.beginGlowPass();
-    renderer.drawGlowSprite(this.terminal.x, 1.9, this.terminal.z, 2.2, '#00e5c3', 0.65);
+    renderer.drawGlowSprite(this.terminal.x, 1.55, this.terminal.z, 2.1, termCol, 0.55);
     if (!this.sideStash.taken) {
-      renderer.drawGlowSprite(this.sideStash.x, 0.85, this.sideStash.z, 1.4, '#fbbf24', 0.6);
+      renderer.drawGlowSprite(this.sideStash.x, 0.9, this.sideStash.z, 1.3, '#fbbf24', 0.55);
     }
     if (this.activeDecoy) {
-      renderer.drawGlowSprite(this.activeDecoy.x, 0.6, this.activeDecoy.z, 2.6, '#00e5c3', 0.7);
+      renderer.drawGlowSprite(this.activeDecoy.x, 0.55, this.activeDecoy.z, 2.4, '#00e5c3', 0.65);
     }
     renderer.endGlowPass();
   }

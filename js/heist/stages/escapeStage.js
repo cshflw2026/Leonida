@@ -1,9 +1,17 @@
-// Stage 5: 3D WebGL Vice Causeway Getaway (extends raceGame specs & vehicle colors/neon into WebGL highway)
+// Stage 5: 3D WebGL Vice Causeway Bridge Getaway
+// Features: Shimmering ocean water below elevated highway bridge, scrolling asphalt texture, steel suspension arches,
+// streetlamps, steering/spinning car wheels, nitro exhaust cones, VCPD cruisers with live siren point lights, & helicopter searchlight.
 
 import { HEIST_SPECIALIST_MAP } from '../contracts.js';
 import { getVehicleRaceProfile } from '../../engine/economy.js';
 import { clamp } from '../webgl/math.js';
-import { drawVehicle3D } from '../webgl/sceneHelpers.js';
+import {
+  drawNeonSkylineRing,
+  drawPalmTree3D,
+  drawStreetLamp3D,
+  drawVehicle3D,
+  drawVehicleShadow,
+} from '../webgl/sceneHelpers.js';
 import { playDopplerSiren, playExplosion } from '../audio.js';
 import { playCoinChime, playNitroBoost } from '../../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
@@ -36,6 +44,9 @@ export class EscapeStage {
     this.lane = 1;
     this.carX = 0;
     this.carRoll = 0;
+    this.carPitch = 0;
+    this.steerAngle = 0;
+    this.wheelSpin = 0;
     this.shields = profile.maxShield + extraShield;
     this.maxShields = this.shields;
     this.invulnTimer = 0;
@@ -44,20 +55,22 @@ export class EscapeStage {
     this.baseSpeed = (22 + profile.speed * 0.14) * speedMult;
     this.timeLeft = contract.escapeDurationSec || 18;
     this.roadOffset = 0;
+    this.roadTexScroll = 0;
+    this.waterScroll = 0;
     this.nearMisses = 0;
     this.cashPickedCents = 0;
     this.timeSec = 0;
     this.completed = false;
     this.failed = false;
 
-    this.entities = []; // { kind: 'cop'|'barrier'|'cash', lane, z, nearMissed }
+    this.entities = [];
     this.spawnTimer = 0.55;
     this.cashTimer = 0.9;
     this.sirenTimer = 1.2;
     this.laneCooldown = 0;
 
     this.music?.setIntensity(2);
-    this.camera.snapTo(0, 4.6, 8.6, 0, 1.1, -9, 60);
+    this.camera.snapTo(0, 4.4, 8.8, 0, 1.1, -10, 60);
   }
 
   onAction(action) {
@@ -69,7 +82,6 @@ export class EscapeStage {
       hapticSuccess();
       this.camera.addTrauma(0.25);
     } else if (action === 'special') {
-      // Quick dodge hop right/left
       this.lane = (this.lane + 1) % 3;
       hapticLight();
     }
@@ -107,12 +119,18 @@ export class EscapeStage {
     }
 
     const speed = this.baseSpeed * (this.nitroTimer > 0 ? 1.48 : 1.0);
-    this.roadOffset = (this.roadOffset + speed * dt) % 12;
+    this.roadOffset = (this.roadOffset + speed * dt) % 16;
+    this.roadTexScroll = (this.roadTexScroll + speed * dt * 0.12) % 1;
+    this.waterScroll = (this.waterScroll + speed * dt * 0.03) % 1;
+    this.wheelSpin += speed * dt * 1.8;
 
     const targetX = LANES[this.lane];
     const prevX = this.carX;
     this.carX += (targetX - this.carX) * Math.min(1, dt * 13);
-    this.carRoll = clamp((prevX - this.carX) * 1.4, -0.25, 0.25);
+    const latVel = (this.carX - prevX) / Math.max(0.001, dt);
+    this.carRoll = clamp(-latVel * 0.015, -0.22, 0.22);
+    this.steerAngle = clamp(-latVel * 0.035, -0.35, 0.35);
+    this.carPitch = this.nitroTimer > 0 ? -0.05 : 0;
 
     this.sirenTimer -= dt;
     if (this.sirenTimer <= 0) {
@@ -120,7 +138,6 @@ export class EscapeStage {
       playDopplerSiren();
     }
 
-    // Spawn VCPD cruisers & barricades
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = clamp(0.68 - this.timeSec * 0.008, 0.38, 0.72);
@@ -133,7 +150,6 @@ export class EscapeStage {
       });
     }
 
-    // Spawn cash bags
     this.cashTimer -= dt;
     if (this.cashTimer <= 0) {
       this.cashTimer = 1.15;
@@ -158,7 +174,7 @@ export class EscapeStage {
         if (dx < 1.35 && dz < 2.1) {
           this.cashPickedCents += 75_000;
           this.nitroEnergy = Math.min(100, this.nitroEnergy + 14);
-          this.particles.spawnBurst(ex, 0.9, 0, '#2ee59d', 12, { speed: 7, life: 0.4 });
+          this.particles.spawnBurst(ex, 0.9, 0, '#2ee59d', 14, { speed: 7, life: 0.4 });
           playCoinChime();
           hapticSuccess();
           this.entities.splice(i, 1);
@@ -172,8 +188,8 @@ export class EscapeStage {
         }
         if (dx < 1.25 && dz < 2.4 && this.invulnTimer <= 0) {
           if (this.nitroTimer > 0) {
-            // Nitro rams cruisers out of the way!
-            this.particles.spawnBurst(ex, 0.8, 0, '#ff8a4c', 18, { speed: 10, life: 0.45 });
+            this.particles.spawnBurst(ex, 0.8, 0, '#ff8a4c', 20, { speed: 11, life: 0.45 });
+            this.particles.spawnSmoke(ex, 0.9, 0, '#64748b', 5, { speed: 3, size: 0.6, life: 0.8 });
             playExplosion();
             this.camera.addTrauma(0.35);
             this.entities.splice(i, 1);
@@ -181,7 +197,8 @@ export class EscapeStage {
           }
           this.shields--;
           this.invulnTimer = 1.05;
-          this.particles.spawnBurst(this.carX, 0.8, 0, '#ff2e55', 16, { speed: 9, life: 0.45 });
+          this.particles.spawnBurst(this.carX, 0.8, 0, '#ff2e55', 18, { speed: 9.5, life: 0.45 });
+          this.particles.spawnSmoke(this.carX, 0.8, 0, '#475569', 4, { speed: 2.5, size: 0.5, life: 0.7 });
           playExplosion();
           hapticHeavy();
           this.camera.addTrauma(0.55);
@@ -216,70 +233,214 @@ export class EscapeStage {
     }
 
     this.camera.fov = (this.nitroTimer > 0 ? 68 : 58) * (Math.PI / 180);
-    this.camera.follow(this.carX * 0.45, 1.35, 0, 0, 3.3, 8.2, dt, 10);
+    this.camera.follow(this.carX * 0.45, 1.3, 0, 0, 3.1, 8.4, dt, 10);
     return null;
+  }
+
+  getShadowCenter() {
+    return { x: 0, z: -8, span: 18 };
+  }
+
+  renderShadowCasters(renderer) {
+    drawVehicleShadow(renderer, { x: this.carX, z: 0, yaw: Math.PI });
+    for (const e of this.entities) {
+      if (e.z < -26 || e.z > 8) continue;
+      const ex = LANES[e.lane];
+      if (e.kind === 'cop') drawVehicleShadow(renderer, { x: ex, z: e.z, yaw: Math.PI });
+      else if (e.kind === 'barrier') renderer.drawShadowMesh('box', { x: ex, y: 0.55, z: e.z, sx: 2.2, sy: 1.1, sz: 0.7 });
+    }
   }
 
   render(renderer) {
     const pal = this.contract.palette;
-    renderer.setAtmosphere(pal.fog, 0.015);
+    renderer.setAtmosphere(pal.fog, 0.012);
 
-    // Causeway road & neon rails
-    renderer.drawMesh('floor', {
-      x: 0, y: 0, z: -26,
-      sx: 12, sy: 1, sz: 84,
-      color: '#cfd6f6', tex: 'floor', reflective: 0.85,
-    });
-    renderer.drawMesh('box', { x: -6.1, y: 0.35, z: -26, sx: 0.3, sy: 0.6, sz: 84, color: pal.primary, emissive: pal.primary, emissiveMult: 0.85 });
-    renderer.drawMesh('box', { x: 6.1, y: 0.35, z: -26, sx: 0.3, sy: 0.6, sz: 84, color: pal.secondary, emissive: pal.secondary, emissiveMult: 0.85 });
-
-    // Scrolling dashed highway markers + neon bridge arches
-    for (let i = 0; i < 8; i++) {
-      const z = -66 + ((i * 10 + this.roadOffset) % 80);
-      renderer.drawMesh('box', { x: -1.6, y: 0.03, z, sx: 0.14, sy: 0.04, sz: 3.4, color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.45 });
-      renderer.drawMesh('box', { x: 1.6, y: 0.03, z, sx: 0.14, sy: 0.04, sz: 3.4, color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.45 });
-      // Side palms/towers
-      renderer.drawMesh('box', { x: -11, y: 5, z, sx: 2.8, sy: 10, sz: 2.8, color: '#111026', emissive: pal.primary, emissiveMult: 0.25 });
-      renderer.drawMesh('box', { x: 11, y: 5, z, sx: 2.8, sy: 10, sz: 2.8, color: '#111026', emissive: pal.secondary, emissiveMult: 0.25 });
+    // Sweeping Helicopter Searchlight + Headlights + Nitro Glow + Nearest Cop Siren Lights
+    const heliX = Math.sin(this.timeSec * 1.8) * 4.2;
+    const heliZ = -13 + Math.cos(this.timeSec * 1.1) * 5;
+    renderer.addPointLight(heliX, 6.5, heliZ, '#e0f2fe', 2.4, 15.0);
+    renderer.addPointLight(this.carX, 0.9, -4.2, '#e0f2fe', 1.8, 12.0);
+    if (this.nitroTimer > 0) {
+      renderer.addPointLight(this.carX, 0.7, 2.2, '#00e5c3', 2.8, 9.0);
+    }
+    // Nearest police cruiser dynamic red/blue light
+    let copLightCount = 0;
+    const sirenFlip = Math.sin(this.timeSec * 15) > 0;
+    for (const e of this.entities) {
+      if (e.kind === 'cop' && e.z > -30 && e.z < 6 && copLightCount < 2) {
+        renderer.addPointLight(LANES[e.lane], 1.8, e.z, sirenFlip ? '#ff2e55' : '#38bdf8', 2.6, 13.0);
+        copLightCount++;
+      }
     }
 
-    // Entities
+    // Reflective Coastal Ocean Water below Vice Causeway Bridge
+    renderer.drawMesh('floor', {
+      x: 0, y: -3.2, z: -34,
+      sx: 140, sy: 1, sz: 130,
+      color: '#1e3a5f', tex: 'water', texTile: 8.0, scrollV: this.waterScroll,
+      roughness: 0.08, metallic: 0.8,
+    });
+
+    // Distant Skyline on horizon & coastal palm islands
+    drawNeonSkylineRing(renderer, pal, 52);
+
+    // Elevated Highway Bridge Deck (scrolling asphalt grain!)
+    renderer.drawMesh('floor', {
+      x: 0, y: 0, z: -28,
+      sx: 11.4, sy: 1, sz: 90,
+      color: '#cfd6e6', tex: 'asphalt', texTile: 4.0, scrollV: -this.roadTexScroll,
+      roughness: 0.28, metallic: 0.14,
+    });
+    // Bridge concrete under-deck slab
+    renderer.drawMesh('box', {
+      x: 0, y: -0.42, z: -28,
+      sx: 12.6, sy: 0.8, sz: 90,
+      color: '#252b3b', roughness: 0.85, tex: 'concrete',
+    });
+
+    // Concrete Highway Side Parapets + Steel Guardrails
+    for (let side = -1; side <= 1; side += 2) {
+      renderer.drawMesh('box', {
+        x: side * 5.95, y: 0.45, z: -28,
+        sx: 0.55, sy: 0.9, sz: 90,
+        color: '#475569', roughness: 0.85, tex: 'concrete',
+      });
+      renderer.drawMesh('box', {
+        x: side * 5.7, y: 0.88, z: -28,
+        sx: 0.14, sy: 0.14, sz: 90,
+        color: side < 0 ? pal.primary : pal.secondary,
+        emissive: side < 0 ? pal.primary : pal.secondary,
+        emissiveMult: 0.7, roughness: 0.2, metallic: 0.8,
+      });
+    }
+
+    // Scrolling Highway Lane Markings, Steel Bridge Arches, Piers & Streetlamps
+    for (let i = 0; i < 6; i++) {
+      const z = -76 + ((i * 16 + this.roadOffset) % 96);
+      // Dashed lane dividers
+      renderer.drawMesh('box', {
+        x: -1.6, y: 0.025, z,
+        sx: 0.14, sy: 0.02, sz: 4.8,
+        color: '#facc15', emissive: '#facc15', emissiveMult: 0.25,
+      });
+      renderer.drawMesh('box', {
+        x: 1.6, y: 0.025, z,
+        sx: 0.14, sy: 0.02, sz: 4.8,
+        color: '#facc15', emissive: '#facc15', emissiveMult: 0.25,
+      });
+
+      // Bridge concrete support piers dropping into ocean water
+      renderer.drawMesh('box', {
+        x: -5.2, y: -2.0, z,
+        sx: 1.1, sy: 3.2, sz: 1.4,
+        color: '#1e2433', roughness: 0.88, tex: 'concrete',
+      });
+      renderer.drawMesh('box', {
+        x: 5.2, y: -2.0, z,
+        sx: 1.1, sy: 3.2, sz: 1.4,
+        color: '#1e2433', roughness: 0.88, tex: 'concrete',
+      });
+
+      // Steel Bridge Overhead Arch Gantry every 32m (even indices)
+      if (i % 2 === 0) {
+        renderer.drawMesh('box', {
+          x: -6.0, y: 3.6, z,
+          sx: 0.45, sy: 7.2, sz: 0.55,
+          color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
+        });
+        renderer.drawMesh('box', {
+          x: 6.0, y: 3.6, z,
+          sx: 0.45, sy: 7.2, sz: 0.55,
+          color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
+        });
+        renderer.drawMesh('box', {
+          x: 0, y: 7.05, z,
+          sx: 12.6, sy: 0.48, sz: 0.65,
+          color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
+          emissive: pal.secondary, emissiveMult: 0.2,
+        });
+      } else {
+        drawStreetLamp3D(renderer, -5.8, z, 1, 5.2, '#fde68a');
+        drawStreetLamp3D(renderer, 5.8, z, -1, 5.2, '#fde68a');
+        // Coastal palm islands alongside bridge
+        drawPalmTree3D(renderer, -13.5, z, 1.35, this.timeSec + i);
+        drawPalmTree3D(renderer, 13.5, z, 1.35, this.timeSec + i + 2);
+      }
+    }
+
+    // Sweeping Helicopter Searchlight Pool on Asphalt
+    renderer.drawMesh('cyl', {
+      x: heliX, y: 0.03, z: heliZ,
+      sx: 4.8, sy: 0.02, sz: 4.8,
+      color: '#e0f2fe', emissive: '#e0f2fe', emissiveMult: 0.55, alpha: 0.18,
+    });
+
+    // Traffic & Obstacles
     for (const e of this.entities) {
       const ex = LANES[e.lane];
       if (e.kind === 'cop') {
         drawVehicle3D(renderer, {
-          x: ex, z: e.z, isPolice: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
+          x: ex, z: e.z, yaw: Math.PI,
+          wheelSpin: this.wheelSpin * 0.7,
+          isPolice: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
         });
       } else if (e.kind === 'barrier') {
+        // Concrete roadblock barrier + amber warning beacons
         renderer.drawMesh('box', {
-          x: ex, y: 0.55, z: e.z,
-          sx: 2.1, sy: 1.1, sz: 0.7,
-          color: '#ff8a4c', emissive: '#ff4d8d', emissiveMult: 0.45,
+          x: ex, y: 0.52, z: e.z,
+          sx: 2.25, sy: 1.04, sz: 0.68,
+          color: '#e2e8f0', tex: 'concrete', roughness: 0.85,
+        });
+        renderer.drawMesh('sphere', {
+          x: ex - 0.85, y: 1.15, z: e.z,
+          sx: 0.22, sy: 0.22, sz: 0.22,
+          color: '#fbbf24', emissive: '#ff8a4c', emissiveMult: Math.sin(this.timeSec * 14) > 0 ? 1.4 : 0.2,
+        });
+        renderer.drawMesh('sphere', {
+          x: ex + 0.85, y: 1.15, z: e.z,
+          sx: 0.22, sy: 0.22, sz: 0.22,
+          color: '#fbbf24', emissive: '#ff8a4c', emissiveMult: Math.sin(this.timeSec * 14) > 0 ? 0.2 : 1.4,
         });
       } else {
+        // Vault Cash Duffel Bag
         renderer.drawMesh('box', {
-          x: ex, y: 0.75 + Math.sin(this.timeSec * 6) * 0.15, z: e.z,
+          x: ex, y: 0.55 + Math.sin(this.timeSec * 6) * 0.12, z: e.z,
           ry: this.timeSec * 2.5,
-          sx: 0.85, sy: 0.55, sz: 0.65,
-          color: '#2ee59d', emissive: '#2ee59d', emissiveMult: 0.75,
+          sx: 0.88, sy: 0.52, sz: 0.62,
+          color: '#15803d', emissive: '#2ee59d', emissiveMult: 0.5, roughness: 0.45,
         });
       }
     }
 
-    // Player getaway vehicle
+    // Player Getaway Sports Car (rotated PI to face forward -Z highway direction!)
     const blink = this.invulnTimer > 0 && Math.floor(this.timeSec * 16) % 2 === 0;
     if (!blink) {
       drawVehicle3D(renderer, {
-        x: this.carX, z: 0, roll: this.carRoll,
+        x: this.carX, z: 0, yaw: Math.PI,
+        roll: this.carRoll, pitch: this.carPitch,
+        wheelSpin: -this.wheelSpin, steerAngle: this.steerAngle,
         bodyColor: this.carColor,
         glowColor: this.nitroTimer > 0 ? '#00e5c3' : this.underglow,
       });
+
+      // Dual Nitro Afterburner Flame Cones when boosting
+      if (this.nitroTimer > 0) {
+        const flLen = 1.2 + Math.sin(this.timeSec * 45) * 0.25;
+        for (const sx of [-0.42, 0.42]) {
+          renderer.drawMesh('cone', {
+            x: this.carX + sx, y: 0.34, z: 2.15 + flLen * 0.4,
+            rx: Math.PI * 0.5,
+            sx: 0.24, sy: flLen, sz: 0.24,
+            color: '#e0f2fe', emissive: '#00e5c3', emissiveMult: 1.8, alpha: 0.85,
+          });
+        }
+      }
     }
 
     renderer.beginGlowPass();
     if (this.nitroTimer > 0) {
-      renderer.drawGlowSprite(this.carX - 0.4, 0.5, 2.0, 1.5, '#00e5c3', 0.9);
-      renderer.drawGlowSprite(this.carX + 0.4, 0.5, 2.0, 1.5, '#ff4d8d', 0.9);
+      renderer.drawGlowSprite(this.carX - 0.42, 0.38, 2.2, 1.55, '#00e5c3', 0.9);
+      renderer.drawGlowSprite(this.carX + 0.42, 0.38, 2.2, 1.55, '#ff4d8d', 0.9);
     }
     renderer.endGlowPass();
   }

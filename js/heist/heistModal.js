@@ -296,9 +296,19 @@ export class HeistModal {
           }
         }
 
-        if (this.activeStage && this.renderer.beginFrame(this.camera)) {
-          this.activeStage.render(this.renderer);
-          this._renderParticles();
+        if (this.activeStage) {
+          this.renderer.clearPointLights();
+          if (this.activeStage.renderShadowCasters && this.renderer.canCastShadows()) {
+            const sc = this.activeStage.getShadowCenter?.() || { x: 0, z: 0, span: 20 };
+            if (this.renderer.beginShadowPass(sc.x, sc.z, sc.span)) {
+              this.activeStage.renderShadowCasters(this.renderer);
+              this.renderer.endShadowPass();
+            }
+          }
+          if (this.renderer.beginFrame(this.camera, nowMs * 0.001)) {
+            this.activeStage.render(this.renderer);
+            this._renderParticles();
+          }
         }
         this._syncHud();
       }
@@ -314,16 +324,55 @@ export class HeistModal {
       const p = items[i];
       if (!p.active) continue;
       const a = Math.max(0, p.life / p.maxLife);
-      const rgbHex = `#${Math.round(p.r * 255).toString(16).padStart(2, '0')}${Math.round(p.g * 255).toString(16).padStart(2, '0')}${Math.round(p.b * 255).toString(16).padStart(2, '0')}`;
-      this.renderer.drawMesh('box', {
-        x: p.x, y: p.y, z: p.z,
-        rx: p.rx, ry: p.ry, rz: p.rz,
-        sx: p.size * a, sy: p.size * a, sz: p.size * a,
-        color: rgbHex,
-        emissive: rgbHex,
-        emissiveMult: p.kind === 1 ? 1.1 : 0.3,
-        alpha: a,
-      });
+      const rHex = Math.round(p.r * 255).toString(16).padStart(2, '0');
+      const gHex = Math.round(p.g * 255).toString(16).padStart(2, '0');
+      const bHex = Math.round(p.b * 255).toString(16).padStart(2, '0');
+      const rgbHex = `#${rHex}${gHex}${bHex}`;
+
+      if (p.kind === 2) {
+        // Directional bullet tracer streak
+        this.renderer.drawMesh('box', {
+          x: p.x, y: p.y, z: p.z, ry: p.ry,
+          sx: p.size, sy: p.size, sz: p.length,
+          color: rgbHex, emissive: rgbHex, emissiveMult: 1.45, alpha: Math.min(1, a * 1.4),
+        });
+      } else if (p.kind === 3) {
+        // Spinning metallic brass shell casing
+        this.renderer.drawMesh('cyl', {
+          x: p.x, y: p.y, z: p.z, rx: p.rx, ry: p.ry, rz: p.rz,
+          sx: p.size, sy: p.length, sz: p.size,
+          color: '#facc15', roughness: 0.18, metallic: 0.94, alpha: Math.min(1, a * 1.6),
+        });
+      } else if (p.kind === 4) {
+        // Expanding soft smoke puff
+        const s = p.size * (1.8 - a * 0.8);
+        this.renderer.drawMesh('sphere', {
+          x: p.x, y: p.y, z: p.z,
+          sx: s, sy: s * 0.85, sz: s,
+          color: rgbHex, roughness: 0.95, metallic: 0, alpha: a * 0.42,
+        });
+      } else if (p.kind === 5) {
+        // Flat ground scorch decal
+        this.renderer.drawMesh('cyl', {
+          x: p.x, y: p.y, z: p.z, ry: p.ry,
+          sx: p.size, sy: 0.015, sz: p.size,
+          color: '#09090d', roughness: 0.98, metallic: 0, alpha: Math.min(0.65, a * 0.85),
+        });
+      } else {
+        // Debris chunk (0) or glowing spark (1)
+        const meshKey = p.kind === 1 ? 'sphere' : 'wedge';
+        this.renderer.drawMesh(meshKey, {
+          x: p.x, y: p.y, z: p.z,
+          rx: p.rx, ry: p.ry, rz: p.rz,
+          sx: p.size * (0.4 + 0.6 * a), sy: p.size * (0.4 + 0.6 * a), sz: p.size * (0.4 + 0.6 * a),
+          color: rgbHex,
+          emissive: rgbHex,
+          emissiveMult: p.kind === 1 ? 1.25 : 0.12,
+          roughness: p.kind === 1 ? 0.2 : 0.55,
+          metallic: p.kind === 0 ? 0.35 : 0,
+          alpha: a,
+        });
+      }
     }
   }
 

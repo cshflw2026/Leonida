@@ -167,3 +167,64 @@ export function hexToRgbNorm(hex, out = [1, 1, 1]) {
   out[2] = (n & 255) / 255;
   return out;
 }
+
+export function mat4Ortho(out, left, right, bottom, top, near, far) {
+  const lr = 1 / (left - right);
+  const bt = 1 / (bottom - top);
+  const nf = 1 / (near - far);
+  out.fill(0);
+  out[0] = -2 * lr;
+  out[5] = -2 * bt;
+  out[10] = 2 * nf;
+  out[12] = (left + right) * lr;
+  out[13] = (top + bottom) * bt;
+  out[14] = (far + near) * nf;
+  out[15] = 1;
+  return out;
+}
+
+export function angleDiff(a, b) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+export function dampAngle(a, b, lambda, dt) {
+  return a + angleDiff(a, b) * (1 - Math.exp(-lambda * dt));
+}
+
+/**
+ * Raycasts on the XZ plane against an array of { x, z, halfW, halfD, hp? } boxes.
+ * Returns closest hit distance <= maxRange.
+ */
+export function raycastBoxes2D(ox, oz, dx, dz, maxRange, boxes) {
+  let best = maxRange;
+  const invX = Math.abs(dx) > 1e-6 ? 1 / dx : 1e9;
+  const invZ = Math.abs(dz) > 1e-6 ? 1 / dz : 1e9;
+
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (b.hp !== undefined && b.hp <= 0) continue;
+    const minX = b.x - b.halfW;
+    const maxX = b.x + b.halfW;
+    const minZ = b.z - b.halfD;
+    const maxZ = b.z + b.halfD;
+
+    const tx1 = (minX - ox) * invX;
+    const tx2 = (maxX - ox) * invX;
+    let tmin = Math.min(tx1, tx2);
+    let tmax = Math.max(tx1, tx2);
+
+    const tz1 = (minZ - oz) * invZ;
+    const tz2 = (maxZ - oz) * invZ;
+    tmin = Math.max(tmin, Math.min(tz1, tz2));
+    tmax = Math.min(tmax, Math.max(tz1, tz2));
+
+    if (tmax >= Math.max(0, tmin) && tmin > 0.02 && tmin < best) {
+      best = tmin;
+    }
+  }
+  return best;
+}
+

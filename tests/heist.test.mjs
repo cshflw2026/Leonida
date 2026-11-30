@@ -410,3 +410,43 @@ test('H6: ragdoll and particle pools support 20 consecutive mount/reset cycles c
   assert.equal(partPool.items.some((p) => p.active), false);
 });
 
+import { angleDiff, dampAngle, mat4Create, mat4Ortho, raycastBoxes2D } from '../js/heist/webgl/math.js';
+import { writeOccludedVisionFan } from '../js/heist/webgl/meshes.js';
+
+test('H7: occluded vision cone raycasting, angle damping, shadow ortho matrix, and shell/smoke/scorch FX behave accurately', () => {
+  // Raycast hits pillar at z=3 (halfD=1 -> minZ=2)
+  const boxes = [{ x: 0, z: 3, halfW: 1, halfD: 1 }];
+  const hitDist = raycastBoxes2D(0, 0, 0, 1, 10, boxes);
+  assert.equal(Math.abs(hitDist - 2) < 1e-4, true);
+
+  // Misses pillar off to the side -> returns maxRange
+  const missDist = raycastBoxes2D(0, 0, 1, 0, 10, boxes);
+  assert.equal(missDist, 10);
+
+  // Dynamic vision fan writes exact vertex floats with zero overrun
+  const fanBuf = new Float32Array(26 * 3 * 8);
+  const floatsWritten = writeOccludedVisionFan(0, 0, 0, 0.45, 9, boxes, fanBuf, 26);
+  assert.equal(floatsWritten, 26 * 3 * 8);
+
+  // Angle wrap-around shortest path
+  const d = angleDiff(Math.PI - 0.1, -Math.PI + 0.1);
+  assert.equal(Math.abs(d - 0.2) < 1e-6, true);
+  const damped = dampAngle(0, 1.0, 10, 0.1);
+  assert.equal(damped > 0.5 && damped < 1.0, true);
+
+  // Ortho matrix valid finite entries
+  const ortho = mat4Ortho(mat4Create(), -15, 15, -15, 15, 1, 60);
+  assert.equal(ortho.every((n) => Number.isFinite(n)), true);
+
+  // Shell casing, smoke, & scorch decals
+  const fx = new ParticlePool(32);
+  fx.spawnShellCasing(1, 1.2, 2, 0.5);
+  fx.spawnSmoke(0, 0.5, 0, '#94a3b8', 3);
+  fx.spawnScorchDecal(2, 2, 2.5, 5);
+  fx.step(1 / 60);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 3), true);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 4), true);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 5), true);
+});
+
+
