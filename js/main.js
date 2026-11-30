@@ -555,48 +555,18 @@ function boot() {
 
     shell.updateLiveIsland(state);
 
-    const hasActiveModal =
-      !raceModal.closed ||
-      !hackModal.closed ||
-      sheet.isOpen ||
-      Boolean(document.querySelector('.onboarding-layer'));
+    const hasFullscreenMiniGame = !raceModal.closed || !hackModal.closed || onboarding.isOpen;
     const activeEl = document.activeElement;
     const isEditingInput =
       Boolean(activeEl) &&
       shell.appBody?.contains(activeEl) &&
       /^(INPUT|SELECT|TEXTAREA)$/.test(activeEl.tagName);
 
-    if (hasActiveModal || isEditingInput) return;
+    if (hasFullscreenMiniGame || isEditingInput) return;
 
     if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
       const id = shell.activeAppId;
-      const prevBleeterLen = state.bleeter?.length || 0;
-
-      // Static screens that don't need full DOM teardown on every 15s tick
-      if (id === 'bazaar' || id === 'settings') {
-        if (id === 'bazaar') {
-          const bal = shell.appHeaderAction?.querySelector('.chip');
-          if (bal) bal.textContent = formatMoney(state.cashCents, state.settings.lang, { compact: true });
-        }
-        return;
-      }
-      if (id === 'assets' && ['garage', 'wardrobe', 'heists'].includes(apps.assets.tab)) {
-        const bal = document.getElementById('assets-balance-target');
-        if (bal) bal.textContent = formatMoney(state.cashCents, state.settings.lang, { compact: true });
-        return;
-      }
-      if (id === 'burner' && burnerRes.created.length === 0 && apps.burner.tab !== 'bleeter') {
-        return;
-      }
-      if (id === 'news' && !(res.newHeadlines?.length > 0) && apps.news.tab !== 'bleeter') {
-        return;
-      }
-      if (id === 'profile') {
-        return;
-      }
-      if (id === 'map' && !hadRaid && !raid && (state.heat || 0) === 0 && Object.keys(state.ownedItems || {}).length === 0) {
-        return;
-      }
+      if (id === 'settings') return;
 
       if (shell.appBody) {
         shell.appBody.classList.add('no-stagger');
@@ -614,7 +584,6 @@ function boot() {
       if (nextCarousel && prevCarouselLeft > 0) {
         nextCarousel.scrollLeft = prevCarouselLeft;
       }
-      void prevBleeterLen;
     } else if (!shell.activeAppId) {
       shell.renderHome(state, false);
     }

@@ -115,7 +115,7 @@ export class StocksApp {
           </div>
           <div style="min-width:0;flex:1">
             <div style="font-size:var(--text-xs);font-weight:700;color:var(--accent)">${t(lang, 'stocks.insiderHintTitle')}</div>
-            <div style="font-size:var(--text-xs);color:var(--text-secondary)">
+            <div id="stocks-insider-text" style="font-size:var(--text-xs);color:var(--text-secondary)">
               ${hint
                 ? t(lang, hint.direction > 0 ? 'stocks.insiderHintUp' : 'stocks.insiderHintDown', {
                     target: hint.target === 'BAWSAQ' ? t(lang, 'stocks.marketWide') : hint.target,
@@ -233,13 +233,13 @@ export class StocksApp {
       : `linear-gradient(155deg, rgba(255, 92, 119, ${intensity.toFixed(2)}), rgba(38, 12, 20, 0.72))`;
     const isWide = idx === 0 && this.tab === 'market';
     return `
-      <button type="button" class="heatmap-tile tactile ${isWide ? 'is-wide' : ''} anim-stagger" data-heat-ticker="${c.ticker}" style="background:${bg};--stagger-i:${Math.min(idx, 11)}">
+      <button type="button" class="heatmap-tile tactile ${isWide ? 'is-wide' : ''} anim-stagger" id="heat-tile-${c.ticker}" data-heat-ticker="${c.ticker}" style="background:${bg};--stagger-i:${Math.min(idx, 11)}">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
           <span style="font-weight:700;font-size:var(--text-sm)">${c.ticker}</span>
-          <span class="num ${isUp ? 'text-pos' : 'text-neg'}" style="font-size:11px;font-weight:700">${formatPctChange(ratio, lang)}</span>
+          <span class="num ${isUp ? 'text-pos' : 'text-neg'}" id="heat-pct-${c.ticker}" style="font-size:11px;font-weight:700">${formatPctChange(ratio, lang)}</span>
         </div>
         <div class="text-muted" style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.name}</div>
-        <div class="num" style="font-size:var(--text-xs);font-weight:700">${formatMoney(price, lang, { compact: true })}</div>
+        <div class="num" id="heat-price-${c.ticker}" style="font-size:var(--text-xs);font-weight:700">${formatMoney(price, lang, { compact: true })}</div>
       </button>
     `;
   }
@@ -287,7 +287,7 @@ export class StocksApp {
                 ${shortPos && shortPos.shares > 0 ? `<span class="chip text-warn" style="font-size:9px;padding:1px 5px;min-height:0">${t(lang, 'stocks.shortBadge')}</span>` : ''}
                 ${watched ? `<span class="text-warn" aria-hidden="true">${icon('starFilled', 12)}</span>` : ''}
               </div>
-              <div class="stock-name">${c.name} · ${subText}</div>
+              <div class="stock-name" id="sub-${c.ticker}">${c.name} · ${subText}</div>
             </div>
           </div>
           <canvas class="stock-row-spark" id="spark-${c.ticker}" width="52" height="22" aria-hidden="true"></canvas>
@@ -419,7 +419,7 @@ export class StocksApp {
           ? `<button type="button" class="glass-card tactile catalyst-banner" id="detail-catalyst-btn">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);width:100%">
                 <span class="chip text-warn" style="font-size:10px;padding:2px 8px">${t(lang, 'stocks.liveCatalyst')}</span>
-                <span class="num text-muted" style="font-size:10px">${curTick < catalyst.impactStartTick ? t(lang, 'common.inTicks', { n: catalyst.impactStartTick - curTick }) : t(lang, 'news.activeNow')}</span>
+                <span class="num text-muted" id="detail-catalyst-status" style="font-size:10px">${curTick < catalyst.impactStartTick ? t(lang, 'common.inTicks', { n: catalyst.impactStartTick - curTick }) : t(lang, 'news.activeNow')}</span>
               </div>
               <div style="font-size:var(--text-xs);font-weight:700;text-align:left;line-height:1.35">${formatNewsTitle(catalyst, lang)}</div>
             </button>`
@@ -462,7 +462,7 @@ export class StocksApp {
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--sp-2)">
             <div>
               <div class="widget-label">${t(lang, 'common.shares')}</div>
-              <div class="num" style="font-weight:700">${pos.shares}</div>
+              <div class="num" id="detail-shares" style="font-weight:700">${pos.shares}</div>
             </div>
             <div>
               <div class="widget-label">${t(lang, 'stocks.avgCost')}</div>
@@ -470,10 +470,10 @@ export class StocksApp {
             </div>
             <div>
               <div class="widget-label">${t(lang, 'stocks.unrealizedPl')}</div>
-              <div class="num ${unrealized >= 0 ? 'text-pos' : 'text-neg'}" style="font-weight:700">${formatMoney(unrealized, lang, { signed: true, compact: true })}</div>
+              <div class="num ${unrealized >= 0 ? 'text-pos' : 'text-neg'}" id="detail-unrealized" style="font-weight:700">${formatMoney(unrealized, lang, { signed: true, compact: true })}</div>
             </div>
           </div>
-          <div style="padding-top:var(--sp-1);border-top:1px solid var(--border);font-size:11px;font-weight:700" class="${isBoard ? 'text-warn' : 'text-muted'}">
+          <div id="detail-board-goal" style="padding-top:var(--sp-1);border-top:1px solid var(--border);font-size:11px;font-weight:700" class="${isBoard ? 'text-warn' : 'text-muted'}">
             ${isBoard ? `★ ${t(lang, 'stocks.boardMember')}` : t(lang, 'stocks.boardGoal', { pct: boardPct })}
           </div>
         </div>
@@ -945,12 +945,20 @@ export class StocksApp {
   }
 
   refresh() {
+    if (!this.bodyEl) return;
     const state = this.ctx.getState();
     const lang = state.settings.lang;
 
     if (this.selectedTicker) {
       const c = COMPANY_MAP[this.selectedTicker];
       if (!c) return;
+      const pos = state.holdings[c.ticker];
+      const renderedShares = Number(document.getElementById('detail-shares')?.textContent || '0');
+      if ((pos?.shares || 0) !== renderedShares) {
+        this._renderDetail();
+        return;
+      }
+
       const price = state.market.prices[c.ticker];
       const ratio = getDayChangeRatio(state.market, c.ticker);
       const isUp = ratio >= 0;
@@ -961,6 +969,24 @@ export class StocksApp {
         pctEl.className = `num ${isUp ? 'text-pos' : 'text-neg'}`;
         pctEl.textContent = formatPctChange(ratio, lang);
       }
+
+      if (pos && pos.shares > 0) {
+        const unrealized = (price - pos.avgCostCents) * pos.shares;
+        const uEl = document.getElementById('detail-unrealized');
+        if (uEl) {
+          uEl.className = `num ${unrealized >= 0 ? 'text-pos' : 'text-neg'}`;
+          uEl.textContent = formatMoney(unrealized, lang, { signed: true, compact: true });
+        }
+        const stakeVal = pos.shares * price;
+        const isBoard = stakeVal >= BOARD_SEAT_THRESHOLD_CENTS;
+        const boardPct = Math.min(100, Math.round((stakeVal / BOARD_SEAT_THRESHOLD_CENTS) * 100));
+        const bEl = document.getElementById('detail-board-goal');
+        if (bEl) {
+          bEl.className = isBoard ? 'text-warn' : 'text-muted';
+          bEl.textContent = isBoard ? `★ ${t(lang, 'stocks.boardMember')}` : t(lang, 'stocks.boardGoal', { pct: boardPct });
+        }
+      }
+
       const sp = (state.shortPositions || {})[c.ticker];
       const splEl = document.getElementById('detail-short-pl');
       if (sp && splEl) {
@@ -968,6 +994,24 @@ export class StocksApp {
         splEl.className = `num ${spnl >= 0 ? 'text-pos' : 'text-neg'}`;
         splEl.textContent = formatMoney(spnl, lang, { signed: true, compact: true });
       }
+
+      const curTick = state.market.tickIndex || 0;
+      const catalyst = (state.market.news || []).find(
+        (n) =>
+          curTick < n.impactEndTick &&
+          ((n.affectedTickers || []).includes(c.ticker) || (n.targetSectors || []).includes(c.sector))
+      );
+      const catEl = document.getElementById('detail-catalyst-status');
+      if (catEl && catalyst) {
+        catEl.textContent =
+          curTick < catalyst.impactStartTick
+            ? t(lang, 'common.inTicks', { n: catalyst.impactStartTick - curTick })
+            : t(lang, 'news.activeNow');
+      } else if (Boolean(catEl) !== Boolean(catalyst)) {
+        this._renderDetail();
+        return;
+      }
+
       if (this.chart) {
         this.chart.setData(getChartSeries(state.market, c.ticker, this.range), [], {
           color: isUp ? '#2ee59d' : '#ff5c77',
@@ -990,17 +1034,77 @@ export class StocksApp {
       return;
     }
 
+    const insiderTextEl = document.getElementById('stocks-insider-text');
+    if (insiderTextEl) {
+      const hint = getInsiderHint(state.market);
+      insiderTextEl.textContent = hint
+        ? t(lang, hint.direction > 0 ? 'stocks.insiderHintUp' : 'stocks.insiderHintDown', {
+            target: hint.target === 'BAWSAQ' ? t(lang, 'stocks.marketWide') : hint.target,
+          }) + ` (${t(lang, 'common.inTicks', { n: hint.ticksUntilImpact })})`
+        : t(lang, 'stocks.insiderNoData');
+    }
+
+    if (this.tab === 'portfolio') {
+      const expectedCount = this._getSortedCompanies(state).length;
+      const renderedCount = this.bodyEl.querySelectorAll('.stock-row, .heatmap-tile').length;
+      if (expectedCount !== renderedCount) {
+        this._renderList();
+        return;
+      }
+    }
+
+    if (this.viewMode === 'heatmap') {
+      for (const c of COMPANIES) {
+        const newP = state.market.prices[c.ticker];
+        const oldP = this.prevPrices[c.ticker];
+        const ratio = getDayChangeRatio(state.market, c.ticker);
+        const isUp = ratio >= 0;
+        const tileEl = document.getElementById(`heat-tile-${c.ticker}`);
+        const priceEl = document.getElementById(`heat-price-${c.ticker}`);
+        const pctEl = document.getElementById(`heat-pct-${c.ticker}`);
+        if (tileEl) {
+          const intensity = Math.min(0.42, 0.12 + Math.abs(ratio) * 3.5);
+          tileEl.style.background = isUp
+            ? `linear-gradient(155deg, rgba(46, 229, 157, ${intensity.toFixed(2)}), rgba(6, 30, 24, 0.72))`
+            : `linear-gradient(155deg, rgba(255, 92, 119, ${intensity.toFixed(2)}), rgba(38, 12, 20, 0.72))`;
+        }
+        if (priceEl) priceEl.textContent = formatMoney(newP, lang, { compact: true });
+        if (pctEl) {
+          pctEl.className = `num ${isUp ? 'text-pos' : 'text-neg'}`;
+          pctEl.textContent = formatPctChange(ratio, lang);
+        }
+        if (oldP !== undefined && oldP !== newP && tileEl) {
+          flashCell(tileEl, newP > oldP);
+        }
+        this.prevPrices[c.ticker] = newP;
+      }
+      return;
+    }
+
     for (const c of COMPANIES) {
       const newP = state.market.prices[c.ticker];
       const oldP = this.prevPrices[c.ticker];
       const priceEl = document.getElementById(`price-${c.ticker}`);
       const pctEl = document.getElementById(`pct-${c.ticker}`);
+      const subEl = document.getElementById(`sub-${c.ticker}`);
       if (priceEl) priceEl.textContent = formatMoney(newP, lang);
       if (pctEl) {
         const ratio = getDayChangeRatio(state.market, c.ticker);
         const isUp = ratio >= 0;
         pctEl.className = `stock-pct num ${isUp ? 'text-pos' : 'text-neg'}`;
         pctEl.innerHTML = `<span class="dir-arrow ${isUp ? '' : 'is-down'}">${icon('arrowUp', 12)}</span>${formatPctChange(ratio, lang)}`;
+      }
+      if (subEl) {
+        const pos = state.holdings[c.ticker];
+        const shortPos = state.shortPositions?.[c.ticker];
+        let subText = t(lang, `common.sectors.${c.sector}`);
+        if (pos && pos.shares > 0) {
+          subText = `${pos.shares} ${t(lang, 'common.shares')} · ${formatMoney(pos.shares * newP, lang, { compact: true })}`;
+        } else if (shortPos && shortPos.shares > 0) {
+          const spnl = (shortPos.entryPriceCents - newP) * shortPos.shares;
+          subText = `${t(lang, 'stocks.shortBadge')} ${shortPos.shares}× · ${formatMoney(spnl, lang, { signed: true, compact: true })}`;
+        }
+        subEl.textContent = `${c.name} · ${subText}`;
       }
       if (oldP !== undefined && oldP !== newP) {
         const row = this.bodyEl.querySelector(`.stock-row[data-ticker="${c.ticker}"]`);

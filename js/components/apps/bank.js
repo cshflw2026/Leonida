@@ -91,12 +91,12 @@ export class BankApp {
           <div class="widget-label">${t(lang, 'bank.netWorth')}</div>
           <div class="big-num" id="bank-nw" style="font-size:var(--text-3xl);margin-top:var(--sp-1)">${formatMoney(netWorth, lang)}</div>
         </div>
-        <div class="wealth-bar" aria-hidden="true">
+        <div class="wealth-bar" id="bank-wealth-bar" aria-hidden="true">
           ${cashPct > 0 ? `<div class="wealth-seg-cash" style="flex:${cashPct}"></div>` : ''}
           ${stocksPct > 0 ? `<div class="wealth-seg-stocks" style="flex:${stocksPct}"></div>` : ''}
           ${assetsPct > 0 ? `<div class="wealth-seg-assets" style="flex:${assetsPct}"></div>` : ''}
         </div>
-        <div class="wealth-legend num">
+        <div class="wealth-legend num" id="bank-wealth-legend">
           <span class="wealth-key"><span class="wealth-swatch wealth-seg-cash"></span>${t(lang, 'home.cash')} ${cashPct}%</span>
           <span class="wealth-key"><span class="wealth-swatch wealth-seg-stocks"></span>${t(lang, 'apps.stocks')} ${stocksPct}%</span>
           <span class="wealth-key"><span class="wealth-swatch wealth-seg-assets"></span>${t(lang, 'apps.assets')} ${assetsPct}%</span>
@@ -179,7 +179,7 @@ export class BankApp {
 
       <div class="section-header anim-stagger" style="--stagger-i:3">
         <h2 class="section-title">${t(lang, 'bank.ledger')}</h2>
-        <span class="text-muted num" style="font-size:var(--text-xs)">${state.ledger.length}</span>
+        <span class="text-muted num" id="bank-ledger-count" style="font-size:var(--text-xs)">${state.ledger.length}</span>
       </div>
 
       <div class="seg-bar" role="tablist" id="bank-ledger-filters">
@@ -337,15 +337,40 @@ export class BankApp {
   refresh() {
     const state = this.ctx.getState();
     const lang = state.settings.lang;
+    const cash = state.cashCents;
+    const stocksVal = getPortfolioValueCents(state) + getDarkPortfolioValueCents(state);
+    const assetsVal = getAssetsResaleValueCents(state);
     const nw = getNetWorthCents(state);
+    const totalAlloc = Math.max(1, cash + stocksVal + assetsVal);
+    const cashPct = Math.round((cash / totalAlloc) * 100);
+    const stocksPct = Math.round((stocksVal / totalAlloc) * 100);
+    const assetsPct = Math.max(0, 100 - cashPct - stocksPct);
     const nwEl = document.getElementById('bank-nw');
     const cashEl = document.getElementById('bank-cash');
     const stocksEl = document.getElementById('bank-stocks');
     const assetsEl = document.getElementById('bank-assets');
     if (nwEl) nwEl.textContent = formatMoney(nw, lang);
-    if (cashEl) cashEl.textContent = formatMoney(state.cashCents, lang);
-    if (stocksEl) stocksEl.textContent = formatMoney(getPortfolioValueCents(state) + getDarkPortfolioValueCents(state), lang);
-    if (assetsEl) assetsEl.textContent = formatMoney(getAssetsResaleValueCents(state), lang);
+    if (cashEl) cashEl.textContent = formatMoney(cash, lang);
+    if (stocksEl) stocksEl.textContent = formatMoney(stocksVal, lang);
+    if (assetsEl) assetsEl.textContent = formatMoney(assetsVal, lang);
+    const wbEl = document.getElementById('bank-wealth-bar');
+    const wlEl = document.getElementById('bank-wealth-legend');
+    const wealthSig = `${cashPct}:${stocksPct}:${assetsPct}`;
+    if (wbEl && wlEl && wbEl.dataset.sig !== wealthSig) {
+      wbEl.dataset.sig = wealthSig;
+      wbEl.innerHTML = `
+        ${cashPct > 0 ? `<div class="wealth-seg-cash" style="flex:${cashPct}"></div>` : ''}
+        ${stocksPct > 0 ? `<div class="wealth-seg-stocks" style="flex:${stocksPct}"></div>` : ''}
+        ${assetsPct > 0 ? `<div class="wealth-seg-assets" style="flex:${assetsPct}"></div>` : ''}
+      `;
+      wlEl.innerHTML = `
+        <span class="wealth-key"><span class="wealth-swatch wealth-seg-cash"></span>${t(lang, 'home.cash')} ${cashPct}%</span>
+        <span class="wealth-key"><span class="wealth-swatch wealth-seg-stocks"></span>${t(lang, 'apps.stocks')} ${stocksPct}%</span>
+        <span class="wealth-key"><span class="wealth-swatch wealth-seg-assets"></span>${t(lang, 'apps.assets')} ${assetsPct}%</span>
+      `;
+    }
+    const countEl = document.getElementById('bank-ledger-count');
+    if (countEl) countEl.textContent = String(state.ledger.length);
     const cf = getEmpireCashflowSummary(state);
     const cfPropEl = document.getElementById('bank-cf-prop');
     const cfDivEl = document.getElementById('bank-cf-div');
