@@ -286,3 +286,51 @@ export function playCrashHit() {
   }
 }
 
+export function playBurnerPing() {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  try {
+    [980, 1320].forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.075);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.075);
+      gain.gain.linearRampToValueAtTime(0.05, now + idx * 0.075 + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.075 + 0.065);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + idx * 0.075);
+      osc.stop(now + idx * 0.075 + 0.07);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export function playRadarSweep() {
+  if (!enabled) return;
+  const ac = getCtx();
+  if (!ac) return;
+  const now = ac.currentTime;
+  try {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.038, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  } catch {
+    // Ignore
+  }
+}
+
+

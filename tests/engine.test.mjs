@@ -67,6 +67,16 @@ import {
   getVehicleRaceProfile,
   startStreetRunStake,
   resolveStreetRun,
+  TURF_TRIBUTE_COOLDOWN_TICKS,
+  getDistrictTributeStatus,
+  collectDistrictTribute,
+  WEAZEL_FACTCHECK_COST_CENTS,
+  verifyWeazelRumor,
+  DARK_DROP_CYCLE_TICKS,
+  DARK_DROPS,
+  getDarkDropsStatus,
+  executeDarkDrop,
+  getStockOrderTape,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -866,6 +876,122 @@ test('street racing validates vehicle speed/stake, applies vehicle payout multip
   assert.equal(state.heat, STREET_RACE_TRACKS[2].heatGain);
   assert.equal(state.ledger[0].type, 'street_race');
 });
+
+test('controlled districts allow tribute collection on 16-tick cooldown', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9901, t0);
+  state.cashCents = 100_000_000;
+
+  assert.equal(collectDistrictTribute(state, 'leonida_keys', t0).error, 'not_controlled');
+
+  const propId = 'prop-bayview-studio'; // leonida_keys
+  assert.equal(buyCatalogItem(state, propId, t0).ok, true);
+  assert.equal(upgradeProperty(state, propId, t0 + 10).ok, true);
+  assert.equal(upgradeProperty(state, propId, t0 + 20).ok, true);
+
+  const stBefore = getDistrictTributeStatus(state, 'leonida_keys');
+  assert.equal(stBefore.controlled, true);
+  assert.equal(stBefore.ready, true);
+  assert.equal(stBefore.payoutCents > 0, true);
+
+  const cashBefore = state.cashCents;
+  const col = collectDistrictTribute(state, 'leonida_keys', t0 + 30);
+  assert.equal(col.ok, true);
+  assert.equal(col.payoutCents, stBefore.payoutCents);
+  assert.equal(state.cashCents, cashBefore + stBefore.payoutCents);
+  assert.equal(state.heat, 2);
+  assert.equal(state.ledger[0].type, 'turf_tribute');
+
+  // Cooldown active immediately after collection
+  assert.equal(collectDistrictTribute(state, 'leonida_keys', t0 + 40).error, 'cooldown');
+  state.market.tickIndex += TURF_TRIBUTE_COOLDOWN_TICKS;
+  assert.equal(getDistrictTributeStatus(state, 'leonida_keys').ready, true);
+});
+
+test('Weazel News fact-check charges fee or is free at Wire Pro II and reveals actual direction', () => {
+  const t0 = 1_700_000_000_000;
+  const state = createInitialState(9902, t0);
+  state.cashCents = 10_000_000;
+
+  // Add a mock pending news item directly for deterministic test control
+  const pendingEvent = {
+    id: 'test_ev_1',
+    targetTicker: 'VPD',
+    actualDirection: 1,
+    magnitudeBps: 450,
+    impactStartTick: state.market.tickIndex + 4,
+    impactEndTick: state.market.tickIndex + 10,
+  };
+  state.market.news.unshift(pendingEvent);
+
+  const cashBefore = state.cashCents;
+  const res1 = verifyWeazelRumor(state, 'test_ev_1', t0);
+  assert.equal(res1.ok, true);
+  assert.equal(res1.costCents, WEAZEL_FACTCHECK_COST_CENTS);
+  assert.equal(res1.actualDirection, 1);
+  assert.equal(state.cashCents, cashBefore - WEAZEL_FACTCHECK_COST_CENTS);
+  assert.equal(state.verifiedRumors.test_ev_1, true);
+
+  // Idempotent re-verify costs $0
+  const resIdem = verifyWeazelRumor(state, 'test_ev_1', t0 + 10);
+  assert.equal(resIdem.alreadyVerified, true);
+  assert.equal(resIdem.costCents, 0);
+
+  // Pro II upgrade makes fact-check free on new rumors
+  assert.equal(buyCatalogItem(state, 'newswire-1', t0 + 15).ok, true);
+  assert.equal(buyCatalogItem(state, 'newswire-2', t0 + 20).ok, true);
+  state.market.news.unshift({
+    ...pendingEvent,
+    id: 'test_ev_2',
+    actualDirection: -1,
+  });
+  const cashBeforeFree = state.cashCents;
+  const resFree = verifyWeazelRumor(state, 'test_ev_2', t0 + 30);
+  assert.equal(resFree.ok, true);
+  assert.equal(resFree.costCents, 0);
+  assert.equal(resFree.actualDirection, -1);
+  assert.equal(state.cashCents, cashBeforeFree);
+});
+
+test('DarkWeb Tor drops resolve deterministically once per cycle and handle dirty wash bonus', () => {
+  const t0 = 1_700_000_000_000;
+  const s1 = createInitialState(9903, t0);
+  const s2 = createInitialState(9903, t0);
+  s1.cashCents = 10_000_000;
+  s2.cashCents = 10_000_000;
+
+  const status = getDarkDropsStatus(s1);
+  assert.equal(status.drops.length, DARK_DROPS.length);
+  assert.equal(status.ticksUntilRotation > 0, true);
+
+  const r1 = executeDarkDrop(s1, 'drop_jammer', t0);
+  const r2 = executeDarkDrop(s2, 'drop_jammer', t0);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.won, r2.won);
+  assert.equal(r1.payoutCents, r2.payoutCents);
+  assert.equal(executeDarkDrop(s1, 'drop_jammer', t0 + 10).error, 'already_claimed');
+
+  // Next rotation cycle unlocks the drop again
+  s1.market.tickIndex += DARK_DROP_CYCLE_TICKS;
+  assert.equal(getDarkDropsStatus(s1).drops[0].done, false);
+});
+
+test('getStockOrderTape returns 4 deterministic prints with valid sides and prices', () => {
+  const t0 = 1_700_000_000_000;
+  const s1 = createInitialState(9904, t0);
+  const s2 = createInitialState(9904, t0);
+
+  const tape1 = getStockOrderTape(s1, 'VPD');
+  const tape2 = getStockOrderTape(s2, 'VPD');
+  assert.equal(tape1.length, 4);
+  assert.deepEqual(tape1, tape2);
+  for (const row of tape1) {
+    assert.equal(row.side === 'BUY' || row.side === 'SELL', true);
+    assert.equal(Number.isInteger(row.shares) && row.shares > 0, true);
+    assert.equal(Number.isInteger(row.priceCents) && row.priceCents >= 10, true);
+  }
+});
+
 
 
 

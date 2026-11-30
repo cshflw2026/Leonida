@@ -58,6 +58,9 @@ export function createInitialState(seed, nowMs = Date.now()) {
       baseline: { trades: 0, claims: 0, buys: 0 },
       claimedIds: {},
     },
+    turfCooldowns: {},
+    verifiedRumors: {},
+    darkDropsClaimed: {},
     achievements: {},
     stats: {
       totalTrades: 0,
@@ -182,6 +185,9 @@ export function migrateSaveState(raw) {
               : {},
         }
       : { cycleIdx: -1, baseline: { trades: 0, claims: 0, buys: 0 }, claimedIds: {} };
+  state.turfCooldowns = state.turfCooldowns && typeof state.turfCooldowns === 'object' ? state.turfCooldowns : {};
+  state.verifiedRumors = state.verifiedRumors && typeof state.verifiedRumors === 'object' ? state.verifiedRumors : {};
+  state.darkDropsClaimed = state.darkDropsClaimed && typeof state.darkDropsClaimed === 'object' ? state.darkDropsClaimed : {};
   state.achievements = state.achievements && typeof state.achievements === 'object' ? state.achievements : {};
   state.stats = state.stats && typeof state.stats === 'object' ? state.stats : { totalTrades: 0, bestTradeProfitCents: 0, claimsCount: 0 };
   state.stats.racesWon = Math.max(0, Math.round(Number(state.stats.racesWon ?? 0)));

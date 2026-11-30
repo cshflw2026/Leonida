@@ -229,13 +229,20 @@ export class BankApp {
           tx.type === 'short_open' ||
           tx.type === 'short_close' ||
           tx.type === 'dividend' ||
+          tx.type === 'weazel_intel' ||
           tx.type === 'dark_buy' ||
           tx.type === 'dark_sell' ||
-          tx.type === 'dark_pump'
+          tx.type === 'dark_pump' ||
+          tx.type === 'dark_drop'
         );
       }
       if (this.ledgerFilter === 'properties') {
-        return tx.type === 'claim_income' || tx.type === 'upkeep_tax' || tx.type === 'upgrade_property';
+        return (
+          tx.type === 'claim_income' ||
+          tx.type === 'upkeep_tax' ||
+          tx.type === 'upgrade_property' ||
+          tx.type === 'turf_tribute'
+        );
       }
       if (this.ledgerFilter === 'bazaar') {
         return (

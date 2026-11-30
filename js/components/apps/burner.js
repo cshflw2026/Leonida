@@ -12,13 +12,14 @@ import {
 } from '../../engine/economy.js';
 import { icon } from '../../icons.js';
 import { renderEmptyState } from '../overlays.js';
-import { playCoinChime, playTap } from '../../audio.js';
+import { playBurnerPing, playCoinChime, playTap } from '../../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 
 export class BurnerApp {
   constructor(ctx) {
     this.ctx = ctx;
     this.selectedContact = 'all'; // 'all' | contactId
+    this.freshPingUid = null;
   }
 
   mount(bodyEl, params = {}) {
@@ -125,8 +126,9 @@ export class BurnerApp {
         e.stopPropagation();
         const res = pingBurnerContact(state, btn.dataset.pingContact, Date.now());
         if (!res.ok) return;
-        playTap();
+        playBurnerPing();
         hapticLight();
+        this.freshPingUid = res.message?.uid || null;
         this.selectedContact = btn.dataset.pingContact;
         this.ctx.persist();
         this.refresh();
@@ -221,7 +223,8 @@ export class BurnerApp {
               <div class="text-muted" style="font-size:10px">${contact.role[lang] || contact.role.en}</div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:var(--sp-1)">
+          <div style="display:flex;align-items:center;gap:var(--sp-1);flex-wrap:wrap;justify-content:flex-end">
+            ${this.freshPingUid === msg.uid ? `<span class="chip text-pos burner-ping-live" style="font-size:9px;padding:2px 6px">${t(lang, 'burner.signalLocked')}</span>` : ''}
             ${msg.tickerRef ? `<button type="button" class="chip chip-btn tactile text-accent-2 num" style="font-size:10px;min-height:28px" data-burner-ticker="${msg.tickerRef}">${t(lang, 'burner.checkTicker', { ticker: msg.tickerRef })}</button>` : ''}
             <span class="chip ${msg.resolved ? 'text-muted' : 'text-warn'}" style="font-size:10px">${t(lang, msg.resolved ? 'burner.completed' : 'burner.openDeal')}</span>
           </div>

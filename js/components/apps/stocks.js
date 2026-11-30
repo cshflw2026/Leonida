@@ -15,10 +15,12 @@ import {
   createLimitOrder,
   getBrokerFeeBps,
   getMaxWatchlistSlots,
+  getStockOrderTape,
   openShortPosition,
   sellStock,
   toggleWatchlist,
 } from '../../engine/economy.js';
+import { formatNewsTitle } from '../shell.js';
 import { drawSparkline, InteractiveChart } from '../../charts.js';
 import { companyLogoSvg, icon } from '../../icons.js';
 import { renderEmptyState } from '../overlays.js';
@@ -396,6 +398,13 @@ export class StocksApp {
 
     const series = getChartSeries(state.market, c.ticker, this.range);
     const { bullPct, bearPct } = this._calcMomentum1H(state.market, c.ticker);
+    const curTick = state.market.tickIndex || 0;
+    const catalyst = (state.market.news || []).find(
+      (n) =>
+        curTick < n.impactEndTick &&
+        ((n.affectedTickers || []).includes(c.ticker) || (n.targetSectors || []).includes(c.sector))
+    );
+    const orderTape = getStockOrderTape(state, c.ticker);
 
     this.bodyEl.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)">
@@ -404,6 +413,18 @@ export class StocksApp {
         </button>
         <span class="text-muted" style="font-size:var(--text-xs)">${t(lang, `common.sectors.${c.sector}`)}</span>
       </div>
+
+      ${
+        catalyst
+          ? `<button type="button" class="glass-card tactile catalyst-banner" id="detail-catalyst-btn">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);width:100%">
+                <span class="chip text-warn" style="font-size:10px;padding:2px 8px">${t(lang, 'stocks.liveCatalyst')}</span>
+                <span class="num text-muted" style="font-size:10px">${curTick < catalyst.impactStartTick ? t(lang, 'common.inTicks', { n: catalyst.impactStartTick - curTick }) : t(lang, 'news.activeNow')}</span>
+              </div>
+              <div style="font-size:var(--text-xs);font-weight:700;text-align:left;line-height:1.35">${formatNewsTitle(catalyst, lang)}</div>
+            </button>`
+          : ''
+      }
 
       <div class="glass-card-raised" style="padding:var(--sp-4);display:flex;align-items:center;justify-content:space-between">
         <div style="display:flex;align-items:center;gap:var(--sp-3)">
@@ -512,6 +533,16 @@ export class StocksApp {
         </div>
         ${this._renderTickerOrdersHtml(state, c.ticker, lang)}
       </div>
+
+      <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+        <div class="section-header">
+          <span class="section-title">${t(lang, 'stocks.orderTape')}</span>
+          <span class="chip text-accent-2" style="font-size:10px">LIVE</span>
+        </div>
+        <div class="tape-list" id="detail-order-tape">
+          ${this._renderOrderTapeRowsHtml(orderTape, lang)}
+        </div>
+      </div>
     `;
 
     const canvas = document.getElementById('stock-detail-canvas');
@@ -526,6 +557,11 @@ export class StocksApp {
     this._updateRsi();
 
     document.getElementById('detail-watch-btn')?.addEventListener('click', () => this._handleToggleWatchlist(c.ticker));
+    document.getElementById('detail-catalyst-btn')?.addEventListener('click', () => {
+      playTap();
+      hapticLight();
+      this.ctx.shell.openApp('news');
+    });
     document.getElementById('detail-back-list')?.addEventListener('click', () => {
       playTap();
       this.selectedTicker = null;
@@ -580,6 +616,21 @@ export class StocksApp {
           </div>
         `;
       })
+      .join('');
+  }
+
+  _renderOrderTapeRowsHtml(prints, lang) {
+    return prints
+      .map(
+        (p) => `
+          <div class="tape-row num">
+            <span class="tape-side ${p.side === 'BUY' ? 'text-pos' : 'text-neg'}">${p.side}</span>
+            <span class="text-primary">${p.shares}×</span>
+            <span class="text-muted">${formatMoney(p.priceCents, lang)}</span>
+            <span class="tape-handle text-muted">${p.handle}</span>
+          </div>
+        `
+      )
       .join('');
   }
 
@@ -932,6 +983,10 @@ export class StocksApp {
       if (bearLbl) bearLbl.textContent = `${bearPct}% ${t(lang, 'stocks.bearish')}`;
       if (posBar) posBar.style.flex = String(Math.max(4, bullPct));
       if (negBar) negBar.style.flex = String(Math.max(4, bearPct));
+      const tapeEl = document.getElementById('detail-order-tape');
+      if (tapeEl) {
+        tapeEl.innerHTML = this._renderOrderTapeRowsHtml(getStockOrderTape(state, c.ticker), lang);
+      }
       return;
     }
 

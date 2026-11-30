@@ -884,9 +884,115 @@
 }
 
 [data-effects="reduced"] .holo-card,
-[data-effects="reduced"] .showroom-vehicle-wrap.is-revving {
+[data-effects="reduced"] .showroom-vehicle-wrap.is-revving,
+[data-effects="reduced"] .map-radar-sweep,
+[data-effects="reduced"] .map-radar-blip,
+[data-effects="reduced"] .burner-ping-live {
   animation: none !important;
   transform: none !important;
 }
+
+/* Phase 2: BAWSAQ Catalyst & Order Tape, Weazel Intel, Map Radar, Tor Drops & Burner Ping */
+.catalyst-banner {
+  width: 100%;
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  border-color: rgba(255, 184, 77, 0.45);
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.tape-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tape-row {
+  display: grid;
+  grid-template-columns: 44px 52px 1fr auto;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+}
+
+.tape-side {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.tape-handle {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.intel-box {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intel-box.is-bull {
+  border-color: rgba(46, 229, 157, 0.45);
+  background: rgba(46, 229, 157, 0.08);
+}
+
+.intel-box.is-bear {
+  border-color: rgba(255, 92, 119, 0.45);
+  background: rgba(255, 92, 119, 0.08);
+}
+
+.map-radar-sweep {
+  animation: radar-spin 3.6s linear infinite;
+}
+
+.map-radar-blip {
+  animation: radar-blip 1.4s ease-in-out infinite;
+}
+
+.map-radar-blip.is-blue {
+  animation-delay: 0.7s;
+}
+
+@keyframes radar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes radar-blip {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+.drop-card {
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  border-color: rgba(0, 229, 195, 0.28);
+}
+
+.drop-card.is-done {
+  opacity: 0.6;
+  border-color: var(--border);
+}
+
+.burner-ping-live {
+  animation: radar-blip 1.2s ease-in-out infinite;
+  border-color: rgba(46, 229, 157, 0.45);
+}
+
 
 

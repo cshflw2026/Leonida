@@ -2046,6 +2046,257 @@ export function resolveStreetRun(
   };
 }
 
+// =========================================================
+// PHASE 2: TURF TRIBUTE, WEAZEL FACT-CHECK, DARK DROPS & TAPE
+// =========================================================
+
+export const TURF_TRIBUTE_COOLDOWN_TICKS = 16;
+
+export function getDistrictTributeStatus(state, districtId) {
+  const { districts } = getDistrictStatus(state);
+  const dist = districts.find((d) => d.id === districtId);
+  if (!dist) return null;
+
+  const curTick = state.market?.tickIndex || 0;
+  const lastTick = state.turfCooldowns?.[districtId] ?? -999;
+  const ticksLeft = Math.max(0, lastTick + TURF_TRIBUTE_COOLDOWN_TICKS - curTick);
+  const rankIdx = getRankForNetWorth(getNetWorthCents(state));
+  const payoutCents = dist.controlled
+    ? 150_000 * dist.influence + 50_000 * (rankIdx + 1)
+    : 0;
+
+  return {
+    districtId,
+    controlled: dist.controlled,
+    influence: dist.influence,
+    ticksLeft,
+    ready: dist.controlled && ticksLeft === 0,
+    payoutCents,
+  };
+}
+
+export function collectDistrictTribute(state, districtId, nowMs = Date.now()) {
+  const status = getDistrictTributeStatus(state, districtId);
+  if (!status) return { ok: false, error: 'unknown_district' };
+  if (!status.controlled) return { ok: false, error: 'not_controlled' };
+  if (status.ticksLeft > 0) return { ok: false, error: 'cooldown', ticksLeft: status.ticksLeft };
+
+  const curTick = state.market?.tickIndex || 0;
+  state.turfCooldowns = state.turfCooldowns || {};
+  state.turfCooldowns[districtId] = curTick;
+
+  state.cashCents += status.payoutCents;
+  state.heat = Math.min(100, (state.heat || 0) + 2);
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'turf_tribute',
+    amountCents: status.payoutCents,
+    detail: districtId,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, districtId, payoutCents: status.payoutCents, heatGain: 2, ...unlocked };
+}
+
+export const WEAZEL_FACTCHECK_COST_CENTS = 75_000; // $750 (Free at Weazel Wire Pro II+)
+
+export function verifyWeazelRumor(state, eventId, nowMs = Date.now()) {
+  const entry = (state.market?.news || []).find((n) => n.id === eventId);
+  if (!entry) return { ok: false, error: 'not_found' };
+
+  const curTick = state.market?.tickIndex || 0;
+  if (curTick >= entry.impactStartTick) {
+    return { ok: false, error: 'already_live' };
+  }
+
+  state.verifiedRumors = state.verifiedRumors || {};
+  if (state.verifiedRumors[eventId]) {
+    return {
+      ok: true,
+      alreadyVerified: true,
+      costCents: 0,
+      actualDirection: entry.actualDirection,
+      magnitudeBps: entry.magnitudeBps,
+    };
+  }
+
+  const wireLvl = getNewsWireLevel(state);
+  const costCents = wireLvl >= 2 ? 0 : WEAZEL_FACTCHECK_COST_CENTS;
+  if (state.cashCents < costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: costCents - state.cashCents };
+  }
+
+  if (costCents > 0) {
+    state.cashCents -= costCents;
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'weazel_intel',
+      amountCents: -costCents,
+      detail: entry.targetTicker || 'BAWSAQ',
+    });
+  }
+
+  state.verifiedRumors[eventId] = true;
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    alreadyVerified: false,
+    costCents,
+    actualDirection: entry.actualDirection,
+    magnitudeBps: entry.magnitudeBps,
+    ...unlocked,
+  };
+}
+
+export const DARK_DROP_CYCLE_TICKS = 12;
+
+export const DARK_DROPS = [
+  {
+    id: 'drop_jammer',
+    costCents: 200_000, // $2,000
+    winPct: 78,
+    heatDeltaWin: -30,
+    heatDeltaFail: 5,
+    rewardCents: 320_000, // $3,200
+  },
+  {
+    id: 'drop_wash_pass',
+    costCents: 350_000, // $3,500
+    winPct: 74,
+    heatDeltaWin: -5,
+    heatDeltaFail: 6,
+    rewardCents: 650_000, // $6,500 (plus launders up to $15k dirty cash at +15% bonus!)
+  },
+  {
+    id: 'drop_whale_key',
+    costCents: 800_000, // $8,000
+    winPct: 70,
+    heatDeltaWin: 4,
+    heatDeltaFail: 8,
+    rewardCents: 1_850_000, // $18,500 + +8 Cal Rep
+  },
+];
+
+export function getDarkDropsStatus(state) {
+  const curTick = state.market?.tickIndex || 0;
+  const cycleIdx = Math.floor(curTick / DARK_DROP_CYCLE_TICKS);
+  const ticksUntilRotation = DARK_DROP_CYCLE_TICKS - (curTick % DARK_DROP_CYCLE_TICKS);
+  const claimed = state.darkDropsClaimed || {};
+
+  return {
+    cycleIdx,
+    ticksUntilRotation,
+    drops: DARK_DROPS.map((d, idx) => ({
+      ...d,
+      idx,
+      key: `${cycleIdx}:${d.id}`,
+      done: Boolean(claimed[`${cycleIdx}:${d.id}`]),
+    })),
+  };
+}
+
+export function executeDarkDrop(state, dropId, nowMs = Date.now()) {
+  const dropIdx = DARK_DROPS.findIndex((d) => d.id === dropId);
+  if (dropIdx < 0) return { ok: false, error: 'unknown_drop' };
+  const drop = DARK_DROPS[dropIdx];
+
+  const curTick = state.market?.tickIndex || 0;
+  const cycleIdx = Math.floor(curTick / DARK_DROP_CYCLE_TICKS);
+  const key = `${cycleIdx}:${drop.id}`;
+
+  state.darkDropsClaimed = state.darkDropsClaimed || {};
+  if (state.darkDropsClaimed[key]) {
+    return { ok: false, error: 'already_claimed' };
+  }
+  if (state.cashCents < drop.costCents) {
+    return { ok: false, error: 'insufficient_funds', neededCents: drop.costCents - state.cashCents };
+  }
+
+  state.cashCents -= drop.costCents;
+  state.darkDropsClaimed[key] = true;
+
+  const roll = hashMix32(state.saveSeed || 1337, cycleIdx + 31, dropIdx + 7) % 100;
+  const won = roll < drop.winPct;
+
+  let payoutCents = 0;
+  let washedBonusCents = 0;
+  if (won) {
+    payoutCents = drop.rewardCents;
+    if (drop.id === 'drop_wash_pass' && (state.dirtyCashCents || 0) > 0) {
+      const washAmt = Math.min(state.dirtyCashCents, 1_500_000);
+      state.dirtyCashCents -= washAmt;
+      washedBonusCents = Math.round(washAmt * 1.15);
+      payoutCents = washedBonusCents;
+    }
+    state.cashCents += payoutCents;
+    state.heat = Math.max(0, Math.min(100, (state.heat || 0) + drop.heatDeltaWin));
+    if (drop.id === 'drop_whale_key' && state.burner?.rep) {
+      state.burner.rep.cal = Math.min(100, (state.burner.rep.cal || 0) + 8);
+    }
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'dark_drop',
+      amountCents: payoutCents - drop.costCents,
+      detail: drop.id,
+    });
+  } else {
+    state.heat = Math.min(100, (state.heat || 0) + drop.heatDeltaFail);
+    appendLedger(state, {
+      ts: nowMs,
+      type: 'dark_drop',
+      amountCents: -drop.costCents,
+      detail: `${drop.id} · BUST`,
+    });
+  }
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return {
+    ok: true,
+    won,
+    dropId: drop.id,
+    payoutCents,
+    washedBonusCents,
+    heatDelta: won ? drop.heatDeltaWin : drop.heatDeltaFail,
+    ...unlocked,
+  };
+}
+
+const TAPE_HANDLES = ['BOOBIE.I', 'RAUL.B', 'STARFISH', 'CAL.H', 'DRE.RAW', 'BRIAN.K', 'JACK.VIP', 'VICE.ALG'];
+
+export function getStockOrderTape(state, ticker) {
+  const curTick = state.market?.tickIndex || 0;
+  const basePrice = state.market?.prices?.[ticker] || 1000;
+  let tkHash = 0;
+  for (let i = 0; i < ticker.length; i++) tkHash = tkHash * 31 + ticker.charCodeAt(i);
+
+  const hist = state.market?.history1H?.[ticker] || [basePrice];
+  const prev = hist.length >= 2 ? hist[hist.length - 2] : basePrice;
+  const bullBias = basePrice >= prev ? 62 : 38;
+
+  const prints = [];
+  for (let i = 0; i < 4; i++) {
+    const h = hashMix32(state.saveSeed || 1337, curTick - i, tkHash + i * 19);
+    const isBuy = (h % 100) < bullBias;
+    const shares = 25 + (h % 24) * 15;
+    const spread = ((h % 7) - 3) * Math.max(1, Math.round(basePrice * 0.0015));
+    const execPrice = Math.max(10, basePrice + spread);
+    const handle = TAPE_HANDLES[(h >>> 4) % TAPE_HANDLES.length];
+    prints.push({
+      id: `${curTick}-${i}`,
+      side: isBuy ? 'BUY' : 'SELL',
+      shares,
+      priceCents: execPrice,
+      handle,
+    });
+  }
+  return prints;
+}
+
+
 
 
 

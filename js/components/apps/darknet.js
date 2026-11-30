@@ -1,4 +1,4 @@
-// App: DarkWeb · ViceCoin Pump & Dump, Dirty Cash Laundromat, and VCPD Heat Payoff
+// App: DarkWeb · ViceCoin Pump & Dump, Encrypted Tor Drops, Dirty Cash Laundromat, and VCPD Payoff
 
 import { t } from '../../data/i18n.js';
 import { formatMoney } from '../../engine/money.js';
@@ -6,7 +6,9 @@ import {
   bribeAuthorities,
   buyDarkCoin,
   DARK_COINS,
+  executeDarkDrop,
   getBribeCostCents,
+  getDarkDropsStatus,
   getDarkPortfolioValueCents,
   getLaunderFeePct,
   getWantedStars,
@@ -22,6 +24,7 @@ import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 export class DarknetApp {
   constructor(ctx) {
     this.ctx = ctx;
+    this.lastDropBanner = null;
   }
 
   mount(bodyEl) {
@@ -40,6 +43,7 @@ export class DarknetApp {
     const heat = state.heat || 0;
     const stars = getWantedStars(state);
     const bribeCost = getBribeCostCents(state);
+    const dropsStatus = getDarkDropsStatus(state);
 
     this.ctx.shell.setAppHeader(
       t(lang, 'darknet.title'),
@@ -49,6 +53,24 @@ export class DarknetApp {
     const starGlyphs = Array.from({ length: 5 }, (_, i) =>
       `<span class="${i < stars ? 'text-neg' : 'text-muted'}" style="opacity:${i < stars ? 1 : 0.28}">★</span>`
     ).join('');
+
+    const dropsHtml = dropsStatus.drops
+      .map((drop) => {
+        const disabled = drop.done || state.cashCents < drop.costCents;
+        return `
+          <div class="glass-card drop-card ${drop.done ? 'is-done' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+              <span style="font-weight:700;font-size:var(--text-sm)">${t(lang, `darknet.drops.${drop.id}.name`)}</span>
+              <span class="chip num ${drop.done ? 'text-muted' : 'text-accent-2'}" style="font-size:10px">${drop.done ? t(lang, 'darknet.dropDone') : `${drop.winPct}%`}</span>
+            </div>
+            <div class="text-muted" style="font-size:11px;line-height:1.4">${t(lang, `darknet.drops.${drop.id}.desc`)}</div>
+            <button type="button" class="btn ${drop.done ? 'btn-ghost' : 'btn-primary'} tactile" style="min-height:38px;font-size:var(--text-xs)" data-dark-drop="${drop.id}" ${disabled ? 'disabled' : ''}>
+              ${icon('lock', 14)}<span>${drop.done ? t(lang, 'darknet.dropDone') : formatMoney(drop.costCents, lang, { compact: true })}</span>
+            </button>
+          </div>
+        `;
+      })
+      .join('');
 
     const coinsHtml = DARK_COINS.map((coin, idx) => {
       const price = dm.prices?.[coin.symbol] || coin.basePriceCents;
@@ -105,6 +127,14 @@ export class DarknetApp {
         <span class="num text-accent-2" style="font-weight:700;font-size:var(--text-lg);flex-shrink:0">${formatMoney(darkVal, lang)}</span>
       </div>
 
+      ${
+        this.lastDropBanner
+          ? `<div class="glass-card" style="padding:var(--sp-3);font-size:var(--text-xs);font-weight:700;border-color:${this.lastDropBanner.won ? 'var(--positive)' : 'var(--negative)'};color:${this.lastDropBanner.won ? 'var(--positive)' : 'var(--negative)'}">
+              ${this.lastDropBanner.text}
+            </div>`
+          : ''
+      }
+
       <div class="glass-card-raised anim-stagger" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2);--stagger-i:0;border-color:${dirtyCents > 0 ? 'rgba(255,184,77,0.45)' : 'var(--border)'}">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span style="font-weight:700;font-size:var(--text-sm)">${t(lang, 'darknet.launderTitle')}</span>
@@ -130,6 +160,15 @@ export class DarknetApp {
         </button>
       </div>
 
+      <div class="section-header">
+        <span class="section-title">${t(lang, 'darknet.dropsTitle')}</span>
+        <span class="chip text-muted num" style="font-size:10px">${t(lang, 'darknet.dropsRotate', { n: dropsStatus.ticksUntilRotation })}</span>
+      </div>
+      <div class="text-muted" style="font-size:11px;margin-top:-6px">${t(lang, 'darknet.dropsSub')}</div>
+      <div style="display:flex;flex-direction:column;gap:var(--sp-2)">
+        ${dropsHtml}
+      </div>
+
       ${coinsHtml}
     `;
 
@@ -139,6 +178,32 @@ export class DarknetApp {
       const isUp = pts[pts.length - 1] >= pts[0];
       drawSparkline(document.getElementById(`dark-spark-${coin.symbol}`), pts, isUp ? '#2ee59d' : '#ff5c77');
     }
+
+    this.bodyEl.querySelectorAll('[data-dark-drop]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        const res = executeDarkDrop(state, btn.dataset.darkDrop, Date.now());
+        if (!res.ok) return;
+        if (res.won) {
+          playCoinChime();
+          hapticSuccess();
+          this.ctx.fx.burstAtElement(e.currentTarget, ['#00e5c3', '#2ee59d', '#fbbf24'], 24);
+          this.lastDropBanner = {
+            won: true,
+            text: t(lang, 'darknet.dropWin', { amount: formatMoney(res.payoutCents, lang, { compact: true }) }),
+          };
+        } else {
+          hapticHeavy();
+          this.lastDropBanner = {
+            won: false,
+            text: t(lang, 'darknet.dropFail', { heat: res.heatDelta }),
+          };
+        }
+        this.ctx.persist();
+        this.ctx.handleProgression(res);
+        this.ctx.shell.updateLiveIsland(state);
+        this.refresh();
+      });
+    });
 
     document.getElementById('dark-launder-btn')?.addEventListener('click', (e) => {
       const res = launderDirtyCash(state, null, Date.now());
