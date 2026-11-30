@@ -81,6 +81,12 @@
   animation-delay: calc(var(--stagger-i, 0) * 35ms);
 }
 
+.no-stagger .anim-stagger {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
 .anim-crash-shake {
   animation: crash-shake 420ms var(--ease-out);
 }

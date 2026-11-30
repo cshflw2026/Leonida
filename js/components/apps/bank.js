@@ -293,6 +293,11 @@ export class BankApp {
       return true;
     });
 
+    const topTx = filtered[0];
+    const ledgerSig = `${lang}:${this.ledgerFilter}:${filtered.length}:${topTx ? topTx.ts : 0}:${topTx ? topTx.balanceAfterCents : 0}`;
+    if (listEl.dataset.sig === ledgerSig) return;
+    listEl.dataset.sig = ledgerSig;
+
     if (filtered.length === 0) {
       listEl.innerHTML = renderEmptyState(
         'empty',

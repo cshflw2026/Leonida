@@ -74,6 +74,13 @@ export class PhoneShell {
     this.lastCash = null;
     this.islandAlertTimer = null;
     this.islandAlertUntil = 0;
+    this._staggerTimer = null;
+    this._bannerSig = null;
+    this._homeLang = null;
+    this._homeDynSig = null;
+    this._homeHustleSig = null;
+    this._homeTickerCopy = null;
+    this._homeUnreadBurner = null;
     this._renderSkeletonDom();
     this._bindParallax();
     this._startClock();
@@ -274,6 +281,9 @@ export class PhoneShell {
 
   renderBanners(state, { storageWarning, swUpdateWaiting }) {
     const lang = state.settings.lang;
+    const sig = `${lang}:${storageWarning ? 1 : 0}:${swUpdateWaiting ? 1 : 0}`;
+    if (this._bannerSig === sig) return;
+    this._bannerSig = sig;
     let html = '';
     if (storageWarning) {
       html += `<div class="shell-banner is-warn" role="alert">${icon('alert', 16)}<span>${t(lang, 'home.storageWarning')}</span></div>`;
@@ -346,6 +356,31 @@ export class PhoneShell {
     }
   }
 
+  _wireHomeDynamicBars() {
+    document.getElementById('home-quick-claim-btn')?.addEventListener('click', (e) => {
+      if (this.onQuickClaim) this.onQuickClaim(e.currentTarget);
+    });
+    document.getElementById('home-op-ready-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('assets', null, { tab: 'ops' });
+    });
+    document.getElementById('home-bounty-ready-btn')?.addEventListener('click', () => {
+      playTap();
+      this.openApp('profile');
+    });
+    document.getElementById('home-checkin-btn')?.addEventListener('click', (e) => {
+      if (this.onClaimCheckIn) this.onClaimCheckIn(e.currentTarget);
+    });
+  }
+
+  _wireHomeHustles() {
+    this.homeWidgets.querySelectorAll('[data-claim-hustle]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        if (this.onClaimHustle) this.onClaimHustle(btn.dataset.claimHustle, e.currentTarget);
+      });
+    });
+  }
+
   renderHome(state, firstLoad = false) {
     const lang = state.settings.lang;
     const nw = getNetWorthCents(state);
@@ -388,6 +423,7 @@ export class PhoneShell {
         topCompany = c;
       }
     }
+    this._homeTopTicker = topCompany.ticker;
 
     const latestNews = state.market.news.slice(0, 4).map((n) => formatNewsTitle(n, lang));
     const tickerCopy = latestNews.length
@@ -420,29 +456,27 @@ export class PhoneShell {
       `
         : '';
 
-    const hustleHtml = `
-      <div class="glass-card home-hustle-card">
-        <div class="section-header">
-          <span class="widget-label" style="font-weight:700;color:var(--text-secondary)">${t(lang, 'home.hustleTitle')}</span>
-          <span class="text-muted num" style="font-size:11px">${hustles.filter((h) => h.claimed).length}/3</span>
-        </div>
-        ${hustles
-          .map((h) => {
-            const label = t(lang, `home.hustles.${h.key}`);
-            const rightHtml = h.claimed
-              ? `<span class="text-pos" style="font-weight:700">${t(lang, 'home.hustleDone')}</span>`
-              : h.completed
-                ? `<button type="button" class="chip chip-btn tactile btn-positive" data-claim-hustle="${h.id}" style="min-height:28px;font-size:11px">${t(lang, 'home.hustleClaim')} +${formatMoney(h.rewardCents, lang, { compact: true })}</button>`
-                : `<span class="num text-muted">${h.progress}/${h.target} · +${formatMoney(h.rewardCents, lang, { compact: true })}</span>`;
-            return `
-              <div class="hustle-row">
-                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span>
-                <span style="flex-shrink:0">${rightHtml}</span>
-              </div>
-            `;
-          })
-          .join('')}
+    const hustleInnerHtml = `
+      <div class="section-header">
+        <span class="widget-label" style="font-weight:700;color:var(--text-secondary)">${t(lang, 'home.hustleTitle')}</span>
+        <span class="text-muted num" style="font-size:11px">${hustles.filter((h) => h.claimed).length}/3</span>
       </div>
+      ${hustles
+        .map((h) => {
+          const label = t(lang, `home.hustles.${h.key}`);
+          const rightHtml = h.claimed
+            ? `<span class="text-pos" style="font-weight:700">${t(lang, 'home.hustleDone')}</span>`
+            : h.completed
+              ? `<button type="button" class="chip chip-btn tactile btn-positive" data-claim-hustle="${h.id}" style="min-height:28px;font-size:11px">${t(lang, 'home.hustleClaim')} +${formatMoney(h.rewardCents, lang, { compact: true })}</button>`
+              : `<span class="num text-muted">${h.progress}/${h.target} · +${formatMoney(h.rewardCents, lang, { compact: true })}</span>`;
+          return `
+            <div class="hustle-row">
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span>
+              <span style="flex-shrink:0">${rightHtml}</span>
+            </div>
+          `;
+        })
+        .join('')}
     `;
 
     const bountyReadyHtml =
@@ -458,7 +492,7 @@ export class PhoneShell {
       `
         : '';
 
-    const activeStreak = checkIn.ready ? checkIn.streakCount : checkIn.streakCount;
+    const activeStreak = checkIn.streakCount;
     const streakPipsHtml = Array.from({ length: 7 }, (_, i) => {
       const done = i < activeStreak;
       const isNext = checkIn.ready && i === checkIn.nextStreak - 1;
@@ -484,6 +518,146 @@ export class PhoneShell {
       </div>
     `;
 
+    const dynBarsHtml = `${quickClaimHtml}${opReadyHtml}${bountyReadyHtml}${checkInHtml}`;
+    const wealthBarHtml = `
+      ${cashPct > 0 ? `<div class="wealth-seg-cash" style="flex:${cashPct}"></div>` : ''}
+      ${stocksPct > 0 ? `<div class="wealth-seg-stocks" style="flex:${stocksPct}"></div>` : ''}
+      ${assetsPct > 0 ? `<div class="wealth-seg-assets" style="flex:${assetsPct}"></div>` : ''}
+    `;
+    const wealthLegendHtml = `
+      <span class="wealth-key"><span class="wealth-swatch wealth-seg-cash"></span>${t(lang, 'home.cash')} ${cashPct}%</span>
+      <span class="wealth-key"><span class="wealth-swatch wealth-seg-stocks"></span>${t(lang, 'apps.stocks')} ${stocksPct}%</span>
+      <span class="wealth-key"><span class="wealth-swatch wealth-seg-assets"></span>${t(lang, 'apps.assets')} ${assetsPct}%</span>
+    `;
+    const passiveHtml =
+      cashflow.dailyPropertyNetCents > 0
+        ? `<span class="text-pos" style="font-size:11px;font-weight:700">${t(lang, 'home.passive24h', { amount: formatMoney(cashflow.dailyPropertyNetCents, lang, { compact: true }) })}</span><span class="text-muted">·</span>`
+        : '';
+
+    const unreadBurner = getUnreadBurnerCount(state);
+    const canPatchInPlace =
+      !firstLoad &&
+      this._homeLang === lang &&
+      Boolean(this.homeWidgets.querySelector('#widget-nw-btn')) &&
+      this.appGrid.children.length === APP_DEFS.length;
+
+    const prevScrollTop = this.homeScreen ? this.homeScreen.scrollTop : 0;
+
+    if (canPatchInPlace) {
+      const nwEl = document.getElementById('home-nw-val');
+      const cashEl = document.getElementById('home-cash-val');
+      if (nwEl) {
+        if (this.lastNetWorth !== null && this.lastNetWorth !== nw) {
+          animateNumber(nwEl, this.lastNetWorth, nw, (v) => formatMoney(v, lang));
+        } else {
+          nwEl.textContent = formatMoney(nw, lang);
+        }
+      }
+      if (cashEl) {
+        if (this.lastCash !== null && this.lastCash !== cash) {
+          animateNumber(cashEl, this.lastCash, cash, (v) => formatMoney(v, lang));
+        } else {
+          cashEl.textContent = formatMoney(cash, lang);
+        }
+      }
+      this.lastNetWorth = nw;
+      this.lastCash = cash;
+
+      const nwSeries = state.netWorthHistory.map((p) => p.value);
+      const sparkSeries = nwSeries.length >= 2 ? nwSeries : [nw, nw];
+      drawSparkline(document.getElementById('home-sparkline'), sparkSeries, nw >= 2_500_000 ? '#2ee59d' : '#ff5c77');
+
+      const wealthBarEl = document.getElementById('home-wealth-bar');
+      const wealthLegendEl = document.getElementById('home-wealth-legend');
+      const wealthSig = `${cashPct}:${stocksPct}:${assetsPct}`;
+      if (wealthBarEl && wealthLegendEl && wealthBarEl.dataset.sig !== wealthSig) {
+        wealthBarEl.dataset.sig = wealthSig;
+        wealthBarEl.innerHTML = wealthBarHtml;
+        wealthLegendEl.innerHTML = wealthLegendHtml;
+      }
+
+      const passiveSlot = document.getElementById('home-passive-slot');
+      const passiveSig = String(cashflow.dailyPropertyNetCents || 0);
+      if (passiveSlot && passiveSlot.dataset.sig !== passiveSig) {
+        passiveSlot.dataset.sig = passiveSig;
+        passiveSlot.innerHTML = passiveHtml;
+      }
+
+      const dynBarsEl = document.getElementById('home-dynamic-bars');
+      const dynSig = `${claimableCents}:${readyOps.length}:${bountyStatus.totalClaimableCents}:${bountyStatus.claimableIds.length}:${checkIn.ready ? 1 : 0}:${checkIn.streakCount}:${checkIn.ticksLeft}:${checkIn.rewardCents}`;
+      if (dynBarsEl && this._homeDynSig !== dynSig) {
+        this._homeDynSig = dynSig;
+        dynBarsEl.innerHTML = dynBarsHtml;
+        this._wireHomeDynamicBars();
+      }
+
+      const moverTickerEl = document.getElementById('home-mover-ticker');
+      const moverPctEl = document.getElementById('home-mover-pct');
+      const moverPriceEl = document.getElementById('home-mover-price');
+      if (moverTickerEl) moverTickerEl.textContent = topCompany.ticker;
+      if (moverPctEl) {
+        moverPctEl.className = `num pct ${topRatio >= 0 ? 'text-pos' : 'text-neg'}`;
+        moverPctEl.textContent = formatPctChange(topRatio, lang);
+      }
+      if (moverPriceEl) {
+        moverPriceEl.textContent = formatMoney(state.market.prices[topCompany.ticker], lang);
+      }
+
+      const ownedEl = document.getElementById('home-bazaar-owned');
+      if (ownedEl) {
+        ownedEl.textContent = `${Object.keys(state.ownedItems).length} ${t(lang, 'common.owned').toLowerCase()}`;
+      }
+
+      const hustleCardEl = document.getElementById('home-hustle-card');
+      const hustleSig = hustles.map((h) => `${h.id}:${h.progress}:${h.completed}:${h.claimed}`).join('|');
+      if (hustleCardEl && this._homeHustleSig !== hustleSig) {
+        this._homeHustleSig = hustleSig;
+        hustleCardEl.innerHTML = hustleInnerHtml;
+        this._wireHomeHustles();
+      }
+
+      const radioBtn = document.getElementById('home-radio-btn');
+      const radioLabel = document.getElementById('home-radio-label');
+      const station = getRadioStation();
+      if (radioBtn) radioBtn.classList.toggle('is-playing', Boolean(station));
+      if (radioLabel) radioLabel.textContent = station ? station.name : t(lang, 'home.radioOff');
+
+      const tickerTrackEl = document.getElementById('home-ticker-track');
+      if (tickerTrackEl && this._homeTickerCopy !== tickerCopy) {
+        this._homeTickerCopy = tickerCopy;
+        tickerTrackEl.innerHTML = `<span>${tickerCopy}</span><span aria-hidden="true">${tickerCopy}</span>`;
+      }
+
+      if (this._homeUnreadBurner !== unreadBurner) {
+        this._homeUnreadBurner = unreadBurner;
+        const burnerSquircle = this.appGrid.querySelector('[data-app="burner"] .app-squircle');
+        if (burnerSquircle) {
+          let badge = burnerSquircle.querySelector('.app-tile-badge');
+          if (unreadBurner > 0) {
+            if (!badge) {
+              badge = document.createElement('span');
+              badge.className = 'app-tile-badge num';
+              burnerSquircle.appendChild(badge);
+            }
+            badge.textContent = String(unreadBurner);
+          } else if (badge) {
+            badge.remove();
+          }
+        }
+      }
+
+      if (this.homeScreen && prevScrollTop > 0) {
+        this.homeScreen.scrollTop = prevScrollTop;
+      }
+      return;
+    }
+
+    this._homeLang = lang;
+    this._homeDynSig = `${claimableCents}:${readyOps.length}:${bountyStatus.totalClaimableCents}:${bountyStatus.claimableIds.length}:${checkIn.ready ? 1 : 0}:${checkIn.streakCount}:${checkIn.ticksLeft}:${checkIn.rewardCents}`;
+    this._homeHustleSig = hustles.map((h) => `${h.id}:${h.progress}:${h.completed}:${h.claimed}`).join('|');
+    this._homeTickerCopy = tickerCopy;
+    this._homeUnreadBurner = unreadBurner;
+
     this.homeWidgets.innerHTML = `
       <button type="button" class="glass-card widget-hero tactile" id="widget-nw-btn" style="text-align:left;width:100%">
         <div class="widget-hero-top">
@@ -495,48 +669,45 @@ export class PhoneShell {
             <canvas id="home-sparkline" style="width:112px;height:44px;display:block"></canvas>
           </div>
         </div>
-        <div class="wealth-bar" aria-hidden="true">
-          ${cashPct > 0 ? `<div class="wealth-seg-cash" style="flex:${cashPct}"></div>` : ''}
-          ${stocksPct > 0 ? `<div class="wealth-seg-stocks" style="flex:${stocksPct}"></div>` : ''}
-          ${assetsPct > 0 ? `<div class="wealth-seg-assets" style="flex:${assetsPct}"></div>` : ''}
+        <div class="wealth-bar" id="home-wealth-bar" data-sig="${cashPct}:${stocksPct}:${assetsPct}" aria-hidden="true">
+          ${wealthBarHtml}
         </div>
-        <div class="wealth-legend num">
-          <span class="wealth-key"><span class="wealth-swatch wealth-seg-cash"></span>${t(lang, 'home.cash')} ${cashPct}%</span>
-          <span class="wealth-key"><span class="wealth-swatch wealth-seg-stocks"></span>${t(lang, 'apps.stocks')} ${stocksPct}%</span>
-          <span class="wealth-key"><span class="wealth-swatch wealth-seg-assets"></span>${t(lang, 'apps.assets')} ${assetsPct}%</span>
+        <div class="wealth-legend num" id="home-wealth-legend">
+          ${wealthLegendHtml}
         </div>
         <div class="widget-subrow">
           <span>${t(lang, 'home.cash')}</span>
           <span class="num" style="display:flex;align-items:center;gap:var(--sp-2)">
-            ${cashflow.dailyPropertyNetCents > 0 ? `<span class="text-pos" style="font-size:11px;font-weight:700">${t(lang, 'home.passive24h', { amount: formatMoney(cashflow.dailyPropertyNetCents, lang, { compact: true }) })}</span><span class="text-muted">·</span>` : ''}
+            <span id="home-passive-slot" data-sig="${cashflow.dailyPropertyNetCents || 0}" style="display:contents">${passiveHtml}</span>
             <span id="home-cash-val" style="font-weight:600">${formatMoney(cash, lang)}</span>
           </span>
         </div>
       </button>
 
-      ${quickClaimHtml}
-      ${opReadyHtml}
-      ${bountyReadyHtml}
-      ${checkInHtml}
+      <div id="home-dynamic-bars" style="display:flex;flex-direction:column;gap:var(--sp-3)">
+        ${dynBarsHtml}
+      </div>
 
       <div class="widget-dual">
         <button type="button" class="glass-card widget-mini tactile" id="widget-mover-btn">
           <div class="widget-label">${t(lang, 'home.topMover')}</div>
           <div style="display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-1)">
-            <span style="font-weight:700">${topCompany.ticker}</span>
-            <span class="num pct ${topRatio >= 0 ? 'text-pos' : 'text-neg'}" style="font-size:var(--text-xs);font-weight:700">${formatPctChange(topRatio, lang)}</span>
+            <span id="home-mover-ticker" style="font-weight:700">${topCompany.ticker}</span>
+            <span id="home-mover-pct" class="num pct ${topRatio >= 0 ? 'text-pos' : 'text-neg'}" style="font-size:var(--text-xs);font-weight:700">${formatPctChange(topRatio, lang)}</span>
           </div>
-          <div class="num text-muted" style="font-size:var(--text-xs)">${formatMoney(state.market.prices[topCompany.ticker], lang)}</div>
+          <div id="home-mover-price" class="num text-muted" style="font-size:var(--text-xs)">${formatMoney(state.market.prices[topCompany.ticker], lang)}</div>
         </button>
 
         <button type="button" class="glass-card widget-mini tactile" id="widget-bazaar-btn">
           <div class="widget-label">${t(lang, 'apps.bazaar')}</div>
-          <div style="font-weight:700;font-size:var(--text-base)">${Object.keys(state.ownedItems).length} ${t(lang, 'common.owned').toLowerCase()}</div>
+          <div id="home-bazaar-owned" style="font-weight:700;font-size:var(--text-base)">${Object.keys(state.ownedItems).length} ${t(lang, 'common.owned').toLowerCase()}</div>
           <div class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">${t(lang, 'apps.assets')} →</div>
         </button>
       </div>
 
-      ${hustleHtml}
+      <div class="glass-card home-hustle-card" id="home-hustle-card">
+        ${hustleInnerHtml}
+      </div>
 
       <button type="button" class="glass-card home-radio-bar tactile ${getRadioStation() ? 'is-playing' : ''}" id="home-radio-btn" style="width:100%">
         <span style="display:flex;align-items:center;gap:var(--sp-2);font-size:var(--text-xs);font-weight:700">
@@ -549,7 +720,7 @@ export class PhoneShell {
       <button type="button" class="glass-card ticker-strip tactile" id="widget-ticker-btn" style="width:100%">
         <span class="ticker-tag">${t(lang, 'home.liveFeed')}</span>
         <div class="ticker-viewport">
-          <div class="ticker-track">
+          <div class="ticker-track" id="home-ticker-track">
             <span>${tickerCopy}</span>
             <span aria-hidden="true">${tickerCopy}</span>
           </div>
@@ -574,7 +745,6 @@ export class PhoneShell {
     drawSparkline(document.getElementById('home-sparkline'), sparkSeries, nw >= 2_500_000 ? '#2ee59d' : '#ff5c77');
 
     // Render app squircle icons
-    const unreadBurner = getUnreadBurnerCount(state);
     this.appGrid.innerHTML = APP_DEFS.map((app, i) => `
       <button type="button" class="app-tile tactile ${firstLoad ? 'anim-stagger' : ''}" data-app="${app.id}" style="--stagger-i:${i}" aria-label="${t(lang, `apps.${app.id}`)}">
         <div class="app-squircle" style="background:${app.gradient};color:#ffffff">
@@ -600,7 +770,7 @@ export class PhoneShell {
     });
     document.getElementById('widget-mover-btn')?.addEventListener('click', () => {
       playTap();
-      this.openApp('stocks', null, { ticker: topCompany.ticker });
+      this.openApp('stocks', null, { ticker: this._homeTopTicker || topCompany.ticker });
     });
     document.getElementById('widget-bazaar-btn')?.addEventListener('click', () => {
       playTap();
@@ -617,25 +787,8 @@ export class PhoneShell {
       if (labelEl) labelEl.textContent = station ? station.name : t(lang, 'home.radioOff');
       e.currentTarget.classList.toggle('is-playing', Boolean(station));
     });
-    document.getElementById('home-quick-claim-btn')?.addEventListener('click', (e) => {
-      if (this.onQuickClaim) this.onQuickClaim(e.currentTarget);
-    });
-    document.getElementById('home-op-ready-btn')?.addEventListener('click', () => {
-      playTap();
-      this.openApp('assets', null, { tab: 'ops' });
-    });
-    document.getElementById('home-bounty-ready-btn')?.addEventListener('click', () => {
-      playTap();
-      this.openApp('profile');
-    });
-    document.getElementById('home-checkin-btn')?.addEventListener('click', (e) => {
-      if (this.onClaimCheckIn) this.onClaimCheckIn(e.currentTarget);
-    });
-    this.homeWidgets.querySelectorAll('[data-claim-hustle]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        if (this.onClaimHustle) this.onClaimHustle(btn.dataset.claimHustle, e.currentTarget);
-      });
-    });
+    this._wireHomeDynamicBars();
+    this._wireHomeHustles();
   }
 
   openApp(appId, sourceEl = null, params = {}) {
@@ -650,6 +803,11 @@ export class PhoneShell {
     this.appBackBtn.setAttribute('aria-label', t(document.documentElement.dataset.lang || 'hr', 'common.back'));
     this.appHeaderAction.innerHTML = '';
 
+    clearTimeout(this._staggerTimer);
+    if (this.appBody) {
+      this.appBody.classList.remove('no-stagger');
+    }
+
     if (this.bottomNav) {
       this.bottomNav.setActiveTab(appId);
     }
@@ -663,10 +821,15 @@ export class PhoneShell {
       launchAppTransition(this.appWindow, iconEl, this.homeScreen);
       if (this.onOpenApp) this.onOpenApp(appId, params);
     }
+
+    this._staggerTimer = setTimeout(() => {
+      this.appBody?.classList.add('no-stagger');
+    }, 580);
   }
 
   closeActiveApp() {
     if (!this.activeAppId) return;
+    clearTimeout(this._staggerTimer);
     const prevId = this.activeAppId;
     const iconEl = this.appGrid.querySelector(`[data-app="${prevId}"]`);
     this.activeAppId = null;
