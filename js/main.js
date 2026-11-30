@@ -9,13 +9,17 @@ import {
   scheduleSave,
 } from './storage.js';
 import {
+  claimAllProperties,
+  claimHustleReward,
   getNewsWireLevel,
   evaluateProgression,
+  processLimitOrders,
   recordNetWorthSnapshot,
 } from './engine/economy.js';
-import { syncMarketToWallClock, TICK_MS } from './engine/market.js';
-import { setSoundEnabled, playRingtone } from './audio.js';
-import { setHapticsEnabled } from './haptics.js';
+import { getInsiderHint, syncMarketToWallClock, TICK_MS } from './engine/market.js';
+import { setSoundEnabled, playCoinChime, playRingtone } from './audio.js';
+import { setHapticsEnabled, hapticSuccess } from './haptics.js';
+import { t } from './data/i18n.js';
 import { FxCanvas, startPerformanceMonitor } from './motion.js';
 import { PhoneShell, formatNewsTitle } from './components/shell.js';
 import { SheetController } from './components/sheet.js';
@@ -69,6 +73,27 @@ function boot() {
       if (waitingWorker) {
         waitingWorker.postMessage({ type: 'SKIP_WAITING' });
       }
+    },
+    onQuickClaim: (btnEl) => {
+      const res = claimAllProperties(state, Date.now());
+      if (!res.ok) return;
+      playCoinChime();
+      hapticSuccess();
+      const nwEl = document.getElementById('home-nw-val');
+      if (btnEl && nwEl) fx.flyCoins(btnEl, nwEl, 12);
+      ctx.persist();
+      ctx.handleProgression(res);
+      shell.renderHome(state, false);
+    },
+    onClaimHustle: (missionId, btnEl) => {
+      const res = claimHustleReward(state, missionId, Date.now());
+      if (!res.ok) return;
+      playCoinChime();
+      hapticSuccess();
+      if (btnEl) fx.burstAtElement(btnEl, ['#2ee59d', '#fbbf24', '#00e5c3'], 22);
+      ctx.persist();
+      ctx.handleProgression(res);
+      shell.renderHome(state, false);
     },
   });
 
@@ -172,9 +197,13 @@ function boot() {
   const finishStartup = () => {
     const syncRes = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
     if (syncRes.ticksSimulated > 0) {
+      const ordRes = processLimitOrders(state, Date.now());
       recordNetWorthSnapshot(state, Date.now());
       const prog = evaluateProgression(state);
       ctx.handleProgression(prog);
+      if (ordRes.rankedUpTo || ordRes.newlyUnlockedAchievements?.length) {
+        ctx.handleProgression(ordRes);
+      }
       saveNow(state);
     }
     shell.renderBanners(state, { storageWarning, swUpdateWaiting });
@@ -190,14 +219,49 @@ function boot() {
   }
 
   // Live 15s market tick loop (polled every 2s so wall-clock alignment is tight)
+  let lastIslandTipKey = null;
   setInterval(() => {
     const res = syncMarketToWallClock(state.market, Date.now(), getNewsWireLevel(state));
     if (res.ticksSimulated <= 0) return;
 
-    recordNetWorthSnapshot(state, Date.now());
+    const nowMs = Date.now();
+    const ordRes = processLimitOrders(state, nowMs);
+    recordNetWorthSnapshot(state, nowMs);
     const prog = evaluateProgression(state);
     ctx.handleProgression(prog);
+    if (ordRes.rankedUpTo || ordRes.newlyUnlockedAchievements?.length) {
+      ctx.handleProgression(ordRes);
+    }
     ctx.persist();
+
+    // Burner alert on executed auto-order
+    if (ordRes.executed.length > 0) {
+      const filled = ordRes.executed[0].order;
+      playCoinChime();
+      shell.triggerIslandAlert({
+        text: t(state.settings.lang, 'home.orderFilledAlert', { ticker: filled.ticker }),
+        positive: true,
+        ticker: filled.ticker,
+      });
+    } else if (state.ownedItems['insider-contact']) {
+      // Burner alert when Cal Hampton spots a new event tip
+      const hint = getInsiderHint(state.market);
+      if (hint) {
+        const key = `${hint.target}:${hint.direction}:${state.market.tickIndex - (state.market.tickIndex % 4)}`;
+        if (lastIslandTipKey !== key && hint.ticksUntilImpact <= 5) {
+          lastIslandTipKey = key;
+          shell.triggerIslandAlert({
+            text: t(state.settings.lang, 'home.burnerTip', {
+              target: hint.target,
+              dir: hint.direction > 0 ? '↑' : '↓',
+            }),
+            positive: hint.direction > 0,
+            ticker: hint.target !== 'BAWSAQ' ? hint.target : null,
+            appId: hint.target === 'BAWSAQ' ? 'news' : null,
+          });
+        }
+      }
+    }
 
     // Notify on new headlines
     if (res.newHeadlines && res.newHeadlines.length > 0) {

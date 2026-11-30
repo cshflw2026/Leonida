@@ -8,6 +8,7 @@ import {
   claimPropertyIncome,
   getAssetsResaleValueCents,
   getPropertyAccrual,
+  getSetBonuses,
   sellCatalogItem,
 } from '../../engine/economy.js';
 import { icon, itemArtworkSvg } from '../../icons.js';
@@ -48,10 +49,27 @@ export class AssetsApp {
     else if (this.tab === 'properties') tabContent = this._renderProperties(state, properties, lang);
     else tabContent = this._renderWardrobe(state, wardrobe, lang);
 
+    const bonuses = getSetBonuses(state);
+
     this.bodyEl.innerHTML = `
       <div class="glass-card-raised" style="padding:var(--sp-3);display:flex;justify-content:space-between;align-items:center">
         <span class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'assets.totalResale')}</span>
         <span class="num" style="font-weight:700;font-size:var(--text-lg)">${formatMoney(totalResale, lang)}</span>
+      </div>
+
+      <div class="set-bonus-grid" aria-label="${t(lang, 'assets.setBonusesTitle')}">
+        <div class="set-bonus-pill ${bonuses.dripActive ? 'is-active' : ''}">
+          <div style="font-size:11px;font-weight:700" class="${bonuses.dripActive ? 'text-pos' : ''}">${t(lang, 'assets.setDrip')}</div>
+          <div class="text-muted" style="font-size:10px;line-height:1.25">${t(lang, 'assets.setDripDesc')}</div>
+        </div>
+        <div class="set-bonus-pill ${bonuses.garageActive ? 'is-active' : ''}">
+          <div style="font-size:11px;font-weight:700" class="${bonuses.garageActive ? 'text-pos' : ''}">${t(lang, 'assets.setGarage')}</div>
+          <div class="text-muted" style="font-size:10px;line-height:1.25">${t(lang, 'assets.setGarageDesc')}</div>
+        </div>
+        <div class="set-bonus-pill ${bonuses.baronActive ? 'is-active' : ''}">
+          <div style="font-size:11px;font-weight:700" class="${bonuses.baronActive ? 'text-pos' : ''}">${t(lang, 'assets.setBaron')}</div>
+          <div class="text-muted" style="font-size:10px;line-height:1.25">${t(lang, 'assets.setBaronDesc')}</div>
+        </div>
       </div>
 
       <div class="seg-bar" role="tablist">
@@ -99,15 +117,19 @@ export class AssetsApp {
           .map((v, idx) => {
             const [c1, c2] = v.art?.colors || ['#ff4d8d', '#0f172a'];
             const resale = calcResaleCents(v.priceCents);
+            const rarityCls = v.rarity === 'epic' ? 'is-epic' : v.rarity === 'legendary' ? 'is-legendary' : '';
             return `
-              <div class="glass-card garage-card anim-stagger" style="--stagger-i:${idx}">
+              <div class="glass-card garage-card ${rarityCls} anim-stagger" style="--stagger-i:${idx}">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <span class="showroom-badge">${t(lang, 'assets.showroomTag')} · #${String(idx + 1).padStart(2, '0')}</span>
+                  <span class="rarity-line rarity-${v.rarity}">${t(lang, `common.rarity.${v.rarity}`)}</span>
+                </div>
                 <div class="garage-art" style="background:radial-gradient(circle at 50% 45%, ${c1}36, ${c2}aa)">
                   <div class="garage-art-inner" style="transition:transform 120ms linear">
                     ${itemArtworkSvg(v, 118)}
                   </div>
                 </div>
                 <div>
-                  <div class="rarity-line rarity-${v.rarity}">${t(lang, `common.rarity.${v.rarity}`)}</div>
                   <h3 style="margin:0;font-size:var(--text-lg)">${t(lang, `items.${v.id}.name`)}</h3>
                 </div>
                 <div class="metric-grid-2">
@@ -156,7 +178,7 @@ export class AssetsApp {
               <div style="font-weight:700">${t(lang, `items.${p.id}.name`)}</div>
               <div class="text-muted num" style="font-size:var(--text-xs)">+${formatMoney(p.dailyGrossCents - p.dailyUpkeepCents, lang, { compact: true })} / 24h</div>
             </div>
-            ${acc.capReached ? `<span class="chip text-warn">${t(lang, 'assets.capReached')}</span>` : ''}
+            ${acc.capReached ? `<span class="chip text-warn">${t(lang, 'assets.capReached')}</span>` : `<span class="chip num text-accent-2" style="font-size:11px">${Math.round(acc.progress * 100)}%</span>`}
           </div>
           <div class="progress-track"><div class="progress-fill" style="transform:scaleX(${acc.progress.toFixed(3)})"></div></div>
           <div style="display:flex;justify-content:space-between;font-size:var(--text-xs)">

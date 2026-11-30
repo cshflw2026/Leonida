@@ -7,9 +7,14 @@ import { EVENT_TEMPLATES } from '../data/events.js';
 import { formatMoney, formatPctChange } from '../engine/money.js';
 import { getDayChangeRatio } from '../engine/market.js';
 import {
+  CATALOG_MAP,
+} from '../data/catalog.js';
+import {
   getAssetsResaleValueCents,
+  getHustleMissions,
   getNetWorthCents,
   getPortfolioValueCents,
+  getPropertyAccrual,
 } from '../engine/economy.js';
 import { APP_DEFS, icon } from '../icons.js';
 import { drawSparkline } from '../charts.js';
@@ -50,14 +55,18 @@ export function formatNewsBody(entry, lang) {
 }
 
 export class PhoneShell {
-  constructor(rootEl, { onOpenApp, onCloseApp, onReloadSw }) {
+  constructor(rootEl, { onOpenApp, onCloseApp, onReloadSw, onQuickClaim, onClaimHustle }) {
     this.rootEl = rootEl;
     this.onOpenApp = onOpenApp;
     this.onCloseApp = onCloseApp;
     this.onReloadSw = onReloadSw;
+    this.onQuickClaim = onQuickClaim;
+    this.onClaimHustle = onClaimHustle;
     this.activeAppId = null;
     this.lastNetWorth = null;
     this.lastCash = null;
+    this.islandAlertTimer = null;
+    this.islandAlertUntil = 0;
     this._renderSkeletonDom();
     this._bindParallax();
     this._startClock();
@@ -156,7 +165,9 @@ export class PhoneShell {
     this.statusIsland?.addEventListener('click', () => {
       playTap();
       hapticLight();
-      if (this.islandTarget?.ticker) {
+      if (this.islandTarget?.appId) {
+        this.openApp(this.islandTarget.appId, null, this.islandTarget.params || {});
+      } else if (this.islandTarget?.ticker) {
         this.openApp('stocks', null, { ticker: this.islandTarget.ticker });
       } else {
         this.openApp('stocks');
@@ -259,8 +270,24 @@ export class PhoneShell {
     });
   }
 
+  triggerIslandAlert({ text, positive = true, ticker = null, appId = null, durationMs = 6000 }) {
+    if (!this.statusIsland || !this.statusIslandText) return;
+    this.islandAlertUntil = Date.now() + durationMs;
+    this.islandTarget = { ticker, appId, params: ticker ? { ticker } : {} };
+    this.statusIslandText.textContent = text;
+    if (this.statusIslandDot) {
+      this.statusIslandDot.style.background = positive ? 'var(--positive)' : 'var(--accent)';
+    }
+    this.statusIsland.classList.add('is-alert');
+    clearTimeout(this.islandAlertTimer);
+    this.islandAlertTimer = setTimeout(() => {
+      this.statusIsland?.classList.remove('is-alert');
+    }, durationMs);
+  }
+
   updateLiveIsland(state) {
     if (!this.statusIslandText || !state?.market) return;
+    if (Date.now() < this.islandAlertUntil) return;
     const lang = state.settings.lang;
     let topCompany = COMPANIES[0];
     let topAbs = -1;
@@ -291,6 +318,17 @@ export class PhoneShell {
     const stocksPct = Math.round((stocksVal / totalAlloc) * 100);
     const assetsPct = Math.max(0, 100 - cashPct - stocksPct);
 
+    // Sum pending claimable property income
+    const now = Date.now();
+    let claimableCents = 0;
+    for (const id of Object.keys(state.ownedItems || {})) {
+      if (CATALOG_MAP[id]?.category === 'properties') {
+        claimableCents += getPropertyAccrual(state, id, now).netCents;
+      }
+    }
+
+    const hustles = getHustleMissions(state);
+
     this.updateLiveIsland(state);
 
     // Find top mover across 12 companies
@@ -310,6 +348,44 @@ export class PhoneShell {
     const tickerCopy = latestNews.length
       ? latestNews.join('   ·   ')
       : t(lang, 'news.emptySub');
+
+    const quickClaimHtml =
+      claimableCents > 0
+        ? `
+        <button type="button" class="glass-card home-claim-bar tactile" id="home-quick-claim-btn" style="width:100%">
+          <span style="display:flex;align-items:center;gap:var(--sp-2);font-size:var(--text-xs);font-weight:700" class="text-pos">
+            ${icon('coin', 16)}
+            <span>${t(lang, 'home.quickClaim')}</span>
+          </span>
+          <span class="num text-pos" style="font-weight:700;font-size:var(--text-sm)">+${formatMoney(claimableCents, lang, { compact: true })}</span>
+        </button>
+      `
+        : '';
+
+    const hustleHtml = `
+      <div class="glass-card home-hustle-card">
+        <div class="section-header">
+          <span class="widget-label" style="font-weight:700;color:var(--text-secondary)">${t(lang, 'home.hustleTitle')}</span>
+          <span class="text-muted num" style="font-size:11px">${hustles.filter((h) => h.claimed).length}/3</span>
+        </div>
+        ${hustles
+          .map((h) => {
+            const label = t(lang, `home.hustles.${h.key}`);
+            const rightHtml = h.claimed
+              ? `<span class="text-pos" style="font-weight:700">${t(lang, 'home.hustleDone')}</span>`
+              : h.completed
+                ? `<button type="button" class="chip chip-btn tactile btn-positive" data-claim-hustle="${h.id}" style="min-height:28px;font-size:11px">${t(lang, 'home.hustleClaim')} +${formatMoney(h.rewardCents, lang, { compact: true })}</button>`
+                : `<span class="num text-muted">${h.progress}/${h.target} · +${formatMoney(h.rewardCents, lang, { compact: true })}</span>`;
+            return `
+              <div class="hustle-row">
+                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span>
+                <span style="flex-shrink:0">${rightHtml}</span>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
 
     this.homeWidgets.innerHTML = `
       <button type="button" class="glass-card widget-hero tactile" id="widget-nw-btn" style="text-align:left;width:100%">
@@ -338,6 +414,8 @@ export class PhoneShell {
         </div>
       </button>
 
+      ${quickClaimHtml}
+
       <div class="widget-dual">
         <button type="button" class="glass-card widget-mini tactile" id="widget-mover-btn">
           <div class="widget-label">${t(lang, 'home.topMover')}</div>
@@ -354,6 +432,8 @@ export class PhoneShell {
           <div class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">${t(lang, 'apps.assets')} →</div>
         </button>
       </div>
+
+      ${hustleHtml}
 
       <button type="button" class="glass-card ticker-strip tactile" id="widget-ticker-btn" style="width:100%">
         <span class="ticker-tag">${t(lang, 'home.liveFeed')}</span>
@@ -416,6 +496,14 @@ export class PhoneShell {
     document.getElementById('widget-ticker-btn')?.addEventListener('click', () => {
       playTap();
       this.openApp('news');
+    });
+    document.getElementById('home-quick-claim-btn')?.addEventListener('click', (e) => {
+      if (this.onQuickClaim) this.onQuickClaim(e.currentTarget);
+    });
+    this.homeWidgets.querySelectorAll('[data-claim-hustle]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        if (this.onClaimHustle) this.onClaimHustle(btn.dataset.claimHustle, e.currentTarget);
+      });
     });
   }
 

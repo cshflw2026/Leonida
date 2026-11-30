@@ -9,6 +9,8 @@ import { calcFeeCents, formatBpsPercent, formatMoney, formatPctChange } from '..
 import { getChartSeries, getDayChangeRatio, getInsiderHint } from '../../engine/market.js';
 import {
   buyStock,
+  cancelLimitOrder,
+  createLimitOrder,
   getBrokerFeeBps,
   getMaxWatchlistSlots,
   sellStock,
@@ -31,6 +33,7 @@ export class StocksApp {
   constructor(ctx) {
     this.ctx = ctx;
     this.tab = 'market'; // 'market' | 'portfolio' | 'watchlist'
+    this.viewMode = 'list'; // 'list' | 'heatmap'
     this.sortBy = 'change'; // 'name' | 'price' | 'change' | 'holding'
     this.selectedTicker = null;
     this.range = '1H';
@@ -118,6 +121,10 @@ export class StocksApp {
         this.tab === 'portfolio'
           ? renderEmptyState('empty', t(lang, 'stocks.noHoldings'), t(lang, 'stocks.noHoldingsSub'))
           : renderEmptyState('empty', t(lang, 'stocks.noWatchlist'), t(lang, 'stocks.noWatchlistSub'));
+    } else if (this.viewMode === 'heatmap') {
+      listHtml = `<div class="heatmap-grid" id="stock-heatmap-grid">${list
+        .map((c, idx) => this._renderHeatmapTileHtml(state, c, idx))
+        .join('')}</div>`;
     } else {
       listHtml = `<div class="stock-list" id="stock-list-container">${list
         .map((c, idx) => this._renderStockRowHtml(state, c, idx))
@@ -134,7 +141,10 @@ export class StocksApp {
       ${insiderHtml}
 
       <div class="section-header">
-        <span class="section-title">${t(lang, 'stocks.sortBy')}</span>
+        <div style="display:flex;gap:var(--sp-1)">
+          <button type="button" class="chip chip-btn tactile ${this.viewMode === 'list' ? 'text-accent' : 'text-muted'}" data-vmode="list">${t(lang, 'stocks.viewList')}</button>
+          <button type="button" class="chip chip-btn tactile ${this.viewMode === 'heatmap' ? 'text-accent' : 'text-muted'}" data-vmode="heatmap">${t(lang, 'stocks.viewHeatmap')}</button>
+        </div>
         <div style="display:flex;gap:var(--sp-1);overflow-x:auto">
           ${['change', 'price', 'name', 'holding']
             .map((s) => {
@@ -158,21 +168,65 @@ export class StocksApp {
       });
     });
 
+    this.bodyEl.querySelectorAll('[data-vmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        hapticLight();
+        this.viewMode = btn.dataset.vmode;
+        this._renderList();
+      });
+    });
+
     this.bodyEl.querySelectorAll('[data-sort]').forEach((btn) => {
       btn.addEventListener('click', () => {
         playTap();
         hapticLight();
         const container = document.getElementById('stock-list-container');
-        const prevRects = captureFlipRects(container, '.stock-row-wrap');
+        const prevRects = this.viewMode === 'list' ? captureFlipRects(container, '.stock-row-wrap') : null;
         this.sortBy = btn.dataset.sort;
         this._renderList();
-        const newContainer = document.getElementById('stock-list-container');
-        playFlipRects(newContainer, '.stock-row-wrap', prevRects);
+        if (prevRects) {
+          const newContainer = document.getElementById('stock-list-container');
+          playFlipRects(newContainer, '.stock-row-wrap', prevRects);
+        }
       });
     });
 
-    this._wireRowInteractions();
-    this._drawListSparklines(state);
+    if (this.viewMode === 'heatmap') {
+      this.bodyEl.querySelectorAll('[data-heat-ticker]').forEach((tile) => {
+        tile.addEventListener('click', () => {
+          playTap();
+          hapticLight();
+          this.selectedTicker = tile.dataset.heatTicker;
+          this._renderDetail();
+        });
+      });
+    } else {
+      this._wireRowInteractions();
+      this._drawListSparklines(state);
+    }
+  }
+
+  _renderHeatmapTileHtml(state, c, idx) {
+    const lang = state.settings.lang;
+    const price = state.market.prices[c.ticker] || c.startPriceCents;
+    const ratio = getDayChangeRatio(state.market, c.ticker);
+    const isUp = ratio >= 0;
+    const intensity = Math.min(0.42, 0.12 + Math.abs(ratio) * 3.5);
+    const bg = isUp
+      ? `linear-gradient(155deg, rgba(46, 229, 157, ${intensity.toFixed(2)}), rgba(6, 30, 24, 0.72))`
+      : `linear-gradient(155deg, rgba(255, 92, 119, ${intensity.toFixed(2)}), rgba(38, 12, 20, 0.72))`;
+    const isWide = idx === 0 && this.tab === 'market';
+    return `
+      <button type="button" class="heatmap-tile tactile ${isWide ? 'is-wide' : ''} anim-stagger" data-heat-ticker="${c.ticker}" style="background:${bg};--stagger-i:${Math.min(idx, 11)}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+          <span style="font-weight:700;font-size:var(--text-sm)">${c.ticker}</span>
+          <span class="num ${isUp ? 'text-pos' : 'text-neg'}" style="font-size:11px;font-weight:700">${formatPctChange(ratio, lang)}</span>
+        </div>
+        <div class="text-muted" style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.name}</div>
+        <div class="num" style="font-size:var(--text-xs);font-weight:700">${formatMoney(price, lang, { compact: true })}</div>
+      </button>
+    `;
   }
 
   _drawListSparklines(state) {
@@ -391,6 +445,14 @@ export class StocksApp {
         <button type="button" class="btn btn-positive tactile" id="open-buy-btn">${t(lang, 'common.buy')}</button>
         <button type="button" class="btn btn-negative tactile" id="open-sell-btn" ${!pos || pos.shares === 0 ? 'disabled' : ''}>${t(lang, 'common.sell')}</button>
       </div>
+
+      <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+        <div class="section-header">
+          <span class="section-title">${t(lang, 'stocks.limitOrders')}</span>
+          <button type="button" class="chip chip-btn tactile text-accent-2" id="open-limit-btn">${t(lang, 'stocks.newLimitOrder')}</button>
+        </div>
+        ${this._renderTickerOrdersHtml(state, c.ticker, lang)}
+      </div>
     `;
 
     const canvas = document.getElementById('stock-detail-canvas');
@@ -425,6 +487,150 @@ export class StocksApp {
 
     document.getElementById('open-buy-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'buy'));
     document.getElementById('open-sell-btn')?.addEventListener('click', () => this._openTradeSheet(c, 'sell'));
+    document.getElementById('open-limit-btn')?.addEventListener('click', () => this._openLimitOrderSheet(c));
+    this.bodyEl.querySelectorAll('[data-cancel-order]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        hapticLight();
+        cancelLimitOrder(state, btn.dataset.cancelOrder);
+        this.ctx.persist();
+        this._renderDetail();
+      });
+    });
+  }
+
+  _renderTickerOrdersHtml(state, ticker, lang) {
+    const orders = (state.limitOrders || []).filter((o) => o.ticker === ticker);
+    if (orders.length === 0) {
+      return `<div class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'stocks.noOrders')}</div>`;
+    }
+    return orders
+      .map((o) => {
+        const condTxt = o.condition === 'gte' ? t(lang, 'stocks.triggerAbove') : t(lang, 'stocks.triggerBelow');
+        return `
+          <div class="glass-card order-row">
+            <div>
+              <div style="font-size:var(--text-xs);font-weight:700" class="${o.side === 'buy' ? 'text-pos' : 'text-neg'}">
+                ${o.side === 'buy' ? t(lang, 'common.buy') : t(lang, 'common.sell')} · ${o.shares}×
+              </div>
+              <div class="text-muted num" style="font-size:11px">${condTxt} ${formatMoney(o.targetPriceCents, lang)}</div>
+            </div>
+            <button type="button" class="chip chip-btn tactile text-neg" data-cancel-order="${o.id}">${t(lang, 'stocks.cancelOrder')}</button>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  _openLimitOrderSheet(company) {
+    const state = this.ctx.getState();
+    const lang = state.settings.lang;
+    const price = state.market.prices[company.ticker];
+    const ownedShares = state.holdings[company.ticker]?.shares || 0;
+
+    let orderMode = 'buy_limit'; // 'buy_limit' | 'take_profit' | 'stop_loss'
+    let targetCents = Math.max(100, Math.round(price * 0.95));
+    let shares = Math.max(1, ownedShares > 0 ? Math.min(ownedShares, 5) : Math.max(1, Math.floor(state.cashCents / Math.max(100, price * 4))));
+
+    const renderBody = () => {
+      const isBuy = orderMode === 'buy_limit';
+      const condition = orderMode === 'take_profit' ? 'gte' : 'lte';
+      const maxOwnedFail = !isBuy && shares > ownedShares;
+
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <h3 style="margin:0;font-size:var(--text-lg)">${company.ticker} · ${t(lang, 'stocks.limitOrders')}</h3>
+          <span class="num text-muted" style="font-size:var(--text-sm)">${formatMoney(price, lang)}</span>
+        </div>
+
+        <div class="seg-bar">
+          <button type="button" class="seg-btn ${orderMode === 'buy_limit' ? 'is-active' : ''}" data-omode="buy_limit">${t(lang, 'stocks.limitBuy')}</button>
+          <button type="button" class="seg-btn ${orderMode === 'take_profit' ? 'is-active' : ''}" data-omode="take_profit">${t(lang, 'stocks.takeProfit')}</button>
+          <button type="button" class="seg-btn ${orderMode === 'stop_loss' ? 'is-active' : ''}" data-omode="stop_loss">${t(lang, 'stocks.stopLoss')}</button>
+        </div>
+
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'stocks.targetPrice')} (${condition === 'gte' ? '≥' : '≤'})</span>
+            <span class="num" style="font-weight:700;font-size:var(--text-lg)">${formatMoney(targetCents, lang)}</span>
+          </div>
+          <div class="preset-row">
+            <button type="button" class="btn btn-ghost tactile" data-tpct="0.90">-10%</button>
+            <button type="button" class="btn btn-ghost tactile" data-tpct="0.95">-5%</button>
+            <button type="button" class="btn btn-ghost tactile" data-tpct="1.05">+5%</button>
+            <button type="button" class="btn btn-ghost tactile" data-tpct="1.15">+15%</button>
+          </div>
+        </div>
+
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;justify-content:space-between;align-items:center;gap:var(--sp-2)">
+          <span class="text-muted" style="font-size:var(--text-xs)">${t(lang, 'stocks.qty')}</span>
+          <div style="display:flex;align-items:center;gap:var(--sp-2)">
+            <button type="button" class="chip chip-btn tactile" data-qadj="-5">-5</button>
+            <button type="button" class="chip chip-btn tactile" data-qadj="-1">-1</button>
+            <span class="num" style="font-weight:700;min-width:34px;text-align:center">${shares}</span>
+            <button type="button" class="chip chip-btn tactile" data-qadj="1">+1</button>
+            <button type="button" class="chip chip-btn tactile" data-qadj="5">+5</button>
+          </div>
+        </div>
+
+        ${maxOwnedFail ? `<div class="text-neg" style="font-size:var(--text-xs)">${t(lang, 'stocks.insufficientShares')}</div>` : ''}
+
+        <button type="button" class="btn btn-primary tactile" id="confirm-limit-order" ${maxOwnedFail || shares <= 0 ? 'disabled' : ''}>
+          ${t(lang, 'stocks.placeOrder')}
+        </button>
+      `;
+    };
+
+    const bind = (el) => {
+      el.querySelectorAll('[data-omode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playTap();
+          orderMode = btn.dataset.omode;
+          targetCents = Math.max(
+            100,
+            Math.round(price * (orderMode === 'take_profit' ? 1.1 : 0.95))
+          );
+          el.innerHTML = renderBody();
+          bind(el);
+        });
+      });
+
+      el.querySelectorAll('[data-tpct]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playTap();
+          targetCents = Math.max(100, Math.round(price * Number(btn.dataset.tpct)));
+          el.innerHTML = renderBody();
+          bind(el);
+        });
+      });
+
+      el.querySelectorAll('[data-qadj]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playTap();
+          shares = Math.max(1, shares + Number(btn.dataset.qadj));
+          el.innerHTML = renderBody();
+          bind(el);
+        });
+      });
+
+      el.querySelector('#confirm-limit-order')?.addEventListener('click', () => {
+        const side = orderMode === 'buy_limit' ? 'buy' : 'sell';
+        const condition = orderMode === 'take_profit' ? 'gte' : 'lte';
+        const res = createLimitOrder(
+          state,
+          { ticker: company.ticker, side, shares, targetPriceCents: targetCents, condition },
+          Date.now()
+        );
+        if (!res.ok) return;
+        playTap();
+        hapticSuccess();
+        this.ctx.sheet.close();
+        this.ctx.persist();
+        this._renderDetail();
+      });
+    };
+
+    this.ctx.sheet.open(renderBody(), { onMount: bind });
   }
 
   _calcMomentum1H(market, ticker) {

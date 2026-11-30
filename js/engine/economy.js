@@ -10,10 +10,39 @@ export const PRESTIGE_THRESHOLD_CENTS = 10_000_000_000; // $100,000,000
 export const MAX_LEDGER_ENTRIES = 200;
 export const MAX_NET_WORTH_POINTS = 240;
 
+export const MAX_LIMIT_ORDERS = 12;
+export const HUSTLE_CYCLE_TICKS = 120; // New deterministic hustle cycle every ~30 minutes of ticks
+
 /**
- * Computes current broker fee in basis points based on owned licenses and prestige.
+ * Computes passive collection set bonuses from equipped gear, vehicles, and properties.
+ */
+export function getSetBonuses(state) {
+  const eq = state.equipped || {};
+  const ownedKeys = Object.keys(state.ownedItems || {});
+  const vehicleCount = ownedKeys.filter((id) => CATALOG_MAP[id]?.category === 'vehicles').length;
+  const propertyCount = ownedKeys.filter((id) => CATALOG_MAP[id]?.category === 'properties').length;
+
+  const dripActive = Boolean(eq.outfit && eq.watch && eq.jewelry);
+  const garageActive = vehicleCount >= 4;
+  const baronActive = propertyCount >= 4;
+
+  return {
+    dripActive,
+    garageActive,
+    baronActive,
+    vehicleCount,
+    propertyCount,
+    equippedSlots: [eq.outfit, eq.watch, eq.jewelry].filter(Boolean).length,
+    feeReductionBps: dripActive ? 5 : 0,
+    incomeBonusPct: (dripActive ? 5 : 0) + (garageActive ? 5 : 0),
+    upkeepDiscountPct: (garageActive ? 10 : 0) + (baronActive ? 15 : 0),
+  };
+}
+
+/**
+ * Computes current broker fee in basis points based on owned licenses, prestige, and set bonuses.
  * Base: 50 bps (0.50%). Silver: 25 bps. Gold: 10 bps. Platinum: 0 bps.
- * Prestige reduces fee by 5 bps (0.05%) per level, down to floor 0.
+ * Prestige reduces fee by 5 bps (0.05%) per level; Full Drip set reduces by 5 bps, down to floor 0.
  */
 export function getBrokerFeeBps(state) {
   const owned = state.ownedItems || {};
@@ -23,7 +52,8 @@ export function getBrokerFeeBps(state) {
   else if (owned['broker-silver']) baseBps = 25;
 
   const prestigeDiscount = (state.prestigeCount || 0) * 5;
-  return Math.max(0, baseBps - prestigeDiscount);
+  const setDiscount = getSetBonuses(state).feeReductionBps;
+  return Math.max(0, baseBps - prestigeDiscount - setDiscount);
 }
 
 /**
@@ -262,6 +292,8 @@ export function buyCatalogItem(state, itemId, nowMs) {
   if (item.ringtoneId) state.settings.ringtone = item.ringtoneId;
   if (item.slot) state.equipped[item.slot] = itemId;
 
+  state.stats.totalBazaarBuys = (state.stats.totalBazaarBuys || 0) + 1;
+
   appendLedger(state, {
     ts: nowMs,
     type: 'buy_item',
@@ -321,10 +353,12 @@ export function getPropertyAccrual(state, itemId, nowMs) {
 
   const lastClaim = owned.lastClaimAt ?? owned.purchasedAt ?? nowMs;
   const elapsedMs = Math.max(0, Math.min(DAY_MS, nowMs - lastClaim));
-  const prestigeMult = 1 + (state.prestigeCount || 0) * 0.1;
+  const bonuses = getSetBonuses(state);
+  const prestigeMult = (1 + (state.prestigeCount || 0) * 0.1) * (1 + bonuses.incomeBonusPct / 100);
+  const upkeepMult = Math.max(0.5, 1 - bonuses.upkeepDiscountPct / 100);
 
   const grossCents = Math.round((item.dailyGrossCents * prestigeMult * elapsedMs) / DAY_MS);
-  const upkeepCents = Math.round((item.dailyUpkeepCents * elapsedMs) / DAY_MS);
+  const upkeepCents = Math.round((item.dailyUpkeepCents * upkeepMult * elapsedMs) / DAY_MS);
   const netCents = Math.max(0, grossCents - upkeepCents);
 
   return {
@@ -521,6 +555,7 @@ export function triggerPrestige(state, nowMs) {
   state.holdings = {};
   state.ownedItems = {};
   state.equipped = {};
+  state.limitOrders = [];
   state.highestRankIdx = 0;
   state.settings.theme = 'neon-sunset';
   state.settings.wallpaper = 'default';
@@ -536,4 +571,191 @@ export function triggerPrestige(state, nowMs) {
 
   const unlocked = evaluateProgression(state);
   return { ok: true, prestigeCount: state.prestigeCount, ...unlocked };
+}
+
+/**
+ * Places a Limit Buy, Take-Profit Sell, or Stop-Loss Sell order in integer cents.
+ */
+export function createLimitOrder(state, { ticker, side, shares, targetPriceCents, condition }, nowMs) {
+  const qty = Math.floor(shares);
+  const target = Math.round(targetPriceCents);
+  if (!Number.isInteger(qty) || qty <= 0) return { ok: false, error: 'invalid_qty' };
+  if (!Number.isInteger(target) || target <= 0) return { ok: false, error: 'invalid_price' };
+  if (side !== 'buy' && side !== 'sell') return { ok: false, error: 'invalid_side' };
+  if (!state.market.prices[ticker]) return { ok: false, error: 'invalid_ticker' };
+
+  state.limitOrders = state.limitOrders || [];
+  if (state.limitOrders.length >= MAX_LIMIT_ORDERS) {
+    return { ok: false, error: 'orders_full', max: MAX_LIMIT_ORDERS };
+  }
+
+  const cond = condition === 'gte' || condition === 'lte' ? condition : side === 'buy' ? 'lte' : 'gte';
+  const order = {
+    id: `ord-${state.nextTxId++}`,
+    ticker,
+    side,
+    shares: qty,
+    targetPriceCents: target,
+    condition: cond,
+    createdAt: nowMs,
+  };
+  state.limitOrders.push(order);
+  return { ok: true, order };
+}
+
+export function cancelLimitOrder(state, orderId) {
+  const arr = state.limitOrders || [];
+  const idx = arr.findIndex((o) => o.id === orderId);
+  if (idx < 0) return { ok: false, error: 'not_found' };
+  const [removed] = arr.splice(idx, 1);
+  return { ok: true, removed };
+}
+
+/**
+ * Evaluates and executes any triggered limit orders against current market prices.
+ */
+export function processLimitOrders(state, nowMs) {
+  const arr = state.limitOrders || [];
+  if (arr.length === 0) return { executed: [], skipped: [] };
+
+  const remaining = [];
+  const executed = [];
+  const skipped = [];
+  let rankedUpTo = null;
+  const newlyUnlockedAchievements = [];
+
+  for (const order of arr) {
+    const curPrice = state.market.prices[order.ticker];
+    if (!curPrice) {
+      remaining.push(order);
+      continue;
+    }
+
+    const hit =
+      order.condition === 'gte'
+        ? curPrice >= order.targetPriceCents
+        : curPrice <= order.targetPriceCents;
+
+    if (!hit) {
+      remaining.push(order);
+      continue;
+    }
+
+    const res =
+      order.side === 'buy'
+        ? buyStock(state, order.ticker, order.shares, nowMs)
+        : sellStock(state, order.ticker, order.shares, nowMs);
+
+    if (res.ok) {
+      executed.push({ order, result: res });
+      if (res.rankedUpTo) rankedUpTo = res.rankedUpTo;
+      if (res.newlyUnlockedAchievements?.length) {
+        newlyUnlockedAchievements.push(...res.newlyUnlockedAchievements);
+      }
+    } else {
+      skipped.push({ order, error: res.error });
+    }
+  }
+
+  state.limitOrders = remaining;
+  return { executed, skipped, rankedUpTo, newlyUnlockedAchievements };
+}
+
+/**
+ * Ensures the deterministic Daily Hustle mission cycle matches the current tick index.
+ */
+export function syncHustleCycle(state) {
+  const curCycle = Math.floor((state.market?.tickIndex || 0) / HUSTLE_CYCLE_TICKS);
+  if (!state.hustle || state.hustle.cycleIdx !== curCycle) {
+    state.hustle = {
+      cycleIdx: curCycle,
+      baseline: {
+        trades: state.stats?.totalTrades || 0,
+        claims: state.stats?.claimsCount || 0,
+        buys: state.stats?.totalBazaarBuys || 0,
+      },
+      claimedIds: {},
+    };
+  }
+  return state.hustle;
+}
+
+/**
+ * Returns the 3 active deterministic Hustle missions for the current cycle.
+ */
+export function getHustleMissions(state) {
+  const h = syncHustleCycle(state);
+  const rankIdx = getRankForNetWorth(getNetWorthCents(state));
+  const scaleMult = Math.max(1, 1 + rankIdx + (state.prestigeCount || 0) * 2);
+
+  const dTrades = Math.max(0, (state.stats?.totalTrades || 0) - (h.baseline?.trades || 0));
+  const dClaims = Math.max(0, (state.stats?.claimsCount || 0) - (h.baseline?.claims || 0));
+  const dBuys = Math.max(0, (state.stats?.totalBazaarBuys || 0) - (h.baseline?.buys || 0));
+  const activeHoldings = Object.values(state.holdings || {}).filter((p) => p && p.shares > 0).length;
+  const propCount = Object.keys(state.ownedItems || {}).filter((id) => CATALOG_MAP[id]?.category === 'properties').length;
+
+  const thirdMission =
+    propCount > 0
+      ? {
+          id: `c${h.cycleIdx}_claim`,
+          key: 'claim_cycle',
+          progress: Math.min(1, dClaims),
+          target: 1,
+          completed: dClaims >= 1,
+          claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_claim`]),
+          rewardCents: 200_000 * scaleMult, // $2,000+
+        }
+      : {
+          id: `c${h.cycleIdx}_bazaar`,
+          key: 'bazaar_cycle',
+          progress: Math.min(1, dBuys),
+          target: 1,
+          completed: dBuys >= 1,
+          claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_bazaar`]),
+          rewardCents: 200_000 * scaleMult,
+        };
+
+  return [
+    {
+      id: `c${h.cycleIdx}_trades`,
+      key: 'trades_cycle',
+      progress: Math.min(3, dTrades),
+      target: 3,
+      completed: dTrades >= 3,
+      claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_trades`]),
+      rewardCents: 250_000 * scaleMult,
+    },
+    {
+      id: `c${h.cycleIdx}_diversify`,
+      key: 'diversify',
+      progress: Math.min(3, activeHoldings),
+      target: 3,
+      completed: activeHoldings >= 3,
+      claimed: Boolean(h.claimedIds[`c${h.cycleIdx}_diversify`]),
+      rewardCents: 300_000 * scaleMult,
+    },
+    thirdMission,
+  ];
+}
+
+export function claimHustleReward(state, missionId, nowMs) {
+  const missions = getHustleMissions(state);
+  const m = missions.find((x) => x.id === missionId);
+  if (!m) return { ok: false, error: 'not_found' };
+  if (!m.completed) return { ok: false, error: 'not_completed' };
+  if (m.claimed) return { ok: false, error: 'already_claimed' };
+
+  state.hustle.claimedIds[missionId] = true;
+  state.cashCents += m.rewardCents;
+
+  appendLedger(state, {
+    ts: nowMs,
+    type: 'hustle_reward',
+    amountCents: m.rewardCents,
+    detail: m.key,
+  });
+
+  recordNetWorthSnapshot(state, nowMs);
+  const unlocked = evaluateProgression(state);
+  return { ok: true, mission: m, rewardCents: m.rewardCents, ...unlocked };
 }

@@ -24,9 +24,11 @@ export class BankApp {
   constructor(ctx) {
     this.ctx = ctx;
     this.chart = null;
+    this.ledgerFilter = 'all'; // 'all' | 'stocks' | 'properties' | 'bazaar'
   }
 
   mount(bodyEl) {
+    this.bodyEl = bodyEl;
     const state = this.ctx.getState();
     const lang = state.settings.lang;
     this.ctx.shell.setAppHeader(t(lang, 'bank.title'));
@@ -39,9 +41,38 @@ export class BankApp {
     const cashPct = Math.round((cash / totalAlloc) * 100);
     const stocksPct = Math.round((stocksVal / totalAlloc) * 100);
     const assetsPct = Math.max(0, 100 - cashPct - stocksPct);
+    const last4 = String(state.saveSeed % 10000).padStart(4, '0');
+
+    const filterDefs = [
+      { id: 'all', label: t(lang, 'bank.filters.all') },
+      { id: 'stocks', label: t(lang, 'bank.filters.stocks') },
+      { id: 'properties', label: t(lang, 'bank.filters.properties') },
+      { id: 'bazaar', label: t(lang, 'bank.filters.bazaar') },
+    ];
 
     bodyEl.innerHTML = `
-      <div class="glass-card-raised summary-hero anim-stagger" style="--stagger-i:0">
+      <div class="buckme-card anim-stagger" style="--stagger-i:0">
+        <div class="buckme-card-top">
+          <div style="display:flex;align-items:center;gap:var(--sp-2)">
+            <span class="buckme-chip" aria-hidden="true"></span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:var(--accent-2)">${t(lang, 'bank.cardTitle')}</span>
+          </div>
+          ${state.prestigeCount > 0 ? `<span class="chip text-warn num" style="font-size:10px">P${state.prestigeCount}</span>` : `<span class="text-muted" style="font-size:11px;font-weight:700">BUCKME</span>`}
+        </div>
+        <div class="buckme-card-num num">4205  ••••  ••••  ${last4}</div>
+        <div class="buckme-card-bottom">
+          <div>
+            <div class="widget-label">${t(lang, 'bank.availableCash')}</div>
+            <div class="big-num" id="bank-cash" style="font-size:var(--text-xl)">${formatMoney(cash, lang)}</div>
+          </div>
+          <div style="text-align:right">
+            <div class="widget-label">${t(lang, 'bank.cardHolder')}</div>
+            <div style="font-size:var(--text-xs);font-weight:700;letter-spacing:0.06em">${(state.alias || 'Jason Duval').toUpperCase()}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card-raised summary-hero anim-stagger" style="--stagger-i:1">
         <div>
           <div class="widget-label">${t(lang, 'bank.netWorth')}</div>
           <div class="big-num" id="bank-nw" style="font-size:var(--text-3xl);margin-top:var(--sp-1)">${formatMoney(netWorth, lang)}</div>
@@ -58,23 +89,17 @@ export class BankApp {
         </div>
         <div class="metric-grid-2">
           <div class="metric-box">
-            <span class="widget-label">${t(lang, 'bank.availableCash')}</span>
-            <span class="num" id="bank-cash" style="font-weight:700">${formatMoney(cash, lang)}</span>
-          </div>
-          <div class="metric-box">
             <span class="widget-label">${t(lang, 'bank.portfolioValue')}</span>
             <span class="num" id="bank-stocks" style="font-weight:700">${formatMoney(stocksVal, lang)}</span>
           </div>
-        </div>
-        <div class="metric-box">
-          <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="metric-box">
             <span class="widget-label">${t(lang, 'bank.assetsValue')}</span>
             <span class="num" id="bank-assets" style="font-weight:700">${formatMoney(assetsVal, lang)}</span>
           </div>
         </div>
       </div>
 
-      <div class="glass-card chart-card anim-stagger" style="--stagger-i:1">
+      <div class="glass-card chart-card anim-stagger" style="--stagger-i:2">
         <div class="section-header">
           <h2 class="section-title">${t(lang, 'bank.netWorthChart')}</h2>
           <span class="text-accent-2" style="font-size:var(--text-xs);font-weight:600">BAWSAQ</span>
@@ -85,13 +110,30 @@ export class BankApp {
         </div>
       </div>
 
-      <div class="section-header anim-stagger" style="--stagger-i:2">
+      <div class="section-header anim-stagger" style="--stagger-i:3">
         <h2 class="section-title">${t(lang, 'bank.ledger')}</h2>
         <span class="text-muted num" style="font-size:var(--text-xs)">${state.ledger.length}</span>
       </div>
 
+      <div class="seg-bar" role="tablist" id="bank-ledger-filters">
+        ${filterDefs
+          .map(
+            (f) =>
+              `<button type="button" class="seg-btn ${this.ledgerFilter === f.id ? 'is-active' : ''}" data-lfilter="${f.id}">${f.label}</button>`
+          )
+          .join('')}
+      </div>
+
       <div id="bank-ledger-list" style="display:flex;flex-direction:column;gap:var(--sp-2)"></div>
     `;
+
+    bodyEl.querySelectorAll('[data-lfilter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.ledgerFilter = btn.dataset.lfilter;
+        bodyEl.querySelectorAll('[data-lfilter]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        this._renderLedger(this.ctx.getState());
+      });
+    });
 
     const canvas = document.getElementById('bank-nw-canvas');
     const tooltip = document.getElementById('bank-nw-tooltip');
@@ -112,7 +154,14 @@ export class BankApp {
     const listEl = document.getElementById('bank-ledger-list');
     if (!listEl) return;
 
-    if (state.ledger.length === 0) {
+    const filtered = state.ledger.filter((tx) => {
+      if (this.ledgerFilter === 'stocks') return tx.type === 'buy_stock' || tx.type === 'sell_stock';
+      if (this.ledgerFilter === 'properties') return tx.type === 'claim_income' || tx.type === 'upkeep_tax';
+      if (this.ledgerFilter === 'bazaar') return tx.type === 'buy_item' || tx.type === 'sell_item';
+      return true;
+    });
+
+    if (filtered.length === 0) {
       listEl.innerHTML = renderEmptyState(
         'empty',
         t(lang, 'bank.emptyLedger'),
@@ -121,7 +170,7 @@ export class BankApp {
       return;
     }
 
-    listEl.innerHTML = state.ledger
+    listEl.innerHTML = filtered
       .map((tx, idx) => {
         const pos = tx.amountCents >= 0;
         const typeLabel = t(lang, `bank.txTypes.${tx.type}`);
@@ -164,5 +213,6 @@ export class BankApp {
       const pts = state.netWorthHistory.map((p) => p.value);
       this.chart.setData(pts.length >= 2 ? pts : [nw, nw], [], { animateDraw: false });
     }
+    this._renderLedger(state);
   }
 }

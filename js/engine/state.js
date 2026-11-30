@@ -29,6 +29,12 @@ export function createInitialState(seed, nowMs = Date.now()) {
     ownedItems: {},
     equipped: {},
     watchlist: ['VPD', 'JOH', 'BTP'],
+    limitOrders: [],
+    hustle: {
+      cycleIdx: -1,
+      baseline: { trades: 0, claims: 0, buys: 0 },
+      claimedIds: {},
+    },
     achievements: {},
     stats: {
       totalTrades: 0,
@@ -76,6 +82,33 @@ export function migrateSaveState(raw) {
   state.ownedItems = state.ownedItems && typeof state.ownedItems === 'object' ? state.ownedItems : {};
   state.equipped = state.equipped && typeof state.equipped === 'object' ? state.equipped : {};
   state.watchlist = Array.isArray(state.watchlist) ? state.watchlist : [];
+  state.limitOrders = Array.isArray(state.limitOrders)
+    ? state.limitOrders.filter(
+        (o) =>
+          o &&
+          typeof o.ticker === 'string' &&
+          (o.side === 'buy' || o.side === 'sell') &&
+          Number.isInteger(o.shares) &&
+          o.shares > 0 &&
+          Number.isInteger(o.targetPriceCents) &&
+          o.targetPriceCents > 0
+      )
+    : [];
+  state.hustle =
+    state.hustle && typeof state.hustle === 'object'
+      ? {
+          cycleIdx: Number.isInteger(state.hustle.cycleIdx) ? state.hustle.cycleIdx : -1,
+          baseline: {
+            trades: Math.max(0, Math.round(Number(state.hustle.baseline?.trades ?? 0))),
+            claims: Math.max(0, Math.round(Number(state.hustle.baseline?.claims ?? 0))),
+            buys: Math.max(0, Math.round(Number(state.hustle.baseline?.buys ?? 0))),
+          },
+          claimedIds:
+            state.hustle.claimedIds && typeof state.hustle.claimedIds === 'object'
+              ? state.hustle.claimedIds
+              : {},
+        }
+      : { cycleIdx: -1, baseline: { trades: 0, claims: 0, buys: 0 }, claimedIds: {} };
   state.achievements = state.achievements && typeof state.achievements === 'object' ? state.achievements : {};
   state.stats = state.stats && typeof state.stats === 'object' ? state.stats : { totalTrades: 0, bestTradeProfitCents: 0, claimsCount: 0 };
   state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
@@ -108,6 +141,7 @@ export function migrateSaveState(raw) {
   }
 
   state.watchlist = [...new Set(state.watchlist.map(mapTicker))];
+  state.limitOrders = state.limitOrders.map((o) => ({ ...o, ticker: mapTicker(o.ticker) }));
 
   for (const entry of state.ledger) {
     if (entry && entry.ticker) entry.ticker = mapTicker(entry.ticker);

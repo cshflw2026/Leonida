@@ -22,8 +22,14 @@ import {
   claimPropertyIncome,
   claimAllProperties,
   getBrokerFeeBps,
+  getSetBonuses,
   getNetWorthCents,
   triggerPrestige,
+  createLimitOrder,
+  cancelLimitOrder,
+  processLimitOrders,
+  getHustleMissions,
+  claimHustleReward,
   DAY_MS,
 } from '../js/engine/economy.js';
 import {
@@ -305,4 +311,100 @@ test('layered character avatar renders valid SVG and changes with equipped gear'
   assert.notEqual(defaultSvg, luxurySvg);
 });
 
+test('collection set bonuses apply integer bps fee discount and property boosts', () => {
+  const now = 1_700_000_000_000;
+  const state = createInitialState(202, now);
+  state.cashCents = 100_000_000;
+
+  assert.equal(getSetBonuses(state).dripActive, false);
+  assert.equal(getBrokerFeeBps(state), 50);
+
+  state.equipped.outfit = 'outfit-linen-suit';
+  state.equipped.watch = 'watch-steel-diver';
+  state.equipped.jewelry = 'jewelry-cuban-link';
+
+  const b = getSetBonuses(state);
+  assert.equal(b.dripActive, true);
+  assert.equal(b.feeReductionBps, 5);
+  assert.equal(b.incomeBonusPct, 5);
+  assert.equal(getBrokerFeeBps(state), 45);
+});
+
+test('limit orders trigger buy and take-profit sell deterministically in integer cents', () => {
+  const now = 1_700_000_000_000;
+  const state = createInitialState(303, now);
+  state.market.prices.VPD = 5000;
+
+  const ordRes = createLimitOrder(
+    state,
+    { ticker: 'VPD', side: 'buy', shares: 10, targetPriceCents: 4500, condition: 'lte' },
+    now
+  );
+  assert.equal(ordRes.ok, true);
+  assert.equal(state.limitOrders.length, 1);
+
+  // Price not low enough yet -> remains pending
+  let run = processLimitOrders(state, now + 1000);
+  assert.equal(run.executed.length, 0);
+  assert.equal(state.limitOrders.length, 1);
+
+  // Price drops to 4400 -> fills Buy Limit
+  state.market.prices.VPD = 4400;
+  run = processLimitOrders(state, now + 2000);
+  assert.equal(run.executed.length, 1);
+  assert.equal(state.holdings.VPD.shares, 10);
+  assert.equal(state.limitOrders.length, 0);
+
+  // Place take-profit and cancel test
+  const tp = createLimitOrder(
+    state,
+    { ticker: 'VPD', side: 'sell', shares: 10, targetPriceCents: 6000, condition: 'gte' },
+    now + 3000
+  );
+  assert.equal(tp.ok, true);
+  state.market.prices.VPD = 6100;
+  run = processLimitOrders(state, now + 4000);
+  assert.equal(run.executed.length, 1);
+  assert.equal(state.holdings.VPD, undefined);
+
+  // Place & cancel order
+  const tmp = createLimitOrder(
+    state,
+    { ticker: 'JOH', side: 'buy', shares: 2, targetPriceCents: 1000, condition: 'lte' },
+    now + 5000
+  );
+  assert.equal(cancelLimitOrder(state, tmp.order.id).ok, true);
+  assert.equal(state.limitOrders.length, 0);
+});
+
+test('daily hustle missions track trades and grant integer reward once per cycle', () => {
+  const now = 1_700_000_000_000;
+  const state = createInitialState(404, now);
+  state.market.prices.VPD = 1000;
+  state.market.prices.JOH = 1000;
+  state.market.prices.BTP = 1000;
+
+  let missions = getHustleMissions(state);
+  assert.equal(missions.length, 3);
+  assert.equal(missions[0].completed, false);
+
+  // Complete 3 trades across 3 tickers -> satisfies both trades_cycle and diversify!
+  buyStock(state, 'VPD', 1, now);
+  buyStock(state, 'JOH', 1, now + 100);
+  buyStock(state, 'BTP', 1, now + 200);
+
+  missions = getHustleMissions(state);
+  const tradeMission = missions.find((m) => m.key === 'trades_cycle');
+  const divMission = missions.find((m) => m.key === 'diversify');
+  assert.equal(tradeMission.completed, true);
+  assert.equal(divMission.completed, true);
+
+  const cashBefore = state.cashCents;
+  const claim = claimHustleReward(state, tradeMission.id, now + 300);
+  assert.equal(claim.ok, true);
+  assert.equal(state.cashCents, cashBefore + tradeMission.rewardCents);
+
+  // Double-claim rejected
+  assert.equal(claimHustleReward(state, tradeMission.id, now + 400).ok, false);
+});
 
