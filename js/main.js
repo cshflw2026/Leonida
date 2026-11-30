@@ -41,6 +41,7 @@ import { SheetController } from './components/sheet.js';
 import { OverlayManager } from './components/overlays.js';
 import { OnboardingFlow } from './components/onboarding.js';
 import { HackModal } from './components/hackGame.js';
+import { StreetRaceModal } from './components/raceGame.js';
 
 import { BankApp } from './components/apps/bank.js';
 import { StocksApp } from './components/apps/stocks.js';
@@ -208,59 +209,46 @@ function boot() {
     return owned[0]?.id || null;
   };
 
-  let raceModal = null;
-  let raceModalPromise = null;
-  const getRaceModal = () => {
-    if (raceModal) return Promise.resolve(raceModal);
-    if (!raceModalPromise) {
-      raceModalPromise = import('./components/raceGame.js')
-        .then(({ StreetRaceModal }) => {
-          raceModal = new StreetRaceModal({
-            phoneFrameEl: shell.phoneFrame,
-            fxCanvas: fx,
-            onRunEnd: (payload) => {
-              let res;
-              if (payload.mode === 'escape') {
-                res = resolvePoliceEscape(state, payload, Date.now());
-              } else if (payload.mode === 'turf_defense') {
-                res = resolveTurfRaid(state, { won: payload.won, payEnforcers: false }, Date.now());
-              } else {
-                res = resolveStreetRun(state, payload, Date.now());
-              }
-              ctx.persist();
-              shell.updateLiveIsland(state);
-              if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
-                apps[shell.activeAppId].refresh();
-              }
-              ctx.handleProgression(res);
-              return res;
-            },
-            onReplayRequest: (trackId, vehicleId, mode) => {
-              if (mode === 'escape') {
-                ctx.startPoliceEscape(vehicleId);
-              } else if (mode === 'turf_defense' && state.turfRaid?.districtId) {
-                ctx.startTurfDefense(state.turfRaid.districtId);
-              } else {
-                ctx.startStreetRun(trackId, vehicleId);
-              }
-            },
-          });
-          return raceModal;
-        })
-        .catch((err) => {
-          raceModalPromise = null;
-          throw err;
-        });
-    }
-    return raceModalPromise;
-  };
+  const raceModal = new StreetRaceModal({
+    phoneFrameEl: shell.phoneFrame,
+    fxCanvas: fx,
+    onRunEnd: (payload) => {
+      let res;
+      if (payload.mode === 'escape') {
+        res = resolvePoliceEscape(state, payload, Date.now());
+      } else if (payload.mode === 'turf_defense') {
+        res = resolveTurfRaid(state, { won: payload.won, payEnforcers: false }, Date.now());
+      } else {
+        res = resolveStreetRun(state, payload, Date.now());
+      }
+      ctx.persist();
+      shell.updateLiveIsland(state);
+      if (shell.activeAppId && apps[shell.activeAppId]?.refresh) {
+        apps[shell.activeAppId].refresh();
+      }
+      ctx.handleProgression(res);
+      return res;
+    },
+    onReplayRequest: (trackId, vehicleId, mode) => {
+      if (mode === 'escape') {
+        ctx.startPoliceEscape(vehicleId);
+      } else if (mode === 'turf_defense' && state.turfRaid?.districtId) {
+        ctx.startTurfDefense(state.turfRaid.districtId);
+      } else {
+        ctx.startStreetRun(trackId, vehicleId);
+      }
+    },
+  });
 
   const openRaceModal = (opts) => {
-    getRaceModal()
-      .then((modal) => modal.open(opts))
-      .catch((err) => {
-        console.error('3D race engine load error:', err);
-      });
+    try {
+      raceModal.open(opts);
+      return true;
+    } catch (err) {
+      console.error('Race engine launch error:', err);
+      raceModal.close();
+      return false;
+    }
   };
 
   const ctx = {
@@ -274,10 +262,16 @@ function boot() {
     startStreetRun: (trackId, vehicleId = null) => {
       const res = startStreetRunStake(state, trackId, vehicleId, Date.now());
       if (!res.ok) return res;
-      ctx.persist();
       const vehicleItem = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
       const tuning = vehicleId ? state.vehicleTuning?.[vehicleId] || null : null;
-      openRaceModal({ track: res.track, vehicleItem, tuning, mode: 'race', lang: state.settings.lang });
+      const launched = openRaceModal({ track: res.track, vehicleItem, tuning, mode: 'race', lang: state.settings.lang });
+      if (!launched) {
+        if (res.track?.stakeCents > 0) {
+          state.cashCents += res.track.stakeCents;
+        }
+        return { ok: false, error: 'launch_failed' };
+      }
+      ctx.persist();
       return res;
     },
     startPoliceEscape: (vehicleId = null) => {

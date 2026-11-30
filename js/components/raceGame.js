@@ -362,78 +362,139 @@ export class StreetRaceModal {
 
     this.phoneFrameEl.appendChild(this.rootEl);
 
-    const stageEl = document.getElementById('race-stage');
-    const canvas = document.getElementById('race-canvas');
-    const shieldsEl = document.getElementById('race-shields');
-    const cashPill = document.getElementById('race-cash-pill');
-    const timerPill = document.getElementById('race-timer-pill');
-    const nosFill = document.getElementById('race-nos-fill');
-    const nosBtn = document.getElementById('race-nos-btn');
-    const summaryEl = document.getElementById('race-summary');
-    const popupLayer = document.getElementById('race-popup-layer');
+    const stageEl = this.rootEl.querySelector('#race-stage');
+    const canvas = this.rootEl.querySelector('#race-canvas');
+    const shieldsEl = this.rootEl.querySelector('#race-shields');
+    const cashPill = this.rootEl.querySelector('#race-cash-pill');
+    const timerPill = this.rootEl.querySelector('#race-timer-pill');
+    const nosFill = this.rootEl.querySelector('#race-nos-fill');
+    const nosBtn = this.rootEl.querySelector('#race-nos-btn');
+    const summaryEl = this.rootEl.querySelector('#race-summary');
+    const popupLayer = this.rootEl.querySelector('#race-popup-layer');
 
-    // Software WebGL detection + Three.js setup
+    // Probe software WebGL on a disposable canvas so the primary canvas context stays clean
     let isSoftwareGL = false;
-    let glCtx = null;
     try {
-      glCtx = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' }) ||
-              canvas.getContext('webgl', { antialias: true });
-      if (glCtx) {
-        const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+      const probe = document.createElement('canvas');
+      const probeGl =
+        probe.getContext('webgl2', { failIfMajorPerformanceCaveat: false }) ||
+        probe.getContext('webgl', { failIfMajorPerformanceCaveat: false });
+      if (probeGl) {
+        const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
         if (dbg) {
-          const rStr = String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+          const rStr = String(probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
           if (/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rStr)) {
             isSoftwareGL = true;
           }
         }
+        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     } catch {
       isSoftwareGL = true;
     }
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      context: glCtx || undefined,
-      antialias: !isSoftwareGL,
-      powerPreference: isSoftwareGL ? 'low-power' : 'high-performance',
-    });
-    this.renderer = renderer;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(isSoftwareGL ? 1 : Math.min(2, window.devicePixelRatio || 1));
+    let use2DFallback = false;
+    let ctx2d = null;
+    let renderer = null;
+    let scene = null;
+    let camera = null;
 
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: !isSoftwareGL,
+        powerPreference: isSoftwareGL ? 'low-power' : 'high-performance',
+        failIfMajorPerformanceCaveat: false,
+      });
+      this.renderer = renderer;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.setPixelRatio(isSoftwareGL ? 1 : Math.min(2, window.devicePixelRatio || 1));
+
+      scene = new THREE.Scene();
+      this.scene = scene;
+      scene.background = new THREE.Color(biome.sky);
+      scene.fog = new THREE.FogExp2(biome.fog, 0.017);
+
+      camera = new THREE.PerspectiveCamera(58, 360 / 460, 0.2, 130);
+      camera.position.set(0, 3.3, 6.4);
+      camera.lookAt(0, 0.8, -10);
+    } catch (err) {
+      console.warn('WebGL race renderer unavailable, using 2D neon canvas fallback:', err);
+      use2DFallback = true;
+      this.renderer = null;
+      this.scene = null;
+      renderer = null;
+      scene = null;
+      camera = null;
+      ctx2d = canvas.getContext('2d');
+    }
+
+    let stageW = 360;
+    let stageH = 460;
     const updateSize = () => {
       if (!stageEl || this.closed) return { w: 360, h: 460 };
       const r = stageEl.getBoundingClientRect();
       const w = Math.max(240, Math.round(r.width));
       const h = Math.max(240, Math.round(r.height));
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      stageW = w;
+      stageH = h;
+      if (renderer && camera) {
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      } else if (canvas) {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        if (ctx2d) ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
       return { w, h };
     };
 
-    const scene = new THREE.Scene();
-    this.scene = scene;
-    scene.background = new THREE.Color(biome.sky);
-    scene.fog = new THREE.FogExp2(biome.fog, 0.017);
-
-    const camera = new THREE.PerspectiveCamera(58, 360 / 460, 0.2, 130);
-    camera.position.set(0, 3.3, 6.4);
-    camera.lookAt(0, 0.8, -10);
-
     this.resizeHandler = () => updateSize();
     window.addEventListener('resize', this.resizeHandler);
+    if (typeof ResizeObserver !== 'undefined' && stageEl) {
+      this.resizeObserver = new ResizeObserver(() => updateSize());
+      this.resizeObserver.observe(stageEl);
+    }
     updateSize();
+
+    if (use2DFallback) {
+      this._run2DFallback({
+        ctx2d,
+        canvas,
+        getSize: () => ({ w: stageW, h: stageH }),
+        track,
+        biome,
+        profile,
+        vehicleItem,
+        mode,
+        lang,
+        trackName,
+        shieldsEl,
+        cashPill,
+        timerPill,
+        nosFill,
+        nosBtn,
+        summaryEl,
+        popupLayer,
+      });
+      return;
+    }
 
     // Environment reflection lighting
     if (!isSoftwareGL) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-      scene.environment = envRT.texture;
-      this.pmrem = pmrem;
-      this.envRT = envRT;
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+        scene.environment = envRT.texture;
+        this.pmrem = pmrem;
+        this.envRT = envRT;
+      } catch {
+        // Ignore PMREM failure on constrained mobile GPUs
+      }
     }
 
     const hemi = new THREE.HemisphereLight(biome.sunColor, '#090b16', 1.15);
@@ -628,10 +689,10 @@ export class StreetRaceModal {
       spawnPopup('NOS BOOST!', '#00e5c3');
     };
 
-    document.getElementById('race-left-btn')?.addEventListener('click', () => steer(-1));
-    document.getElementById('race-right-btn')?.addEventListener('click', () => steer(1));
+    this.rootEl.querySelector('#race-left-btn')?.addEventListener('click', () => steer(-1));
+    this.rootEl.querySelector('#race-right-btn')?.addEventListener('click', () => steer(1));
     nosBtn?.addEventListener('click', triggerNos);
-    document.getElementById('race-exit-btn')?.addEventListener('click', () => {
+    this.rootEl.querySelector('#race-exit-btn')?.addEventListener('click', () => {
       playTap();
       this.close();
     });
@@ -993,6 +1054,452 @@ export class StreetRaceModal {
     scheduleNext(frame);
   }
 
+  _run2DFallback({
+    ctx2d,
+    canvas,
+    getSize,
+    track,
+    biome,
+    profile,
+    vehicleItem,
+    mode,
+    lang,
+    trackName,
+    shieldsEl,
+    cashPill,
+    timerPill,
+    nosFill,
+    nosBtn,
+    summaryEl,
+    popupLayer,
+  }) {
+    let lane = 1;
+    let carX = 0;
+    let shields = profile.maxShield;
+    let invulnTimer = 0;
+    let nosTimer = 0;
+    let nosEnergy = 35;
+    let timeLeft = track.durationSec;
+    let cashPickedCents = 0;
+    let nearMisses = 0;
+    let roadOffset = 0;
+    let spawnCooldown = 0.42;
+    let pickupCooldown = 0.62;
+    let finished = false;
+    let shakeTimer = 0;
+    let sirenCooldown = 0;
+    const entities = [];
+
+    const spawnPopup = (text, color = '#2ee59d') => {
+      if (!popupLayer) return;
+      const el = document.createElement('div');
+      el.className = 'race-float-tag num';
+      el.style.color = color;
+      el.textContent = text;
+      popupLayer.appendChild(el);
+      setTimeout(() => el.remove(), 750);
+    };
+
+    const renderShields = () => {
+      if (!shieldsEl) return;
+      let html = '';
+      for (let i = 0; i < profile.maxShield; i++) {
+        html += `<span class="race-shield-dot ${i < shields ? 'is-on' : ''}"></span>`;
+      }
+      shieldsEl.innerHTML = html;
+    };
+    renderShields();
+
+    const updateHud = () => {
+      if (cashPill) cashPill.textContent = `+${formatMoney(cashPickedCents, lang, { compact: true })}`;
+      if (timerPill) timerPill.textContent = `${Math.max(0, timeLeft).toFixed(1)}s`;
+      if (nosFill) {
+        const dur = 2.2 * (profile.nitroMult || 1);
+        const pct = nosTimer > 0 ? nosTimer / dur : nosEnergy / 100;
+        nosFill.style.transform = `scaleX(${Math.max(0, Math.min(1, pct)).toFixed(3)})`;
+        nosFill.classList.toggle('is-active', nosTimer > 0);
+      }
+      if (nosBtn) {
+        nosBtn.disabled = finished || nosTimer > 0 || nosEnergy < 45;
+        nosBtn.textContent =
+          nosTimer > 0
+            ? '⚡ NOS!'
+            : nosEnergy >= 45
+              ? t(lang, 'assets.race.nosReady')
+              : t(lang, 'assets.race.nosBtn');
+      }
+    };
+    updateHud();
+
+    const steer = (dir) => {
+      if (finished) return;
+      const next = Math.max(0, Math.min(2, lane + dir));
+      if (next !== lane) {
+        lane = next;
+        playTap();
+        hapticLight();
+      }
+    };
+
+    const triggerNos = () => {
+      if (finished || nosTimer > 0 || nosEnergy < 45) return;
+      nosTimer = 2.2 * (profile.nitroMult || 1);
+      nosEnergy = 0;
+      playNitroBoost();
+      hapticSuccess();
+      spawnPopup('NOS BOOST!', '#00e5c3');
+    };
+
+    this.rootEl.querySelector('#race-left-btn')?.addEventListener('click', () => steer(-1));
+    this.rootEl.querySelector('#race-right-btn')?.addEventListener('click', () => steer(1));
+    nosBtn?.addEventListener('click', triggerNos);
+    this.rootEl.querySelector('#race-exit-btn')?.addEventListener('click', () => {
+      playTap();
+      this.close();
+    });
+
+    let touchStartX = null;
+    let touchStartY = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (finished) return;
+      touchStartX = e.clientX;
+      touchStartY = e.clientY;
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      if (finished || touchStartX === null) return;
+      const dx = e.clientX - touchStartX;
+      const dy = e.clientY - touchStartY;
+      touchStartX = null;
+      touchStartY = null;
+      if (Math.abs(dx) > 24) {
+        steer(dx > 0 ? 1 : -1);
+      } else if (dy < -32) {
+        triggerNos();
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        const relX = e.clientX - rect.left;
+        if (relX < rect.width * 0.45) steer(-1);
+        else if (relX > rect.width * 0.55) steer(1);
+      }
+    });
+
+    this.keyHandler = (e) => {
+      if (this.closed) return;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        steer(-1);
+      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        steer(1);
+      } else if (e.key === ' ' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        triggerNos();
+      } else if (e.key === 'Escape') {
+        this.close();
+      }
+    };
+    window.addEventListener('keydown', this.keyHandler);
+
+    playEngineRev(profile.power);
+
+    const endRun = (won) => {
+      if (finished || this.closed) return;
+      finished = true;
+      updateHud();
+
+      const result = this.onRunEnd
+        ? this.onRunEnd({
+            trackId: track.id,
+            vehicleId: vehicleItem?.id || null,
+            mode,
+            districtId: track.districtId || null,
+            won,
+            cashPickedCents,
+            nearMisses,
+          })
+        : { payoutCents: cashPickedCents, heatGain: 0, heatCleared: 0, payoutMult: profile.payoutMult };
+
+      if (won) {
+        playCoinChime();
+        hapticSuccess();
+        if (this.fx && this.rootEl) {
+          this.fx.burstAtElement(this.rootEl, ['#2ee59d', '#fbbf24', '#00e5c3'], 34);
+        }
+      } else {
+        hapticHeavy();
+      }
+
+      if (summaryEl) {
+        summaryEl.classList.remove('is-hidden');
+        const heatStatHtml =
+          mode === 'escape'
+            ? `<div><span class="text-muted">${t(lang, 'assets.race.heatClearedLabel')}</span><strong class="text-pos">-${result.heatCleared || 0}%</strong></div>`
+            : mode === 'turf_defense'
+              ? `<div><span class="text-muted">${t(lang, 'assets.race.turfLabel')}</span><strong class="${won ? 'text-pos' : 'text-neg'}">${won ? t(lang, 'assets.race.turfDefended') : t(lang, 'assets.race.turfLost')}</strong></div>`
+              : `<div><span class="text-muted">${t(lang, 'assets.race.heatLabel')}</span><strong class="text-neg">+${result.heatGain || 0}%</strong></div>`;
+
+        const showRetry = mode === 'race' || (mode === 'escape' && !won && (result.heat || 0) > 0);
+        summaryEl.innerHTML = `
+          <div class="glass-card-raised race-summary-card ${won ? 'is-win' : 'is-bust'}">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:${won ? 'var(--positive)' : 'var(--negative)'}">
+              ${trackName.toUpperCase()}
+            </div>
+            <h2 style="margin:0;font-size:var(--text-xl)">${t(lang, won ? 'assets.race.winTitle' : 'assets.race.bustTitle')}</h2>
+            <div class="big-num ${result.payoutCents > 0 ? 'text-pos' : 'text-muted'}" style="font-size:var(--text-2xl)">
+              +${formatMoney(result.payoutCents || 0, lang)}
+            </div>
+            <div class="race-summary-stats num">
+              <div><span class="text-muted">${t(lang, 'assets.race.nearMissLabel')}</span><strong>${nearMisses}</strong></div>
+              <div><span class="text-muted">${t(lang, 'assets.showroom.multLabel', { mult: profile.payoutMult.toFixed(2) })}</span><strong>x${profile.payoutMult.toFixed(2)}</strong></div>
+              ${heatStatHtml}
+            </div>
+            <div class="${showRetry ? 'metric-grid-2' : ''}" style="width:100%;margin-top:var(--sp-1)">
+              ${showRetry ? `<button type="button" class="btn btn-ghost tactile" id="race-retry-btn">${t(lang, 'assets.race.retryBtn')}</button>` : ''}
+              <button type="button" class="btn btn-primary tactile" style="width:100%" id="race-collect-btn">${t(lang, 'assets.race.collectBtn')}</button>
+            </div>
+          </div>
+        `;
+        summaryEl.querySelector('#race-collect-btn')?.addEventListener('click', () => {
+          playTap();
+          this.close();
+        });
+        summaryEl.querySelector('#race-retry-btn')?.addEventListener('click', () => {
+          playTap();
+          if (this.onReplayRequest) {
+            this.onReplayRequest(track.id, vehicleItem?.id || null, mode);
+          } else {
+            this.close();
+          }
+        });
+      }
+    };
+
+    let lastTs = performance.now();
+    const frame = (now) => {
+      if (this.closed) return;
+      const dt = Math.min(0.05, Math.max(0.005, (now - lastTs) / 1000));
+      lastTs = now;
+
+      if (!finished) {
+        timeLeft -= dt;
+        if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+        if (nosTimer > 0) nosTimer = Math.max(0, nosTimer - dt);
+        if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
+        if (sirenCooldown > 0) sirenCooldown = Math.max(0, sirenCooldown - dt);
+
+        const speedMult = (nosTimer > 0 ? 1.62 : 1.0) * (track.trafficSpeed || 1.0);
+        roadOffset = (roadOffset + 260 * speedMult * dt) % 64;
+
+        const targetLaneX = lane - 1;
+        carX += (targetLaneX - carX) * Math.min(1, dt * 13 * profile.handling);
+
+        spawnCooldown -= dt * speedMult;
+        if (spawnCooldown <= 0) {
+          spawnCooldown = 0.5 + Math.random() * 0.42;
+          const l1 = Math.floor(Math.random() * 3);
+          const isCop = mode === 'escape' ? Math.random() < 0.82 : Math.random() < 0.72;
+          entities.push({ kind: isCop ? 'cop' : 'cone', lane: l1, y: -0.1, passedNearMiss: false });
+          if (isCop && sirenCooldown <= 0) {
+            sirenCooldown = 3.2;
+            playPoliceSirenBlip();
+          }
+        }
+
+        pickupCooldown -= dt * speedMult;
+        if (pickupCooldown <= 0) {
+          pickupCooldown = 0.68 + Math.random() * 0.55;
+          const pLane = Math.floor(Math.random() * 3);
+          const blocked = entities.some((en) => en.y < 0.25 && en.lane === pLane);
+          if (!blocked) {
+            const kind = Math.random() < 0.24 && nosEnergy < 90 ? 'nos' : 'cash';
+            entities.push({ kind, lane: pLane, y: -0.1, passedNearMiss: false });
+          }
+        }
+
+        for (let i = entities.length - 1; i >= 0; i--) {
+          const en = entities[i];
+          const entSpeed = en.kind === 'cop' ? 0.62 * speedMult : 0.52 * speedMult;
+          en.y += entSpeed * dt;
+
+          const laneDiff = Math.abs((en.lane - 1) - carX);
+          if ((en.kind === 'cop' || en.kind === 'cone') && !en.passedNearMiss && en.y > 0.72 && en.y < 0.9) {
+            if (laneDiff > 0.65 && laneDiff < 1.35) {
+              en.passedNearMiss = true;
+              nearMisses++;
+              nosEnergy = Math.min(100, nosEnergy + 28);
+              spawnPopup('NEAR MISS!', '#fbbf24');
+            }
+          }
+
+          if (laneDiff < 0.42 && Math.abs(en.y - 0.82) < 0.085) {
+            if (en.kind === 'cash') {
+              const val = Math.round(track.cashPickupUnitCents * (nosTimer > 0 ? 2 : 1));
+              cashPickedCents += val;
+              playCoinChime();
+              hapticLight();
+              spawnPopup(`+${formatMoney(val, lang, { compact: true })}`, '#2ee59d');
+              entities.splice(i, 1);
+              continue;
+            } else if (en.kind === 'nos') {
+              nosEnergy = Math.min(100, nosEnergy + 48);
+              playTap();
+              hapticLight();
+              spawnPopup('+NOS', '#00e5c3');
+              entities.splice(i, 1);
+              continue;
+            } else if (nosTimer > 0) {
+              entities.splice(i, 1);
+              continue;
+            } else if (invulnTimer <= 0) {
+              shields--;
+              invulnTimer = 1.1;
+              shakeTimer = 0.3;
+              playCrashHit();
+              hapticHeavy();
+              renderShields();
+              entities.splice(i, 1);
+              if (shields <= 0) endRun(false);
+              continue;
+            }
+          }
+
+          if (en.y > 1.12) entities.splice(i, 1);
+        }
+
+        if (!finished && timeLeft <= 0) endRun(true);
+        updateHud();
+      }
+
+      if (ctx2d) {
+        const { w, h } = getSize();
+        const shakeX = shakeTimer > 0 ? (Math.random() - 0.5) * 10 : 0;
+        ctx2d.save();
+        ctx2d.fillStyle = biome.sky;
+        ctx2d.fillRect(0, 0, w, h);
+
+        const horizonY = h * 0.22;
+        const sunGrad = ctx2d.createRadialGradient(w / 2, horizonY, 4, w / 2, horizonY, w * 0.38);
+        sunGrad.addColorStop(0, biome.sunColor);
+        sunGrad.addColorStop(1, 'transparent');
+        ctx2d.fillStyle = sunGrad;
+        ctx2d.fillRect(0, 0, w, horizonY + 40);
+
+        const roadTopW = w * 0.28;
+        const roadBotW = w * 0.88;
+        const roadLeftTop = (w - roadTopW) / 2 + shakeX;
+        const roadLeftBot = (w - roadBotW) / 2 + shakeX;
+
+        ctx2d.beginPath();
+        ctx2d.moveTo(roadLeftTop, horizonY);
+        ctx2d.lineTo(roadLeftTop + roadTopW, horizonY);
+        ctx2d.lineTo(roadLeftBot + roadBotW, h);
+        ctx2d.lineTo(roadLeftBot, h);
+        ctx2d.closePath();
+        ctx2d.fillStyle = biome.roadBase;
+        ctx2d.fill();
+
+        ctx2d.lineWidth = 3;
+        ctx2d.strokeStyle = biome.railLeft;
+        ctx2d.beginPath();
+        ctx2d.moveTo(roadLeftTop, horizonY);
+        ctx2d.lineTo(roadLeftBot, h);
+        ctx2d.stroke();
+
+        ctx2d.strokeStyle = biome.railRight;
+        ctx2d.beginPath();
+        ctx2d.moveTo(roadLeftTop + roadTopW, horizonY);
+        ctx2d.lineTo(roadLeftBot + roadBotW, h);
+        ctx2d.stroke();
+
+        ctx2d.strokeStyle = 'rgba(248, 250, 252, 0.32)';
+        ctx2d.setLineDash([18, 18]);
+        ctx2d.lineDashOffset = -roadOffset;
+        for (const frac of [1 / 3, 2 / 3]) {
+          ctx2d.beginPath();
+          ctx2d.moveTo(roadLeftTop + roadTopW * frac, horizonY);
+          ctx2d.lineTo(roadLeftBot + roadBotW * frac, h);
+          ctx2d.stroke();
+        }
+        ctx2d.setLineDash([]);
+
+        const project = (laneNorm, yNorm) => {
+          const t = Math.max(0, Math.min(1.2, yNorm));
+          const py = horizonY + (h - horizonY) * t;
+          const rw = roadTopW + (roadBotW - roadTopW) * t;
+          const px = w / 2 + shakeX + (laneNorm * rw) / 3;
+          const scale = 0.35 + 0.85 * t;
+          return { px, py, scale };
+        };
+
+        for (const en of entities) {
+          if (en.y < 0) continue;
+          const { px, py, scale } = project(en.lane - 1, en.y);
+          const ew = 44 * scale;
+          const eh = 34 * scale;
+          if (en.kind === 'cash') {
+            ctx2d.fillStyle = '#2ee59d';
+            ctx2d.beginPath();
+            ctx2d.arc(px, py, 14 * scale, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.fillStyle = '#062c22';
+            ctx2d.font = `bold ${Math.max(10, Math.round(14 * scale))}px sans-serif`;
+            ctx2d.textAlign = 'center';
+            ctx2d.textBaseline = 'middle';
+            ctx2d.fillText('$', px, py);
+          } else if (en.kind === 'nos') {
+            ctx2d.fillStyle = '#00e5c3';
+            ctx2d.fillRect(px - 9 * scale, py - 15 * scale, 18 * scale, 30 * scale);
+          } else if (en.kind === 'cone') {
+            ctx2d.fillStyle = '#fb923c';
+            ctx2d.beginPath();
+            ctx2d.moveTo(px, py - 18 * scale);
+            ctx2d.lineTo(px + 14 * scale, py + 12 * scale);
+            ctx2d.lineTo(px - 14 * scale, py + 12 * scale);
+            ctx2d.closePath();
+            ctx2d.fill();
+          } else {
+            ctx2d.fillStyle = '#0f172a';
+            ctx2d.fillRect(px - ew / 2, py - eh / 2, ew, eh);
+            ctx2d.fillStyle = '#f8fafc';
+            ctx2d.fillRect(px - ew * 0.36, py - eh * 0.36, ew * 0.72, eh * 0.38);
+            const flash = Math.floor(now / 120) % 2 === 0;
+            ctx2d.fillStyle = flash ? '#ef4444' : '#3b82f6';
+            ctx2d.fillRect(px - ew * 0.32, py - eh * 0.54, ew * 0.28, eh * 0.14);
+            ctx2d.fillStyle = flash ? '#3b82f6' : '#ef4444';
+            ctx2d.fillRect(px + ew * 0.04, py - eh * 0.54, ew * 0.28, eh * 0.14);
+          }
+        }
+
+        if (!(invulnTimer > 0 && Math.floor(now / 70) % 2 === 0)) {
+          const { px, py } = project(carX, 0.82);
+          const [c1, c2] = profile.colors || ['#ff4d8d', '#00e5c3'];
+          if (profile.underglow || nosTimer > 0) {
+            ctx2d.fillStyle = nosTimer > 0 ? 'rgba(0,229,195,0.45)' : `${profile.underglow}66`;
+            ctx2d.beginPath();
+            ctx2d.ellipse(px, py + 10, 36, 16, 0, 0, Math.PI * 2);
+            ctx2d.fill();
+          }
+          ctx2d.fillStyle = c1;
+          ctx2d.fillRect(px - 26, py - 24, 52, 44);
+          ctx2d.fillStyle = c2;
+          ctx2d.fillRect(px - 20, py - 20, 40, 12);
+          ctx2d.fillStyle = '#0b1020';
+          ctx2d.fillRect(px - 17, py - 8, 34, 16);
+          ctx2d.fillStyle = '#ff3b5c';
+          ctx2d.fillRect(px - 22, py + 14, 14, 5);
+          ctx2d.fillRect(px + 8, py + 14, 14, 5);
+        }
+        ctx2d.restore();
+      }
+
+      if (!finished) {
+        this.rafId = requestAnimationFrame(frame);
+      }
+    };
+
+    this.rafId = requestAnimationFrame(frame);
+  }
+
   close() {
     this.closed = true;
     if (this.rafId !== null) {
@@ -1010,6 +1517,10 @@ export class StreetRaceModal {
     if (this.resizeHandler) {
       window.removeEventListener('resize', this.resizeHandler);
       this.resizeHandler = null;
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
     }
     if (this.scene) {
       disposeGroup(this.scene);

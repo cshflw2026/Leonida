@@ -31,7 +31,14 @@ export default defineConfig(() => {
             const srcFile = path.resolve(__dirname, f);
             const dstFile = path.resolve(distDir, f);
             if (fs.existsSync(distDir) && fs.existsSync(srcFile)) {
-              fs.copyFileSync(srcFile, dstFile);
+              if (f === 'sw.js') {
+                const swContent = fs
+                  .readFileSync(srcFile, 'utf8')
+                  .replace('__SW_VERSION__', Date.now().toString(36));
+                fs.writeFileSync(dstFile, swContent);
+              } else {
+                fs.copyFileSync(srcFile, dstFile);
+              }
             }
           }
         },
