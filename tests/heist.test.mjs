@@ -674,3 +674,97 @@ test('H10: on-foot heist stages run in first-person with look deltas, camera-rel
   }
 });
 
+import { EscapeStage } from '../js/heist/stages/escapeStage.js';
+
+test('H11: AAA FPS spring recoil, ADS zoom, grounded ragdoll travel, and continuous escape steering', () => {
+  const cam = new HeistCamera();
+  cam.setReducedMotion(true);
+  const fx = new ParticlePool(64);
+  const run = createHeistRunState({
+    contract: HEIST_CONTRACTS[0],
+    difficulty: 'standard',
+    approach: 'tactical',
+    crewIds: [],
+    weaponId: 'carbine',
+  });
+
+  // 1. Spring recoil recovers cleanly without permanent pitch climb
+  const shoot = new ShootoutStage({
+    contract: HEIST_CONTRACTS[0],
+    run,
+    lang: 'hr',
+    camera: cam,
+    particles: fx,
+    music: null,
+    aimAssist: false,
+  });
+  const basePitch = 0.02;
+  shoot.player.pitch = basePitch;
+  shoot._tryFire(false);
+  assert.equal(shoot.player.recoilPitch > 0.01, true, 'Firing kicks temporary visual recoilPitch');
+  const idleInput = {
+    getMoveVector: () => ({ x: 0, z: 0 }),
+    consumeLookDelta: () => ({ dx: 0, dy: 0 }),
+    isAds: () => false,
+    isFiring: () => false,
+    aimActive: false,
+  };
+  for (let i = 0; i < 30; i++) shoot.update(1 / 60, idleInput);
+  assert.equal(shoot.player.recoilPitch < 0.005, true, 'Visual recoilPitch springs back smoothly to rest');
+  assert.equal(Math.abs(shoot.player.pitch - basePitch) < 0.02, true, 'Permanent player.pitch does not drift excessively');
+
+  // 2. ADS mode interpolates adsFrac and zooms camera FOV below 55 deg
+  const adsInput = {
+    ...idleInput,
+    isAds: () => true,
+  };
+  for (let i = 0; i < 30; i++) shoot.update(1 / 60, adsInput);
+  assert.equal(shoot.player.adsFrac > 0.8, true, 'ADS blends adsFrac cleanly toward 1.0');
+  assert.equal(cam.fov < (55 * Math.PI) / 180, true, 'ADS zooms camera FOV below 55 degrees');
+
+  // 3. Lethal hit spawns grounded ragdoll that settles within < 3.5m of spawn origin
+  const enemy = shoot.enemies.find((e) => e.alive && !ENEMY_ARCHETYPES[e.archetypeId]?.isBoss);
+  const spawnX = enemy.x;
+  const spawnZ = enemy.z;
+  shoot._damageEnemy(enemy, 999, { x: spawnX, y: 1.2, z: spawnZ }, 0, 0.35, -5.0, false);
+  const body = shoot.ragdolls.bodies[0];
+  assert.equal(body.active, true);
+  for (let i = 0; i < 150; i++) shoot.ragdolls.step(1 / 60, shoot.covers, 16);
+  const pelvisX = body.pos[JOINT.PELVIS * 3];
+  const pelvisZ = body.pos[JOINT.PELVIS * 3 + 2];
+  assert.equal(Math.hypot(pelvisX - spawnX, pelvisZ - spawnZ) < 3.5, true, 'Ragdoll crumples realistically instead of flying away');
+
+  // 4. EscapeStage continuous analog steering (left strictly decreases carX, right strictly increases carX)
+  const esc = new EscapeStage({
+    contract: HEIST_CONTRACTS[0],
+    run,
+    lang: 'hr',
+    camera: cam,
+    particles: fx,
+    music: null,
+  });
+  const leftInput = {
+    getMoveVector: () => ({ x: 0, z: 0 }),
+    consumeLookDelta: () => ({ dx: 0, dy: 0 }),
+    isSteerLeft: () => true,
+    isSteerRight: () => false,
+    isFiring: () => false,
+    aimActive: false,
+  };
+  for (let i = 0; i < 24; i++) esc.update(1 / 60, leftInput);
+  assert.equal(esc.carX < -0.5, true, 'Holding Left steers carX smoothly negative (left)');
+  assert.equal(esc.carYaw > Math.PI, true, 'Left steer angles car chassis left');
+
+  const rightInput = {
+    ...leftInput,
+    isSteerLeft: () => false,
+    isSteerRight: () => true,
+  };
+  for (let i = 0; i < 48; i++) esc.update(1 / 60, rightInput);
+  assert.equal(esc.carX > 0.5, true, 'Holding Right steers carX smoothly positive (right)');
+  assert.equal(esc.carYaw < Math.PI, true, 'Right steer angles car chassis right');
+  assert.equal(esc.getHudState().showSteerBtns, true);
+  assert.equal(esc.getHudState().hideMoveStick, true);
+});
+
+

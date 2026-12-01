@@ -45,6 +45,8 @@ export class EscapeStage {
 
     this.lane = 1;
     this.carX = 0;
+    this.carLatVel = 0;
+    this.carYaw = Math.PI;
     this.carRoll = 0;
     this.carPitch = 0;
     this.steerAngle = 0;
@@ -54,6 +56,7 @@ export class EscapeStage {
     this.invulnTimer = 0;
     this.nitroEnergy = 55;
     this.nitroTimer = 0;
+    this.brakeTimer = 0;
     this.baseSpeed = (22 + profile.speed * 0.14) * speedMult;
     this.timeLeft = contract.escapeDurationSec || 18;
     this.roadOffset = 0;
@@ -69,7 +72,6 @@ export class EscapeStage {
     this.spawnTimer = 0.55;
     this.cashTimer = 0.9;
     this.sirenTimer = 1.2;
-    this.laneCooldown = 0;
 
     this.music?.setIntensity(2);
     this.camera.snapTo(0, 4.4, 8.8, 0, 1.1, -10, 60);
@@ -80,19 +82,22 @@ export class EscapeStage {
     if (action === 'primary' && this.nitroEnergy >= 35 && this.nitroTimer <= 0) {
       this.nitroEnergy = Math.max(0, this.nitroEnergy - 35);
       this.nitroTimer = 2.0 * (this.profile.nitroMult || 1.0);
+      this.brakeTimer = 0;
       playNitroBoost();
       hapticSuccess();
       this.camera.addTrauma(0.25);
     } else if (action === 'special') {
-      this.lane = (this.lane + 1) % 3;
+      // Tactical handbrake pulse slows momentarily for precision gaps and builds a bit of boost
+      this.brakeTimer = 0.42;
+      this.nitroEnergy = Math.min(100, this.nitroEnergy + 8);
       hapticLight();
     }
   }
 
   onTapAim(nx) {
     if (this.completed || this.failed) return;
-    if (nx < -0.15) this.lane = Math.max(0, this.lane - 1);
-    else if (nx > 0.15) this.lane = Math.min(2, this.lane + 1);
+    if (nx < -0.12) this.carLatVel = -7.5;
+    else if (nx > 0.12) this.carLatVel = 7.5;
     hapticLight();
   }
 
@@ -101,18 +106,11 @@ export class EscapeStage {
     this.timeSec += dt;
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
-    if (this.laneCooldown > 0) this.laneCooldown = Math.max(0, this.laneCooldown - dt);
+    if (this.brakeTimer > 0) this.brakeTimer = Math.max(0, this.brakeTimer - dt);
 
     const mv = input.getMoveVector();
-    if (this.laneCooldown <= 0 && Math.abs(mv.x) > 0.45) {
-      if (mv.x < 0 && this.lane > 0) {
-        this.lane--;
-        this.laneCooldown = 0.22;
-      } else if (mv.x > 0 && this.lane < 2) {
-        this.lane++;
-        this.laneCooldown = 0.22;
-      }
-    }
+    const look = input.consumeLookDelta ? input.consumeLookDelta() : { dx: 0, dy: 0 };
+    const steerBtn = (input.isSteerLeft?.() ? -1 : 0) + (input.isSteerRight?.() ? 1 : 0);
 
     if (this.nitroTimer > 0) {
       this.nitroTimer = Math.max(0, this.nitroTimer - dt);
@@ -120,20 +118,33 @@ export class EscapeStage {
       this.nitroEnergy = Math.min(100, this.nitroEnergy + dt * 11);
     }
 
-    const speed = this.baseSpeed * (this.nitroTimer > 0 ? 1.48 : 1.0);
+    const speedMult = this.nitroTimer > 0 ? 1.48 : (this.brakeTimer > 0 ? 0.65 : 1.0);
+    const speed = this.baseSpeed * speedMult;
     this.roadOffset = (this.roadOffset + speed * dt) % 16;
     this.roadTexScroll = (this.roadTexScroll + speed * dt * 0.12) % 1;
     this.waterScroll = (this.waterScroll + speed * dt * 0.03) % 1;
     this.wheelSpin += speed * dt * 1.8;
 
-    const targetX = LANES[this.lane];
+    // Continuous analog steering: Left input strictly decreases carX (-X), Right strictly increases carX (+X)
     const prevX = this.carX;
-    this.carX += (targetX - this.carX) * Math.min(1, dt * 13);
-    const latVel = (this.carX - prevX) / Math.max(0.001, dt);
-    this.carRoll = clamp(-latVel * 0.015, -0.22, 0.22);
-    this.steerAngle = clamp(-latVel * 0.035, -0.35, 0.35);
-    this.carPitch = this.nitroTimer > 0 ? -0.05 : 0;
-    if (Math.abs(latVel) > 5.0 && Math.random() < 0.45) {
+    const steerCmd = clamp(mv.x + steerBtn, -1, 1);
+    const maxLatSpeed = this.nitroTimer > 0 ? 11.4 : 9.6;
+    const targetLatVel = steerCmd * maxLatSpeed;
+    const latRate = Math.abs(steerCmd) > 0.05 ? 16 : 12;
+    this.carLatVel += (targetLatVel - this.carLatVel) * Math.min(1, dt * latRate);
+    const swipeDx = clamp(look.dx * 0.026, -0.9, 0.9);
+    this.carX = clamp(this.carX + this.carLatVel * dt + swipeDx, -3.85, 3.85);
+    if ((this.carX <= -3.84 && this.carLatVel < 0) || (this.carX >= 3.84 && this.carLatVel > 0)) {
+      this.carLatVel = 0;
+    }
+    this.lane = Math.round(clamp(this.carX / 3.2 + 1, 0, 2));
+
+    const latVel = clamp((this.carX - prevX) / Math.max(0.001, dt), -14, 14);
+    this.carYaw = Math.PI - clamp(latVel * 0.032, -0.24, 0.24);
+    this.steerAngle = clamp(-latVel * 0.038, -0.36, 0.36);
+    this.carRoll = clamp(latVel * 0.015, -0.2, 0.2);
+    this.carPitch = this.nitroTimer > 0 ? -0.05 : (this.brakeTimer > 0 ? 0.035 : 0);
+    if (Math.abs(latVel) > 5.2 && Math.random() < 0.45) {
       this.particles.spawnSmoke(this.carX, 0.14, 1.35, '#cbd5e1', 1, { speed: 1.4, size: 0.32, life: 0.38 });
     }
 
@@ -250,7 +261,7 @@ export class EscapeStage {
   }
 
   renderShadowCasters(renderer) {
-    drawVehicleShadow(renderer, { x: this.carX, z: 0, yaw: Math.PI });
+    drawVehicleShadow(renderer, { x: this.carX, z: 0, yaw: this.carYaw });
     for (const e of this.entities) {
       if (e.z < -26 || e.z > 8) continue;
       const ex = LANES[e.lane];
@@ -306,7 +317,7 @@ export class EscapeStage {
       color: '#252b3b', roughness: 0.85, tex: 'concrete',
     });
 
-    // Concrete Highway Side Parapets + Steel Guardrails
+    // Concrete Highway Side Parapets + Galvanized Steel Guardrails
     for (let side = -1; side <= 1; side += 2) {
       renderer.drawMesh('box', {
         x: side * 5.95, y: 0.45, z: -28,
@@ -316,9 +327,8 @@ export class EscapeStage {
       renderer.drawMesh('box', {
         x: side * 5.7, y: 0.88, z: -28,
         sx: 0.14, sy: 0.14, sz: 90,
-        color: side < 0 ? pal.primary : pal.secondary,
-        emissive: side < 0 ? pal.primary : pal.secondary,
-        emissiveMult: 0.7, roughness: 0.2, metallic: 0.8,
+        color: '#64748b', emissive: '#fbbf24', emissiveMult: 0.14,
+        roughness: 0.3, metallic: 0.82,
       });
     }
 
@@ -457,11 +467,11 @@ export class EscapeStage {
       }
     }
 
-    // Player Getaway Sports Car (rotated PI to face forward -Z highway direction!)
+    // Player Getaway Sports Car (rotated PI + steer yaw to face forward -Z highway direction!)
     const blink = this.invulnTimer > 0 && Math.floor(this.timeSec * 16) % 2 === 0;
     if (!blink) {
       drawVehicle3D(renderer, {
-        x: this.carX, z: 0, yaw: Math.PI,
+        x: this.carX, z: 0, yaw: this.carYaw,
         roll: this.carRoll, pitch: this.carPitch,
         wheelSpin: -this.wheelSpin, steerAngle: this.steerAngle,
         bodyColor: this.carColor,
@@ -497,9 +507,15 @@ export class EscapeStage {
       topMetricLabel: 'NITRO',
       topMetricPct: Math.round(this.nitroEnergy),
       primaryLabel: this.nitroTimer > 0 ? 'NITRO!' : 'NITRO',
-      specialLabel: 'DODGE',
+      specialLabel: t(this.lang, 'heists.hud.brakeBtn'),
       specialDisabled: false,
+      showSteerBtns: true,
+      hideMoveStick: true,
+      enableTapAim: true,
+      showFireBtn: false,
+      showAdsBtn: false,
       showAimStick: false,
+      showLookStick: false,
       showWeaponBar: false,
       alertDanger: this.shields <= 1,
     };

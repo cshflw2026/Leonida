@@ -24,8 +24,11 @@ import {
   createFacadeTexture,
   createFloorCanvasTexture,
   createHazardBarrelTexture,
+  createKevlarTexture,
+  createMarbleTexture,
   createMetalCanvasTexture,
   createWaterTexture,
+  createWoodTexture,
 } from './meshes.js';
 import {
   hexToRgbNorm,
@@ -38,7 +41,7 @@ import {
 } from './math.js';
 
 const MAX_POINT_LIGHTS = 6;
-const SHADOW_RES = 1024;
+const SHADOW_RES = 1536;
 
 const SKY_VERT = `
   attribute vec2 aQuad;
@@ -97,34 +100,34 @@ const SKY_FRAG = `
     );
     float h = clamp(dir.y, -0.35, 1.0);
 
-    // Rich Vice-dusk sky gradient: horizon glow -> twilight coral-magenta -> deep indigo zenith
-    vec3 horizonCol = mix(uFogColor, vec3(0.55, 0.20, 0.38), 0.62);
-    vec3 midSky = vec3(0.08, 0.07, 0.22);
-    vec3 zenith = vec3(0.015, 0.025, 0.08);
+    // Coastal golden-hour twilight sky gradient: warm amber horizon -> natural cobalt -> clear dusk zenith
+    vec3 horizonCol = mix(uFogColor, vec3(0.68, 0.42, 0.28), 0.56);
+    vec3 midSky = vec3(0.08, 0.14, 0.28);
+    vec3 zenith = vec3(0.02, 0.04, 0.10);
 
     vec3 col = mix(horizonCol, midSky, smoothstep(0.0, 0.30, max(0.0, h)));
     col = mix(col, zenith, smoothstep(0.26, 0.85, max(0.0, h)));
 
     if (h < 0.0) {
-      col = mix(horizonCol, uFogColor * 0.65, smoothstep(0.0, -0.25, h));
+      col = mix(horizonCol, uFogColor * 0.72, smoothstep(0.0, -0.25, h));
     }
 
-    // Sunset orb + wide atmospheric scattering on -Z horizon
+    // Golden-hour sun disc + atmospheric Rayleigh haze on -Z horizon
     vec3 sunDir = normalize(vec3(-0.34, 0.14, -0.93));
     float sunDot = max(dot(dir, sunDir), 0.0);
-    col += vec3(1.0, 0.48, 0.38) * pow(sunDot, 7.0) * 0.45;
-    col += vec3(1.0, 0.34, 0.58) * pow(sunDot, 2.5) * 0.16;
-    col += vec3(1.0, 0.88, 0.72) * smoothstep(0.9965, 0.9992, sunDot) * 1.1;
+    col += vec3(1.0, 0.66, 0.38) * pow(sunDot, 7.0) * 0.42;
+    col += vec3(0.95, 0.54, 0.34) * pow(sunDot, 2.5) * 0.14;
+    col += vec3(1.0, 0.92, 0.78) * smoothstep(0.9965, 0.9992, sunDot) * 1.1;
 
-    // Volumetric-look dusk cloud layers drifting softly above horizon
+    // Soft coastal dusk clouds illuminated by low golden sun
     if (h > 0.02) {
       vec2 cloudUv = dir.xz / (h + 0.16) * 0.9 + vec2(uTime * 0.008, uTime * 0.004);
       float c = fbm(cloudUv * 2.1);
       float density = smoothstep(0.42, 0.78, c) * smoothstep(0.02, 0.16, h) * (1.0 - smoothstep(0.45, 0.9, h));
-      vec3 cloudDark = vec3(0.11, 0.08, 0.22);
-      vec3 cloudLit = mix(vec3(0.75, 0.32, 0.52), vec3(1.0, 0.62, 0.44), pow(sunDot, 3.0));
+      vec3 cloudDark = vec3(0.11, 0.14, 0.22);
+      vec3 cloudLit = mix(vec3(0.66, 0.52, 0.46), vec3(1.0, 0.74, 0.48), pow(sunDot, 3.0));
       vec3 cloudCol = mix(cloudDark, cloudLit, 0.42 + 0.58 * pow(sunDot, 1.5));
-      col = mix(col, cloudCol, density * 0.72);
+      col = mix(col, cloudCol, density * 0.7);
     }
 
     // Subtle stars high above clouds
@@ -231,7 +234,7 @@ const LIT_FRAG = `
     if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99 || depth >= 0.99) {
       return 1.0;
     }
-    float bias = max(0.0036 * (1.0 - max(dot(N, L), 0.0)), 0.0014);
+    float bias = max(0.0028 * (1.0 - max(dot(N, L), 0.0)), 0.0012);
     float lit = 0.0;
     for (int x = -1; x <= 1; x++) {
       for (int y = -1; y <= 1; y++) {
@@ -266,11 +269,11 @@ const LIT_FRAG = `
 
   vec3 sampleSkyEnv(vec3 R, vec3 fogCol) {
     float skyFac = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 baseEnv = mix(vec3(0.06, 0.05, 0.13), mix(fogCol * 1.1, vec3(0.45, 0.22, 0.48), 0.55), skyFac);
+    vec3 baseEnv = mix(vec3(0.07, 0.08, 0.11), mix(fogCol * 1.05, vec3(0.28, 0.36, 0.52), 0.55), skyFac);
     vec3 sunDir = normalize(vec3(-0.34, 0.14, -0.93));
     float sunRef = max(dot(normalize(R), sunDir), 0.0);
-    baseEnv += vec3(1.0, 0.58, 0.42) * pow(sunRef, 16.0) * 0.65;
-    baseEnv += vec3(0.0, 0.85, 0.78) * pow(max(dot(normalize(R), normalize(vec3(0.5, 0.25, -0.7))), 0.0), 8.0) * 0.2;
+    baseEnv += vec3(1.0, 0.76, 0.48) * pow(sunRef, 16.0) * 0.62;
+    baseEnv += vec3(0.45, 0.68, 0.92) * pow(max(dot(normalize(R), normalize(vec3(0.5, 0.25, -0.7))), 0.0), 8.0) * 0.18;
     return baseEnv;
   }
 
@@ -327,17 +330,18 @@ const LIT_FRAG = `
     vec3 envCol = sampleSkyEnv(R, uFogColor);
     float envStrength = (1.0 - rough) * (0.34 + uMetallic * 0.55) * (0.3 + fresnel * 0.7);
 
-    // Hemisphere ambient
+    // Hemisphere ambient with natural ground-contact AO
     float hemi = 0.5 + 0.5 * N.y;
-    vec3 ambient = mix(vec3(0.09, 0.07, 0.16), vec3(0.28, 0.22, 0.39), hemi);
+    float groundAo = vNorm.y > 0.9 ? 1.0 : mix(0.66, 1.0, smoothstep(0.0, 0.42, max(0.0, vWorldPos.y)));
+    vec3 ambient = mix(vec3(0.08, 0.09, 0.13), vec3(0.26, 0.29, 0.36), hemi) * groundAo;
 
     vec3 diffWeight = albedo * (1.0 - uMetallic * 0.62);
     vec3 lit = diffWeight * (
       ambient +
-      diff1 * vec3(1.08, 0.90, 0.82) * 0.94 * shadow +
-      diff2 * vec3(0.24, 0.80, 0.94) * 0.44
+      diff1 * vec3(1.10, 0.96, 0.84) * 0.96 * shadow +
+      diff2 * vec3(0.45, 0.62, 0.88) * 0.36
     );
-    lit += specTint * spec1 * vec3(1.08, 0.86, 0.76) * shadow;
+    lit += specTint * spec1 * vec3(1.08, 0.94, 0.80) * shadow;
     lit += envCol * envStrength * mix(vec3(1.0), albedo, uMetallic);
 
     // Dynamic point lights (muzzle flash, sirens, explosions, lasers, headlights)
@@ -358,9 +362,9 @@ const LIT_FRAG = `
       }
     }
 
-    // Subtle rim silhouette separation
-    vec3 rimCol = mix(vec3(1.0, 0.34, 0.58), vec3(0.0, 0.88, 0.78), clamp(N.x * 0.5 + 0.5, 0.0, 1.0));
-    lit += rimCol * pow(1.0 - ndotv, 3.6) * (0.12 + (1.0 - rough) * 0.14);
+    // Subtle natural sunset/sky rim silhouette separation
+    vec3 rimCol = mix(vec3(0.95, 0.72, 0.55), vec3(0.55, 0.72, 0.95), clamp(N.x * 0.5 + 0.5, 0.0, 1.0));
+    lit += rimCol * pow(1.0 - ndotv, 3.8) * (0.09 + (1.0 - rough) * 0.12);
     lit += uEmissive;
 
     // Distance atmospheric fog
@@ -651,6 +655,9 @@ export class HeistWebGLRenderer {
         barrel: this._uploadTexture(createHazardBarrelTexture(), true),
         facade: this._uploadTexture(createFacadeTexture('#ff4d8d', '#00e5c3'), true),
         water: this._uploadTexture(createWaterTexture(), true),
+        wood: this._uploadTexture(createWoodTexture(), true),
+        marble: this._uploadTexture(createMarbleTexture(), true),
+        kevlar: this._uploadTexture(createKevlarTexture(), true),
       };
       this.floorTex = this.texMap.floor;
       this.metalTex = this.texMap.metal;

@@ -5,10 +5,10 @@ export const RAGDOLL_FIXED_DT = 1 / 60;
 export const RAGDOLL_MAX_SUBSTEPS = 4;
 export const RAGDOLL_POOL_SIZE = 12;
 export const RAGDOLL_SOLVER_ITERATIONS = 5;
-export const RAGDOLL_MAX_SPEED = 24.0;
-export const RAGDOLL_GRAVITY = -21.5;
-export const RAGDOLL_SLEEP_SPEED_THRESHOLD = 0.24;
-export const RAGDOLL_SLEEP_DURATION_SEC = 0.45;
+export const RAGDOLL_MAX_SPEED = 11.5;
+export const RAGDOLL_GRAVITY = -23.5;
+export const RAGDOLL_SLEEP_SPEED_THRESHOLD = 0.36;
+export const RAGDOLL_SLEEP_DURATION_SEC = 0.38;
 
 // 16 anatomical joints
 export const JOINT = Object.freeze({
@@ -118,8 +118,8 @@ export function createRagdollBody(slotIdx) {
     sleepTimer: 0,
     age: 0,
     fadeAlpha: 1,
-    color: '#ff4d8d',
-    accent: '#00e5c3',
+    color: '#1b2840',
+    accent: '#64748b',
     scale: 1,
     // Flat Float64Arrays for zero allocation in hot solver
     pos: new Float64Array(JOINT_COUNT * 3),
@@ -129,7 +129,7 @@ export function createRagdollBody(slotIdx) {
   };
 }
 
-export function initRagdollPose(body, x, y, z, yaw = 0, scale = 1, color = '#ff4d8d', accent = '#00e5c3') {
+export function initRagdollPose(body, x, y, z, yaw = 0, scale = 1, color = '#1b2840', accent = '#64748b') {
   body.active = true;
   body.sleeping = false;
   body.sleepTimer = 0;
@@ -165,7 +165,7 @@ export function initRagdollPose(body, x, y, z, yaw = 0, scale = 1, color = '#ff4
   }
 }
 
-export function applyPointImpulse(body, point, impulseVec, radius = 0.85) {
+export function applyPointImpulse(body, point, impulseVec, radius = 0.72) {
   if (!body || !body.active) return;
   body.sleeping = false;
   body.sleepTimer = 0;
@@ -178,8 +178,8 @@ export function applyPointImpulse(body, point, impulseVec, radius = 0.85) {
     const dy = body.pos[idx + 1] - point.y;
     const dz = body.pos[idx + 2] - point.z;
     const d2 = dx * dx + dy * dy + dz * dz;
-    const w = d2 <= r2 ? 1.0 - (d2 / r2) * 0.65 : Math.max(0.08, 0.35 / (1 + d2));
-    // Verlet impulse modifies prev pos opposite to velocity * dt
+    // Tight localized impulse so hit limb/torso snaps realistically while feet remain grounded
+    const w = d2 <= r2 ? (1.0 - d2 / r2) * 0.92 : 0.06 / (1 + d2 * 2.5);
     const vx = clampSpeed((impulseVec.x * w) * dtScale);
     const vy = clampSpeed((impulseVec.y * w) * dtScale);
     const vz = clampSpeed((impulseVec.z * w) * dtScale);
@@ -189,7 +189,7 @@ export function applyPointImpulse(body, point, impulseVec, radius = 0.85) {
   }
 }
 
-export function applyBlastImpulse(body, origin, peakImpulse = 16, blastRadius = 7.5) {
+export function applyBlastImpulse(body, origin, peakImpulse = 10.5, blastRadius = 6.5) {
   if (!body || !body.active) return;
   const cx = body.pos[JOINT.PELVIS * 3];
   const cy = body.pos[JOINT.PELVIS * 3 + 1];
@@ -202,7 +202,7 @@ export function applyBlastImpulse(body, origin, peakImpulse = 16, blastRadius = 
 
   body.sleeping = false;
   body.sleepTimer = 0;
-  const falloff = Math.pow(1 - dist / blastRadius, 1.4);
+  const falloff = Math.pow(1 - dist / blastRadius, 1.65);
   const nx = dist > 0.001 ? dx / dist : 0;
   const nz = dist > 0.001 ? dz / dist : 1;
 
@@ -210,7 +210,7 @@ export function applyBlastImpulse(body, origin, peakImpulse = 16, blastRadius = 
     const idx = i * 3;
     const mag = peakImpulse * falloff * RAGDOLL_FIXED_DT;
     body.prev[idx] -= clampSpeed(nx * mag);
-    body.prev[idx + 1] -= clampSpeed((0.55 + Math.abs(dy) * 0.1) * mag);
+    body.prev[idx + 1] -= clampSpeed((0.38 + Math.abs(dy) * 0.08) * mag);
     body.prev[idx + 2] -= clampSpeed(nz * mag);
   }
 }
@@ -265,7 +265,7 @@ export function stepRagdollBody(body, dt, colliders = [], boundsHalfExtent = 26)
 
   const pos = body.pos;
   const prev = body.prev;
-  const damping = 0.985;
+  const damping = 0.96;
   const gravStep = RAGDOLL_GRAVITY * dt * dt;
 
   // 1. Verlet integration
@@ -347,9 +347,9 @@ export function stepRagdollBody(body, dt, colliders = [], boundsHalfExtent = 26)
 
       if (pos[idx + 1] < r) {
         pos[idx + 1] = r;
-        // Ground friction
-        pos[idx] = prev[idx] + (pos[idx] - prev[idx]) * 0.78;
-        pos[idx + 2] = prev[idx + 2] + (pos[idx + 2] - prev[idx + 2]) * 0.78;
+        // Ground asphalt friction prevents bodies sliding far after impact
+        pos[idx] = prev[idx] + (pos[idx] - prev[idx]) * 0.56;
+        pos[idx + 2] = prev[idx + 2] + (pos[idx + 2] - prev[idx + 2]) * 0.56;
       }
 
       if (pos[idx] < -boundsHalfExtent + r) pos[idx] = -boundsHalfExtent + r;
@@ -446,7 +446,7 @@ export class RagdollPool {
     return n;
   }
 
-  spawn({ x, y = 0, z, yaw = 0, scale = 1, color = '#ff4d8d', accent = '#00e5c3', hitPoint = null, impulse = null }) {
+  spawn({ x, y = 0, z, yaw = 0, scale = 1, color = '#1b2840', accent = '#64748b', hitPoint = null, impulse = null }) {
     let target = null;
     for (let i = 0; i < this.bodies.length; i++) {
       if (!this.bodies[i].active) {
@@ -468,13 +468,13 @@ export class RagdollPool {
     }
     initRagdollPose(target, x, y, z, yaw, scale, color, accent);
     if (hitPoint && impulse) {
-      applyPointImpulse(target, hitPoint, impulse, 0.95);
+      applyPointImpulse(target, hitPoint, impulse, 0.75);
     }
     this.totalSpawned++;
     return target;
   }
 
-  applyBlast(origin, peakImpulse = 16, blastRadius = 7.5) {
+  applyBlast(origin, peakImpulse = 10.5, blastRadius = 6.5) {
     for (let i = 0; i < this.bodies.length; i++) {
       if (this.bodies[i].active) {
         applyBlastImpulse(this.bodies[i], origin, peakImpulse, blastRadius);

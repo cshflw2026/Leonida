@@ -194,13 +194,15 @@ export class InfiltrationStage {
     if (this.completed) return null;
     this.timeSec += dt;
 
-    // First-person look from touch/mouse drag or right look stick
+    // Progressive FPS look sensitivity from touch/mouse drag or look stick
     const look = input.consumeLookDelta ? input.consumeLookDelta() : { dx: 0, dy: 0 };
-    this.player.yaw -= look.dx * 0.0052;
-    this.player.pitch = clamp(this.player.pitch - look.dy * 0.0042, -0.52, 0.52);
+    const sensX = 0.0034 + Math.min(0.0024, Math.abs(look.dx) * 0.00009);
+    const sensY = 0.0028 + Math.min(0.0019, Math.abs(look.dy) * 0.00008);
+    this.player.yaw -= look.dx * sensX;
+    this.player.pitch = clamp(this.player.pitch - look.dy * sensY, -0.52, 0.52);
     if (input.aimActive) {
-      this.player.yaw -= (input.aimX || 0) * 2.4 * dt;
-      this.player.pitch = clamp(this.player.pitch - (input.aimZ || 0) * 1.6 * dt, -0.52, 0.52);
+      this.player.yaw -= (input.aimX || 0) * 2.2 * dt;
+      this.player.pitch = clamp(this.player.pitch - (input.aimZ || 0) * 1.5 * dt, -0.52, 0.52);
     }
 
     // Camera-relative first-person movement
@@ -410,7 +412,7 @@ export class InfiltrationStage {
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: 0.5,
       sx: 25, sy: 1, sz: 27,
-      color: '#e2e8f0', tex: 'floor', texTile: 1.0, roughness: 0.16, metallic: 0.12,
+      color: '#ece6da', tex: 'marble', texTile: 2.2, roughness: 0.14, metallic: 0.08,
     });
     drawNeonSkylineRing(renderer, pal, 32);
 
@@ -518,42 +520,40 @@ export class InfiltrationStage {
     drawPalmTree3D(renderer, -9.8, 11.2, 0.95, this.timeSec);
     drawPalmTree3D(renderer, 9.8, 11.2, 0.95, this.timeSec + 1.5);
 
-    // Marble Architectural Columns & Reception Counter
+    // Architectural Travertine Columns & Mahogany Reception Counter
     for (const p of this.pillars) {
       if (p.isColumn) {
-        // Plinth + fluted shaft + capital
         renderer.drawMesh('box', {
           x: p.x, y: 0.22, z: p.z,
           sx: p.halfW * 2.15, sy: 0.44, sz: p.halfD * 2.15,
-          color: '#1e2436', roughness: 0.35, metallic: 0.5, tex: 'metal',
+          color: '#2d2926', roughness: 0.35, metallic: 0.25, tex: 'marble',
         });
         renderer.drawMesh('cyl', {
           x: p.x, y: p.height * 0.5, z: p.z,
           sx: p.halfW * 1.85, sy: p.height, sz: p.halfD * 1.85,
-          color: '#333d57', roughness: 0.24, metallic: 0.45, tex: 'metal',
-          emissive: pal.secondary, emissiveMult: 0.05,
+          color: '#e2d9c8', roughness: 0.28, metallic: 0.1, tex: 'marble',
         });
         renderer.drawMesh('box', {
           x: p.x, y: p.height - 0.15, z: p.z,
           sx: p.halfW * 2.1, sy: 0.3, sz: p.halfD * 2.1,
-          color: '#1e2436', roughness: 0.35, metallic: 0.6,
+          color: '#2d2926', roughness: 0.35, metallic: 0.35,
         });
       } else {
-        // Marble Bank Reception Counter + Bulletproof Teller Glass, Brass Grilles & Desk Monitors
+        // Mahogany Bank Reception Counter + Marble Top + Bulletproof Teller Glass & Brass Grilles
         renderer.drawMesh('box', {
           x: p.x, y: 0.56, z: p.z,
           sx: p.halfW * 2, sy: 1.12, sz: p.halfD * 2,
-          color: '#252c44', roughness: 0.28, metallic: 0.4, tex: 'metal',
+          color: '#b07850', roughness: 0.34, metallic: 0.08, tex: 'wood',
         });
         renderer.drawMesh('box', {
           x: p.x, y: 1.16, z: p.z,
           sx: p.halfW * 2.1, sy: 0.1, sz: p.halfD * 2.12,
-          color: '#cbd5e1', roughness: 0.15, metallic: 0.3,
+          color: '#ebe4d8', roughness: 0.14, metallic: 0.12, tex: 'marble',
         });
         renderer.drawMesh('box', {
           x: p.x, y: 0.62, z: p.z + p.halfD + 0.02,
-          sx: p.halfW * 1.6, sy: 0.08, sz: 0.04,
-          color: pal.secondary, emissive: pal.secondary, emissiveMult: 0.75,
+          sx: p.halfW * 1.6, sy: 0.06, sz: 0.04,
+          color: '#d97706', roughness: 0.22, metallic: 0.9,
         });
         // Teller security glass partition & brass dividers
         renderer.drawMesh('box', {
@@ -742,6 +742,9 @@ export class InfiltrationStage {
       specialDisabled: this.decoysLeft <= 0,
       showAimStick: false,
       showLookStick: true,
+      enableTapAim: false,
+      showFireBtn: false,
+      showAdsBtn: false,
       showCrosshair: true,
       crosshairLocked: nearGuard || nearTerm,
       showWeaponBar: false,

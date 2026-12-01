@@ -172,14 +172,22 @@ export function drawCharacter3D(
       color: '#be123c', roughness: 0.55,
     });
   } else if (!isCiv) {
-    // Realistic Kevlar Tactical Plate Carrier Vest
+    // Realistic Kevlar Tactical Plate Carrier Vest & Side Holster
     renderer.drawMesh('box', {
       x: x + rotX(0, 0.02 * scale, sinY, cosY),
       y: torsoY + 0.03 * scale,
       z: z + rotZ(0, 0.02 * scale, sinY, cosY),
       rx: flinchLean - recoil * 0.08, ry: yaw,
       sx: 0.44 * scale, sy: 0.38 * scale, sz: 0.33 * scale,
-      color: '#181e30', roughness: 0.44, metallic: 0.25, tex: 'metal',
+      color: '#1b2029', roughness: 0.52, metallic: 0.16, tex: 'kevlar',
+    });
+    renderer.drawMesh('box', {
+      x: x + rotX(0.22 * scale, -0.02 * scale, sinY, cosY),
+      y: pelvisY - 0.03 * scale,
+      z: z + rotZ(0.22 * scale, -0.02 * scale, sinY, cosY),
+      ry: yaw,
+      sx: 0.075 * scale, sy: 0.18 * scale, sz: 0.12 * scale,
+      color: '#0d1016', roughness: 0.55, metallic: 0.25,
     });
     if (isPolice) {
       // Metallic gold/silver police badge on left chest
@@ -283,20 +291,22 @@ export function drawCharacter3D(
       sx: 0.125 * scale, sy: 0.44 * scale, sz: 0.125 * scale,
       color: sleeveColor, roughness: 0.65,
     });
-    // Hands on grip & forend
+    // Tactical gloved hands on grip & forend
+    const handCol = isCiv ? skin : '#181c24';
+    const handRough = isCiv ? 0.56 : 0.62;
     renderer.drawMesh('sphere', {
       x: x + rotX(0.16 * scale, 0.39 * scale - kickBack, sinY, cosY),
       y: torsoY + 0.07 * scale,
       z: z + rotZ(0.16 * scale, 0.39 * scale - kickBack, sinY, cosY),
       sx: 0.095 * scale, sy: 0.095 * scale, sz: 0.095 * scale,
-      color: skin, roughness: 0.56,
+      color: handCol, roughness: handRough,
     });
     renderer.drawMesh('sphere', {
       x: x + rotX(0.1 * scale, 0.52 * scale - kickBack, sinY, cosY),
       y: torsoY + 0.07 * scale,
       z: z + rotZ(0.1 * scale, 0.52 * scale - kickBack, sinY, cosY),
       sx: 0.09 * scale, sy: 0.09 * scale, sz: 0.09 * scale,
-      color: skin, roughness: 0.56,
+      color: handCol, roughness: handRough,
     });
   }
 
@@ -580,20 +590,23 @@ export function drawRagdoll3D(renderer, body) {
     renderer.drawMesh(isTorso ? 'torso' : 'limb', {
       model: segMat,
       color: isTorso ? body.color : '#1b2134',
+      tex: isTorso ? 'kevlar' : null,
       emissive: body.accent,
-      emissiveMult: body.sleeping ? 0.02 : 0.08,
-      roughness: isTorso ? 0.5 : 0.72,
-      metallic: isTorso ? 0.2 : 0.06,
+      emissiveMult: body.sleeping ? 0.01 : 0.05,
+      roughness: isTorso ? 0.52 : 0.72,
+      metallic: isTorso ? 0.18 : 0.06,
       alpha: body.fadeAlpha,
     });
   }
 
-  // Smooth joint caps + skin hands
+  // Smooth joint caps, tactical belt, boots & skin hands (using exact L_WRIST / R_WRIST)
   const jointCaps = [
     [JOINT.L_SHOULDER, 0.14, '#181e2f'], [JOINT.R_SHOULDER, 0.14, '#181e2f'],
     [JOINT.L_ELBOW, 0.11, '#181e2f'], [JOINT.R_ELBOW, 0.11, '#181e2f'],
     [JOINT.L_KNEE, 0.13, '#181e2f'], [JOINT.R_KNEE, 0.13, '#181e2f'],
-    [JOINT.L_HAND, 0.095, '#c99374'], [JOINT.R_HAND, 0.095, '#c99374'],
+    [JOINT.L_WRIST, 0.092, '#c99374'], [JOINT.R_WRIST, 0.092, '#c99374'],
+    [JOINT.L_ANKLE, 0.11, '#0d1016'], [JOINT.R_ANKLE, 0.11, '#0d1016'],
+    [JOINT.PELVIS, 0.17, '#11151d'],
     [JOINT.CHEST, 0.2, body.color],
   ];
   for (let k = 0; k < jointCaps.length; k++) {
@@ -604,8 +617,8 @@ export function drawRagdoll3D(renderer, body) {
       x: pos[o], y: pos[o + 1], z: pos[o + 2],
       sx: sz, sy: sz, sz,
       color: col,
-      roughness: col === '#c99374' ? 0.56 : 0.45,
-      metallic: col === '#c99374' ? 0.02 : 0.25,
+      roughness: col === '#c99374' ? 0.56 : 0.48,
+      metallic: col === '#c99374' ? 0.02 : 0.22,
       alpha: body.fadeAlpha,
     });
   }
@@ -666,6 +679,7 @@ export function drawVehicle3D(
     isPolice = false,
     isCivilian = false,
     isApc = false,
+    openDoors = false,
     sirenPhase = 0,
     scale = 1.0,
   }
@@ -677,7 +691,7 @@ export function drawVehicle3D(
 
   renderer.drawShadowBlob(x, z, w * 1.32, 0.42);
 
-  // 4 Wheels (Rubber Torus Tire + Alloy Rim)
+  // 4 Wheels (Rubber Torus Tire + Brake Rotor + Alloy Rim)
   const wheelY = (isApc ? 0.48 : 0.34) * scale;
   const wheelS = (isApc ? 1.18 : 0.88) * scale;
   const trackX = w * 0.46;
@@ -702,6 +716,13 @@ export function drawVehicle3D(
       sx: wheelS * 0.85, sy: wheelS, sz: wheelS,
       color: '#10131c', roughness: 0.85, metallic: 0.05,
     });
+    // Steel brake disc rotor behind spokes
+    renderer.drawMesh('cyl', {
+      x: wx, y: y + wheelY, z: wz,
+      ry: wYaw, rz: Math.PI * 0.5,
+      sx: wheelS * 0.42, sy: 0.14 * scale, sz: wheelS * 0.42,
+      color: '#475569', roughness: 0.32, metallic: 0.88,
+    });
     // Alloy wheel rim
     renderer.drawMesh('cyl', {
       x: wx, y: y + wheelY, z: wz,
@@ -709,7 +730,7 @@ export function drawVehicle3D(
       sx: wheelS * 0.54, sy: 0.2 * scale, sz: wheelS * 0.54,
       color: '#cbd5e1', roughness: 0.2, metallic: 0.92,
       emissive: isPolice ? '#38bdf8' : (isCivilian ? '#000000' : glowColor),
-      emissiveMult: isCivilian ? 0 : 0.08,
+      emissiveMult: isCivilian ? 0 : 0.05,
     });
   }
 
@@ -798,6 +819,24 @@ export function drawVehicle3D(
         sx: w * 0.56, sy: 0.26 * scale, sz: 0.14 * scale,
         color: '#1e293b', roughness: 0.35, metallic: 0.85,
       });
+      // Optional swung-open front pursuit doors used as tactical blockade cover
+      if (openDoors) {
+        for (let side = -1; side <= 1; side += 2) {
+          const dAng = yaw - side * 0.9;
+          const doorX = x + rotX(side * (w * 0.5 + 0.34 * scale), d * 0.06, sinY, cosY);
+          const doorZ = z + rotZ(side * (w * 0.5 + 0.34 * scale), d * 0.06, sinY, cosY);
+          renderer.drawMesh('box', {
+            x: doorX, y: y + 0.56 * scale, z: doorZ, ry: dAng,
+            sx: 0.08 * scale, sy: 0.54 * scale, sz: 0.96 * scale,
+            color: '#f1f5f9', roughness: 0.22, metallic: 0.35,
+          });
+          renderer.drawMesh('box', {
+            x: doorX, y: y + 0.96 * scale, z: doorZ, ry: dAng,
+            sx: 0.06 * scale, sy: 0.28 * scale, sz: 0.82 * scale,
+            color: '#0f172a', roughness: 0.1, metallic: 0.88, alpha: 0.72,
+          });
+        }
+      }
     }
     // Rear GT Wing Spoiler & Chrome Dual Exhaust Tips (player sports getaway car only)
     if (!isPolice && !isCivilian) {
@@ -872,11 +911,19 @@ export function drawVehicle3D(
     });
   }
 
-  // Police flashing red/blue lightbar
+  // Police flashing red/blue lightbar with chrome mounting rail
   if (isPolice) {
     const flash = Math.sin(sirenPhase * 15) > 0;
     const barY = y + (isApc ? 1.92 : 1.16) * scale;
     const barZ = isApc ? 0.35 * scale : -d * 0.05;
+    renderer.drawMesh('box', {
+      x: x + rotX(0, barZ, sinY, cosY),
+      y: barY - 0.055 * scale,
+      z: z + rotZ(0, barZ, sinY, cosY),
+      ry: yaw,
+      sx: 1.06 * scale, sy: 0.04 * scale, sz: 0.24 * scale,
+      color: '#cbd5e1', roughness: 0.2, metallic: 0.92,
+    });
     renderer.drawMesh('box', {
       x: x + rotX(-0.34 * scale, barZ, sinY, cosY),
       y: barY,
@@ -1351,6 +1398,7 @@ export function drawFirstPersonViewmodel3D(
     moveAmt = 0,
     recoil = 0,
     reloadFrac = 0,
+    adsFrac = 0,
     timeSec = 0,
     flashHit = 0,
   }
@@ -1370,20 +1418,22 @@ export function drawFirstPersonViewmodel3D(
   const uy = cp;
   const uz = -cy * sp;
 
-  // Motion bob, idle breathing sway, recoil kick, and reload tilt
-  const idleSwayX = Math.sin(timeSec * 1.9) * 0.004;
-  const idleSwayY = Math.cos(timeSec * 2.5) * 0.004;
-  const walkBobX = Math.cos(walkPhase) * 0.013 * moveAmt;
-  const walkBobY = Math.abs(Math.sin(walkPhase)) * -0.014 * moveAmt;
+  // Motion bob, idle breathing sway, recoil kick, reload tilt & smooth ADS centering
+  const swayDamp = 1 - 0.8 * adsFrac;
+  const idleSwayX = Math.sin(timeSec * 1.9) * 0.004 * swayDamp;
+  const idleSwayY = Math.cos(timeSec * 2.5) * 0.004 * swayDamp;
+  const walkBobX = Math.cos(walkPhase) * 0.013 * moveAmt * swayDamp;
+  const walkBobY = Math.abs(Math.sin(walkPhase)) * -0.014 * moveAmt * swayDamp;
   const reloadWave = reloadFrac > 0 ? Math.sin(reloadFrac * Math.PI) : 0;
-  const recBack = recoil * 0.065;
-  const recUp = recoil * 0.022;
-  const tiltUp = recoil * 0.24 - reloadWave * 0.52;
+  const recBack = recoil * (0.065 - adsFrac * 0.025);
+  const recUp = recoil * (0.022 - adsFrac * 0.01);
+  const tiltUp = recoil * (0.24 - adsFrac * 0.12) - reloadWave * 0.52;
   const dropY = -reloadWave * 0.14;
 
-  const anchorR = 0.108 + idleSwayX + walkBobX;
-  const anchorU = -0.155 + idleSwayY + walkBobY + recUp + dropY;
-  const anchorF = 0.44 - recBack;
+  const adsTargetU = weaponId === 'pistol' ? -0.048 : -0.064;
+  const anchorR = 0.108 * (1 - adsFrac) + idleSwayX + walkBobX;
+  const anchorU = -0.155 + (adsTargetU - -0.155) * adsFrac + idleSwayY + walkBobY + recUp + dropY;
+  const anchorF = 0.44 - 0.08 * adsFrac - recBack;
 
   const cosT = Math.cos(tiltUp);
   const sinT = Math.sin(tiltUp);
@@ -1653,17 +1703,46 @@ export function drawFirstPersonViewmodel3D(
       sx: 0.032, sy: isSmg ? 0.14 : 0.115, sz: 0.052,
       color: '#111622', roughness: 0.42, metallic: 0.6,
     });
-    // Holographic Reflex Sight or Sniper Scope + Illuminated Reticle Dot
+    // Reflex Holographic Sight (frame pillars, tinted glass lens, reticle dot) or Sniper Scope
     renderer.drawMesh('box', {
-      x: wpX(0, 0.064, 0.01), y: wpY(0, 0.064, 0.01), z: wpZ(0, 0.064, 0.01),
+      x: wpX(0, 0.052, 0.01), y: wpY(0, 0.052, 0.01), z: wpZ(0, 0.052, 0.01),
       rx: boxRx, ry: yaw,
-      sx: isSniper ? 0.042 : 0.044, sy: 0.036, sz: isSniper ? 0.16 : 0.065,
-      color: '#0f172a', roughness: 0.2, metallic: 0.9,
+      sx: 0.044, sy: 0.012, sz: isSniper ? 0.16 : 0.065,
+      color: '#0f172a', roughness: 0.22, metallic: 0.9,
     });
+    if (isSniper) {
+      renderer.drawMesh('cyl', {
+        x: wpX(0, 0.072, 0.01), y: wpY(0, 0.072, 0.01), z: wpZ(0, 0.072, 0.01),
+        rx: cylRx, ry: yaw,
+        sx: 0.04, sy: 0.16, sz: 0.04,
+        color: '#0f172a', roughness: 0.2, metallic: 0.9,
+      });
+    } else {
+      for (let sd = -1; sd <= 1; sd += 2) {
+        renderer.drawMesh('box', {
+          x: wpX(sd * 0.019, 0.069, 0.015), y: wpY(sd * 0.019, 0.069, 0.015), z: wpZ(sd * 0.019, 0.069, 0.015),
+          rx: boxRx, ry: yaw,
+          sx: 0.005, sy: 0.028, sz: 0.048,
+          color: '#1e293b', roughness: 0.25, metallic: 0.9,
+        });
+      }
+      renderer.drawMesh('box', {
+        x: wpX(0, 0.083, 0.015), y: wpY(0, 0.083, 0.015), z: wpZ(0, 0.083, 0.015),
+        rx: boxRx, ry: yaw,
+        sx: 0.044, sy: 0.005, sz: 0.048,
+        color: '#1e293b', roughness: 0.25, metallic: 0.9,
+      });
+      renderer.drawMesh('box', {
+        x: wpX(0, 0.069, 0.015), y: wpY(0, 0.069, 0.015), z: wpZ(0, 0.069, 0.015),
+        rx: boxRx, ry: yaw,
+        sx: 0.034, sy: 0.022, sz: 0.004,
+        color: '#38bdf8', emissive: '#38bdf8', emissiveMult: 0.15, alpha: 0.22,
+      });
+    }
     renderer.drawMesh('sphere', {
-      x: wpX(0, 0.065, 0.025), y: wpY(0, 0.065, 0.025), z: wpZ(0, 0.065, 0.025),
-      sx: 0.012, sy: 0.012, sz: 0.012,
-      color: accentColor, emissive: accentColor, emissiveMult: 1.7,
+      x: wpX(0, 0.068, 0.02), y: wpY(0, 0.068, 0.02), z: wpZ(0, 0.068, 0.02),
+      sx: 0.006, sy: 0.006, sz: 0.006,
+      color: accentColor, emissive: accentColor, emissiveMult: 1.9,
     });
   }
 
@@ -1678,7 +1757,7 @@ export function drawFirstPersonViewmodel3D(
     });
   }
 
-  // Right Forearm & Hand gripping receiver/pistol grip (seamlessly anchored via mat4FromSegment)
+  // Right Forearm & Tactical Gloved Hand gripping receiver/pistol grip
   const rElbX = vpX(0.24, -0.34, 0.11);
   const rElbY = vpY(0.24, -0.34, 0.11);
   const rElbZ = vpZ(0.24, -0.34, 0.11);
@@ -1690,10 +1769,10 @@ export function drawFirstPersonViewmodel3D(
   renderer.drawMesh('sphere', {
     x: rGripX, y: rGripY, z: rGripZ,
     sx: 0.058, sy: 0.052, sz: 0.068,
-    color: skinColor, roughness: 0.54,
+    color: '#111827', roughness: 0.62,
   });
 
-  // Left Support Forearm & Hand (for two-handed firearms & drill; hacking already draws left hand on tablet)
+  // Left Support Forearm & Tactical Gloved Hand
   if (weaponId !== 'hacking') {
     const lTargetR = weaponId === 'pistol' ? -0.008 : weaponId === 'drill' ? -0.085 : -0.014;
     const lTargetU = weaponId === 'pistol' ? -0.062 : weaponId === 'drill' ? -0.018 : -0.015;
@@ -1718,7 +1797,7 @@ export function drawFirstPersonViewmodel3D(
     renderer.drawMesh('sphere', {
       x: lGripX, y: lGripY, z: lGripZ,
       sx: 0.056, sy: 0.05, sz: 0.066,
-      color: skinColor, roughness: 0.54,
+      color: '#111827', roughness: 0.62,
     });
   }
 }

@@ -137,15 +137,27 @@ export class HeistModal {
         </div>
 
         <div class="heist-controls" id="heist-controls">
-          <div class="heist-stick" id="heist-move-stick" aria-label="Move">
-            <div class="heist-stick-knob" id="heist-move-knob"></div>
+          <div class="heist-left-cluster">
+            <div class="heist-stick" id="heist-move-stick" aria-label="Move">
+              <div class="heist-stick-knob" id="heist-move-knob"></div>
+            </div>
+            <div class="heist-steer-pair is-hidden" id="heist-steer-pair">
+              <button type="button" class="btn btn-ghost heist-steer-btn" id="heist-steer-l" aria-label="Steer Left">${t(lang, 'heists.hud.steerL')}</button>
+              <button type="button" class="btn btn-ghost heist-steer-btn" id="heist-steer-r" aria-label="Steer Right">${t(lang, 'heists.hud.steerR')}</button>
+            </div>
           </div>
           <div class="heist-action-col">
             <button type="button" class="btn btn-primary tactile heist-act-btn" id="heist-primary-btn"></button>
             <button type="button" class="btn btn-ghost tactile heist-act-btn" id="heist-special-btn"></button>
           </div>
-          <div class="heist-stick is-aim" id="heist-aim-stick" aria-label="Aim & Fire">
-            <div class="heist-stick-knob" id="heist-aim-knob"></div>
+          <div class="heist-right-cluster">
+            <div class="heist-combat-cluster is-hidden" id="heist-combat-cluster">
+              <button type="button" class="heist-ads-btn is-hidden" id="heist-ads-btn">${t(lang, 'heists.hud.adsBtn')}</button>
+              <button type="button" class="heist-fire-btn is-hidden" id="heist-fire-btn">${t(lang, 'heists.hud.fireBtn')}</button>
+            </div>
+            <div class="heist-stick is-aim is-hidden" id="heist-aim-stick" aria-label="Aim & Fire">
+              <div class="heist-stick-knob" id="heist-aim-knob"></div>
+            </div>
           </div>
         </div>
 
@@ -182,8 +194,15 @@ export class HeistModal {
       tcEyebrow: this.rootEl.querySelector('#heist-tc-eyebrow'),
       tcTitle: this.rootEl.querySelector('#heist-tc-title'),
       tcSub: this.rootEl.querySelector('#heist-tc-sub'),
+      moveStick: this.rootEl.querySelector('#heist-move-stick'),
+      steerPair: this.rootEl.querySelector('#heist-steer-pair'),
+      steerLBtn: this.rootEl.querySelector('#heist-steer-l'),
+      steerRBtn: this.rootEl.querySelector('#heist-steer-r'),
       primaryBtn: this.rootEl.querySelector('#heist-primary-btn'),
       specialBtn: this.rootEl.querySelector('#heist-special-btn'),
+      combatCluster: this.rootEl.querySelector('#heist-combat-cluster'),
+      fireBtn: this.rootEl.querySelector('#heist-fire-btn'),
+      adsBtn: this.rootEl.querySelector('#heist-ads-btn'),
       aimStick: this.rootEl.querySelector('#heist-aim-stick'),
       pausePanel: this.rootEl.querySelector('#heist-pause-panel'),
       payoutPanel: this.rootEl.querySelector('#heist-payout-panel'),
@@ -228,10 +247,14 @@ export class HeistModal {
 
     this.input = new HeistInputController({
       stageEl,
-      moveStickEl: this.rootEl.querySelector('#heist-move-stick'),
+      moveStickEl: this.dom.moveStick,
       moveKnobEl: this.rootEl.querySelector('#heist-move-knob'),
       aimStickEl: this.dom.aimStick,
       aimKnobEl: this.rootEl.querySelector('#heist-aim-knob'),
+      fireBtnEl: this.dom.fireBtn,
+      adsBtnEl: this.dom.adsBtn,
+      steerLeftBtnEl: this.dom.steerLBtn,
+      steerRightBtnEl: this.dom.steerRBtn,
       onAction: (act) => this.activeStage?.onAction?.(act),
       onTapAim: (nx, ny) => this.activeStage?.onTapAim?.(nx, ny),
       onPause: () => {
@@ -246,17 +269,26 @@ export class HeistModal {
       hapticLight();
       this.togglePause(true);
     });
-    this.dom.primaryBtn?.addEventListener('click', () => {
+    // Use pointerdown with preventDefault/stopPropagation so multi-touch actions (Frag while strafing, Cover, Reload, Swap) fire reliably
+    this.dom.primaryBtn?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const act = this.activeStage?.getHudState?.().primaryAction || 'primary';
       this.activeStage?.onAction?.(act);
     });
-    this.dom.specialBtn?.addEventListener('click', () => {
+    this.dom.specialBtn?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       this.activeStage?.onAction?.('special');
     });
-    this.dom.weaponBtn?.addEventListener('click', () => {
+    this.dom.weaponBtn?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       this.activeStage?.onAction?.('cycle_weapon');
     });
-    this.dom.reloadBtn?.addEventListener('click', () => {
+    this.dom.reloadBtn?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       this.activeStage?.onAction?.('reload');
     });
 
@@ -423,6 +455,7 @@ export class HeistModal {
     if (!tr.ok) return;
 
     this.particles.reset();
+    this.input?.resetTransient?.();
 
     if (stageName === HEIST_STAGES.INFILTRATION) {
       this.activeStage = new InfiltrationStage({
@@ -469,6 +502,7 @@ export class HeistModal {
   _syncHud() {
     if (!this.activeStage) return;
     const h = this.activeStage.getHudState();
+    this.input?.setTapToAimEnabled?.(Boolean(h.enableTapAim));
     if (this.dom.stagePill) this.dom.stagePill.textContent = h.stageLabel;
     if (this.dom.objective) this.dom.objective.textContent = h.objectiveText;
     if (this.dom.metricLabel) this.dom.metricLabel.textContent = h.topMetricLabel;
@@ -481,6 +515,13 @@ export class HeistModal {
       this.dom.specialBtn.textContent = h.specialLabel;
       this.dom.specialBtn.disabled = Boolean(h.specialDisabled);
     }
+    this.dom.moveStick?.classList.toggle('is-hidden', Boolean(h.hideMoveStick));
+    this.dom.steerPair?.classList.toggle('is-hidden', !h.showSteerBtns);
+    const hasCombatBtns = Boolean(h.showFireBtn || h.showAdsBtn);
+    this.dom.combatCluster?.classList.toggle('is-hidden', !hasCombatBtns);
+    this.dom.fireBtn?.classList.toggle('is-hidden', !h.showFireBtn);
+    this.dom.adsBtn?.classList.toggle('is-hidden', !h.showAdsBtn);
+    this.dom.adsBtn?.classList.toggle('is-active', Boolean(h.adsActive));
     if (this.dom.aimStick) {
       this.dom.aimStick.classList.toggle('is-hidden', !(h.showAimStick || h.showLookStick));
       this.dom.aimStick.classList.toggle('is-aim', Boolean(h.showAimStick));
@@ -488,6 +529,7 @@ export class HeistModal {
     if (this.dom.crosshair) {
       this.dom.crosshair.classList.toggle('is-hidden', !h.showCrosshair);
       this.dom.crosshair.classList.toggle('is-locked', Boolean(h.crosshairLocked));
+      this.dom.crosshair.classList.toggle('is-ads', Boolean(h.adsActive));
       const gap = Math.round((h.crosshairSpread || 0) * 10);
       this.dom.crosshair.style.setProperty('--ch-gap', `${gap}px`);
     }

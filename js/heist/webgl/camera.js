@@ -83,7 +83,7 @@ export class HeistCamera {
 
   followFirstPerson(eyeX, eyeY, eyeZ, yaw, pitch, dt, fovDeg = 68, sharpness = 28) {
     const targetFov = fovDeg * (Math.PI / 180);
-    this.fov = damp(this.fov, targetFov, 10, dt);
+    this.fov = damp(this.fov, targetFov, 14, dt);
 
     const cp = Math.cos(pitch);
     const fwdX = Math.sin(yaw) * cp;
@@ -116,7 +116,7 @@ export class HeistCamera {
   }
 
   stepEffects(realDt) {
-    this.trauma = Math.max(0, this.trauma - realDt * 2.1);
+    this.trauma = Math.max(0, this.trauma - realDt * 2.5);
     this.shakePhase += realDt * 58;
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - realDt);
@@ -133,7 +133,7 @@ export class HeistCamera {
   }
 
   getShakenEye(out) {
-    const mag = this.trauma * this.trauma * (this.reducedMotion ? 0.06 : 0.28);
+    const mag = this.trauma * this.trauma * (this.reducedMotion ? 0.04 : 0.16);
     out[0] = this.x + Math.sin(this.shakePhase * 1.1) * mag;
     out[1] = this.y + Math.cos(this.shakePhase * 1.7) * mag * 0.7;
     out[2] = this.z + Math.sin(this.shakePhase * 0.9) * mag * 0.6;

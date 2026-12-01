@@ -84,6 +84,11 @@ export class ShootoutStage {
       flashHit: 0,
       invuln: 0,
       recoilKick: 0,
+      recoilPitch: 0,
+      recoilYaw: 0,
+      ads: false,
+      adsFrac: 0,
+      eyeY: 1.66,
     };
 
     this.weaponIndex = Math.max(0, HEIST_WEAPONS.findIndex((w) => w.id === run.weaponId));
@@ -294,12 +299,12 @@ export class ShootoutStage {
     if (this.completed || this.failed) return;
     if (this.aimAssist) {
       const w = this.getActiveWeapon();
-      const tapYaw = this.player.yaw - nx * 0.42;
-      const lock = this._findAimAssistTarget(tapYaw, w.range + 6, 0.35);
+      const tapYaw = this.player.yaw - nx * 0.32;
+      const lock = this._findAimAssistTarget(tapYaw, w.range + 6, 0.55);
       if (lock) {
-        this.player.yaw = lock.yaw;
-        this.player.targetYaw = lock.yaw;
-        this.player.pitch = clamp(lock.pitch, -0.58, 0.58);
+        this.player.yaw = dampAngle(this.player.yaw, lock.yaw, 18, 0.08);
+        this.player.targetYaw = this.player.yaw;
+        this.player.pitch = clamp(this.player.pitch + (lock.pitch - this.player.pitch) * 0.72, -0.58, 0.58);
       }
     }
     this._tryFire(true);
@@ -307,6 +312,10 @@ export class ShootoutStage {
 
   onAction(action) {
     if (this.completed || this.failed) return;
+    if (action === 'ads_toggle') {
+      hapticLight();
+      return;
+    }
     if (action === 'reload') {
       const w = this.getActiveWeapon();
       if (this.reloadTimer <= 0 && this.ammoByWeapon[w.id] < w.magSize) {
@@ -394,7 +403,7 @@ export class ShootoutStage {
     this.particles.spawnScorchDecal(ox, oz, radius * 0.58, 10.0);
     this.blastLights.push({ x: ox, y: oy + 1.4, z: oz, timer: 0.45, maxTimer: 0.45 });
 
-    this.ragdolls.applyBlast({ x: ox, y: oy, z: oz }, 20, radius * 1.25);
+    this.ragdolls.applyBlast({ x: ox, y: oy, z: oz }, 10.5, radius * 1.15);
 
     for (const c of this.covers) {
       if (c.hp <= 0) continue;
@@ -423,7 +432,7 @@ export class ShootoutStage {
         const dmg = Math.round(peakDmg * falloff);
         const dirX = d > 0.01 ? dx / d : 0;
         const dirZ = d > 0.01 ? dz / d : -1;
-        this._damageEnemy(en, dmg, { x: en.x, y: 1.0, z: en.z }, dirX * 18 * falloff, 9 * falloff, dirZ * 18 * falloff, false);
+        this._damageEnemy(en, dmg, { x: en.x, y: 1.0, z: en.z }, dirX * 10.5 * falloff, 3.2 * falloff, dirZ * 10.5 * falloff, false);
       }
     }
   }
@@ -473,7 +482,11 @@ export class ShootoutStage {
         color: arch.color,
         accent: arch.accent,
         hitPoint,
-        impulse: { x: impX, y: impY + (isHeadshot ? 3.5 : 1.5), z: impZ },
+        impulse: {
+          x: clamp(impX, -5.6, 5.6),
+          y: clamp(impY, -0.5, 2.2),
+          z: clamp(impZ, -5.6, 5.6),
+        },
       });
 
       this.particles.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, arch.accent, 10, { speed: 7, life: 0.35 });
@@ -519,38 +532,44 @@ export class ShootoutStage {
 
     this.ammoByWeapon[w.id]--;
     this.fireCooldown = w.fireIntervalSec;
-    this.muzzleFlashTimer = 0.07;
-    this.player.recoilKick = clamp(this.player.recoilKick + w.recoil * 1.6, 0, 1.0);
+    this.muzzleFlashTimer = 0.065;
+    const adsFrac = this.player.adsFrac || 0;
+    const adsSpreadMult = 1.0 - 0.58 * adsFrac;
+    const adsRecoilMult = 1.0 - 0.48 * adsFrac;
+    this.player.recoilKick = clamp(this.player.recoilKick + w.recoil * 1.45 * adsRecoilMult, 0, 1.0);
 
     const eyeX = this.player.x;
-    const eyeY = this.player.inCover ? 1.02 : 1.66;
+    const eyeY = this.player.inCover
+      ? (this.player.eyeY !== undefined ? Math.max(1.38, this.player.eyeY) : 1.46)
+      : (this.player.eyeY !== undefined ? this.player.eyeY : 1.66);
     const eyeZ = this.player.z;
-    let aimYaw = this.player.yaw;
-    let aimPitch = this.player.pitch || 0;
+    let aimYaw = this.player.yaw + (this.player.recoilYaw || 0);
+    let aimPitch = clamp((this.player.pitch || 0) + (this.player.recoilPitch || 0), -0.62, 0.62);
 
     if (this.aimAssist || applyGenerousAssist) {
-      const lock = this._findAimAssistTarget(aimYaw, w.range + 6, applyGenerousAssist ? 0.35 : 0.72);
+      const lock = this._findAimAssistTarget(this.player.yaw, w.range + 6, applyGenerousAssist ? 0.42 : 0.86);
       if (lock) {
-        aimYaw = lock.yaw;
-        aimPitch = clamp(aimPitch + (lock.pitch - aimPitch) * 0.68, -0.58, 0.58);
-        this.player.yaw = aimYaw;
-        this.player.targetYaw = aimYaw;
-        this.player.pitch = aimPitch;
+        const pull = applyGenerousAssist ? 0.72 : 0.36;
+        this.player.yaw = dampAngle(this.player.yaw, lock.yaw, 24, pull * 0.08);
+        this.player.targetYaw = this.player.yaw;
+        this.player.pitch = clamp((this.player.pitch || 0) + (lock.pitch - (this.player.pitch || 0)) * pull, -0.58, 0.58);
+        aimYaw = this.player.yaw + (this.player.recoilYaw || 0);
+        aimPitch = clamp(this.player.pitch + (this.player.recoilPitch || 0), -0.62, 0.62);
         this.lockedEnemy = lock.enemy;
       }
     }
 
     playWeaponShot(w.id);
     hapticLight();
-    this.camera.addTrauma(w.recoil * 0.18);
+    this.camera.addTrauma(w.recoil * 0.14 * adsRecoilMult);
 
     // Barrel muzzle position in first-person view space
     const sy = Math.sin(aimYaw), cy = Math.cos(aimYaw);
     const cp = Math.cos(aimPitch), sp = Math.sin(aimPitch);
     const rx = -cy, rz = sy;
-    const mx = eyeX + rx * 0.11 + sy * cp * 0.72;
-    const my = eyeY - 0.13 * cp + sp * 0.72;
-    const mz = eyeZ + rz * 0.11 + cy * cp * 0.72;
+    const mx = eyeX + rx * (0.11 * (1 - adsFrac)) + sy * cp * 0.72;
+    const my = eyeY - (0.13 - 0.05 * adsFrac) * cp + sp * 0.72;
+    const mz = eyeZ + rz * (0.11 * (1 - adsFrac)) + cy * cp * 0.72;
     this.muzzlePos.x = mx;
     this.muzzlePos.y = my;
     this.muzzlePos.z = mz;
@@ -559,9 +578,10 @@ export class ShootoutStage {
     this.particles.spawnShellCasing(mx - sy * 0.2, my + 0.02, mz - cy * 0.2, aimYaw);
 
     let landedHit = false;
+    const effSpread = w.spreadRad * adsSpreadMult;
     for (let p = 0; p < w.pellets; p++) {
-      const spreadYaw = (Math.random() - 0.5) * w.spreadRad * 2;
-      const spreadPitch = (Math.random() - 0.5) * w.spreadRad * 1.4;
+      const spreadYaw = (Math.random() - 0.5) * effSpread * 2;
+      const spreadPitch = (Math.random() - 0.5) * effSpread * 1.4;
       const pyaw = aimYaw + spreadYaw;
       const ppitch = clamp(aimPitch + spreadPitch, -0.65, 0.65);
       const pcp = Math.cos(ppitch);
@@ -674,21 +694,23 @@ export class ShootoutStage {
         const arch = ENEMY_ARCHETYPES[hitObj.archetypeId] || ENEMY_ARCHETYPES.rusher;
         const isHeadshot = !arch.isBoss && endY >= 1.36 * arch.scale;
         const dmg = Math.round(w.damage * this.playerDmgMult * (isHeadshot ? 1.55 : 1.0));
+        const cappedImp = Math.min(5.2, w.impulse);
         this._damageEnemy(
           hitObj,
           dmg,
           { x: endX, y: endY, z: endZ },
-          dx * w.impulse,
-          isHeadshot ? 3.2 : 1.2,
-          dz * w.impulse,
+          dx * cappedImp,
+          isHeadshot ? 1.1 : 0.35,
+          dz * cappedImp,
           isHeadshot
         );
       } else if (hitKind === 'ragdoll' && hitObj) {
+        const cappedImp = Math.min(4.0, w.impulse * 0.75);
         applyPointImpulse(
           hitObj.body,
           { x: hitObj.hx, y: hitObj.hy, z: hitObj.hz },
-          { x: dx * w.impulse * 1.15, y: 4.0, z: dz * w.impulse * 1.15 },
-          0.95
+          { x: dx * cappedImp, y: 0.75, z: dz * cappedImp },
+          0.75
         );
         this.particles.spawnBloodSplatter(hitObj.hx, hitObj.hy, hitObj.hz, dx, 0.2, dz, 7);
       }
@@ -698,8 +720,10 @@ export class ShootoutStage {
       this.hitMarkerTimer = 0.14;
     }
 
-    // Tactile upward recoil kick
-    this.player.pitch = clamp(aimPitch + w.recoil * 0.038, -0.58, 0.58);
+    // Spring-back visual recoil kick + subtle controllable vertical climb (recovers cleanly between bursts)
+    this.player.recoilPitch = clamp((this.player.recoilPitch || 0) + w.recoil * 0.052 * adsRecoilMult, 0, 0.14);
+    this.player.recoilYaw = clamp((this.player.recoilYaw || 0) + (Math.random() - 0.5) * w.recoil * 0.02 * adsRecoilMult, -0.045, 0.045);
+    this.player.pitch = clamp((this.player.pitch || 0) + w.recoil * 0.0022 * adsRecoilMult, -0.58, 0.58);
 
     if (this.ammoByWeapon[w.id] <= 0) {
       this.reloadTimer = w.reloadSec;
@@ -773,13 +797,25 @@ export class ShootoutStage {
       return null;
     }
 
-    // First-person look from viewport swipe/drag or right aim stick
+    // Sync ADS state & spring-back recoil recovery
+    const wantAds = input.isAds ? input.isAds() : Boolean(this.player.ads);
+    this.player.ads = wantAds;
+    this.player.adsFrac += ((wantAds ? 1 : 0) - (this.player.adsFrac || 0)) * Math.min(1, dt * 16);
+    const springDecay = Math.exp(-(wantAds ? 16 : 13) * dt);
+    this.player.recoilPitch = (this.player.recoilPitch || 0) * springDecay;
+    this.player.recoilYaw = (this.player.recoilYaw || 0) * springDecay;
+
+    // Progressive FPS look sensitivity (fine micro-aiming + brisk wide turns, damped while ADS or on-target)
     const look = input.consumeLookDelta ? input.consumeLookDelta() : { dx: 0, dy: 0 };
-    this.player.yaw -= look.dx * 0.0052;
-    this.player.pitch = clamp((this.player.pitch || 0) - look.dy * 0.0042, -0.58, 0.58);
+    const adsSlow = 1.0 - 0.46 * this.player.adsFrac;
+    const stickySlow = (this.aimAssist && this.lockedEnemy) ? 0.72 : 1.0;
+    const sensX = (0.0033 + Math.min(0.0024, Math.abs(look.dx) * 0.00009)) * adsSlow * stickySlow;
+    const sensY = (0.0027 + Math.min(0.0019, Math.abs(look.dy) * 0.00008)) * adsSlow * stickySlow;
+    this.player.yaw -= look.dx * sensX;
+    this.player.pitch = clamp((this.player.pitch || 0) - look.dy * sensY, -0.58, 0.58);
     if (input.aimActive) {
-      this.player.yaw -= (input.aimX || 0) * 2.7 * dt;
-      this.player.pitch = clamp((this.player.pitch || 0) - (input.aimZ || 0) * 1.9 * dt, -0.58, 0.58);
+      this.player.yaw -= (input.aimX || 0) * 2.3 * adsSlow * stickySlow * dt;
+      this.player.pitch = clamp((this.player.pitch || 0) - (input.aimZ || 0) * 1.65 * adsSlow * stickySlow * dt, -0.58, 0.58);
     }
     this.player.targetYaw = this.player.yaw;
 
@@ -936,7 +972,8 @@ export class ShootoutStage {
       }
 
       if (Math.hypot(b.x - this.player.x, b.z - this.player.z) < 0.62 && this.player.invuln <= 0) {
-        const coverMult = this.player.inCover ? 0.14 : 1.0;
+        const peekingNow = this.player.inCover && (this.player.adsFrac > 0.25 || input.isFiring() || this.fireCooldown > 0.02);
+        const coverMult = this.player.inCover ? (peekingNow ? 0.34 : 0.14) : 1.0;
         const dmg = Math.max(1, Math.round(b.dmg * coverMult));
         this.player.hp = Math.max(0, this.player.hp - dmg);
         this.damageTaken += dmg;
@@ -961,10 +998,18 @@ export class ShootoutStage {
 
     this.ragdolls.step(dt, this.covers, 15.5);
 
-    const bob = this.player.moving ? Math.abs(Math.sin(this.player.walkPhase)) * 0.045 : 0;
-    const eyeY = (this.player.inCover ? 1.02 : 1.66) + bob;
+    const peeking = this.player.inCover && (wantAds || this.player.adsFrac > 0.25 || input.isFiring() || this.fireCooldown > 0.02);
+    const bob = this.player.moving ? Math.abs(Math.sin(this.player.walkPhase)) * 0.042 * (1 - 0.65 * this.player.adsFrac) : 0;
+    const baseEyeY = this.player.inCover ? (peeking ? 1.46 : 1.02) : 1.66;
+    this.player.eyeY = this.player.eyeY !== undefined
+      ? this.player.eyeY + (baseEyeY - this.player.eyeY) * Math.min(1, dt * 15)
+      : baseEyeY;
+    const eyeY = this.player.eyeY + bob;
+    const camFov = 70 - this.player.adsFrac * 24;
+    const camYaw = this.player.yaw + (this.player.recoilYaw || 0) * 0.5;
+    const camPitch = clamp((this.player.pitch || 0) + (this.player.recoilPitch || 0) * 0.65, -0.62, 0.62);
     if (this.camera.followFirstPerson) {
-      this.camera.followFirstPerson(this.player.x, eyeY, this.player.z, this.player.yaw, this.player.pitch || 0, dt, 70, 30);
+      this.camera.followFirstPerson(this.player.x, eyeY, this.player.z, camYaw, camPitch, dt, camFov, 30);
     } else {
       this.camera.follow(this.player.x, 1.0, this.player.z, 0, 10.2, 11.8, dt, 7.5);
     }
@@ -1036,34 +1081,40 @@ export class ShootoutStage {
     });
     drawNeonSkylineRing(renderer, pal, 35);
 
-    // Bank Portico Entrance Steps behind player (z = +16.8) + Marble Columns
+    // Realistic Travertine Bank Portico Steps behind player (z = +16.8) + Architectural Columns + Bollards
     renderer.drawMesh('box', {
       x: 0, y: 0.3, z: 17.6,
       sx: 28, sy: 0.6, sz: 3.2,
-      color: '#252c3f', roughness: 0.72, tex: 'concrete',
+      color: '#d4cab8', roughness: 0.68, tex: 'marble',
     });
     renderer.drawMesh('box', {
       x: 0, y: 3.8, z: 18.4,
       sx: 26, sy: 7.0, sz: 1.4,
-      color: '#181e2e', roughness: 0.45, metallic: 0.4, tex: 'metal',
+      color: '#252933', roughness: 0.5, metallic: 0.25, tex: 'concrete',
     });
     for (const cx of [-8.5, -3.5, 3.5, 8.5]) {
       renderer.drawMesh('cyl', {
         x: cx, y: 2.8, z: 16.9,
         sx: 0.85, sy: 5.2, sz: 0.85,
-        color: '#333d54', roughness: 0.35, metallic: 0.35, tex: 'metal',
+        color: '#dfd8ca', roughness: 0.32, metallic: 0.12, tex: 'marble',
+      });
+      // Steel sidewalk security bollards along bank curb
+      renderer.drawMesh('cyl', {
+        x: cx, y: 0.48, z: 15.1,
+        sx: 0.2, sy: 0.96, sz: 0.2,
+        color: '#334155', roughness: 0.35, metallic: 0.82,
       });
     }
-    // Illuminated Architectural Portico Neon Frieze Bar + Bank Double Glass Entrance Doors + Marquee
+    // Warm architectural cornice + Bank Double Glass Entrance Doors + Brushed Bronze Marquee
     renderer.drawMesh('box', {
       x: 0, y: 5.65, z: 17.55,
       sx: 22.5, sy: 0.22, sz: 0.3,
-      color: pal.secondary, emissive: pal.secondary, emissiveMult: 1.0,
+      color: '#fde68a', emissive: '#fde68a', emissiveMult: 0.55,
     });
     renderer.drawMesh('box', {
       x: 0, y: 2.15, z: 17.55,
       sx: 4.8, sy: 3.1, sz: 0.16,
-      color: '#38bdf8', roughness: 0.06, metallic: 0.85, alpha: 0.32,
+      color: '#94a3b8', roughness: 0.08, metallic: 0.85, alpha: 0.32,
     });
     for (const dh of [-0.35, 0.35]) {
       renderer.drawMesh('cyl', {
@@ -1075,24 +1126,39 @@ export class ShootoutStage {
     renderer.drawMesh('box', {
       x: 0, y: 4.15, z: 17.35,
       sx: 6.4, sy: 0.56, sz: 0.32,
-      color: '#0f172a', emissive: '#fbbf24', emissiveMult: 0.42, roughness: 0.25, metallic: 0.8,
+      color: '#111622', emissive: '#fde68a', emissiveMult: 0.36, roughness: 0.25, metallic: 0.8,
     });
+
+    // Pedestrian Crosswalk Markings & Street Centerline across Plaza Avenue
+    for (let sx = -9; sx <= 9; sx += 2.2) {
+      renderer.drawMesh('box', {
+        x: sx, y: 0.015, z: -12.6,
+        sx: 1.0, sy: 0.01, sz: 2.5,
+        color: '#cbd5e1', roughness: 0.75,
+      });
+    }
+    for (const dx of [-5, 5]) {
+      renderer.drawMesh('box', {
+        x: dx, y: 0.015, z: -16.8,
+        sx: 4.0, sy: 0.01, sz: 0.16,
+        color: '#eab308', roughness: 0.7,
+      });
+    }
 
     // Perimeter Plaza Curbs, Streetlamps, & VCPD Steel Barricades + Road Flares
     for (let s = -1; s <= 1; s += 2) {
       renderer.drawMesh('box', {
         x: s * 14.8, y: 0.28, z: 0,
         sx: 1.6, sy: 0.56, sz: 35,
-        color: '#333a4d', roughness: 0.82, tex: 'concrete',
+        color: '#475569', roughness: 0.85, tex: 'concrete',
       });
       drawStreetLamp3D(renderer, s * 14.4, -7.0, -s, 5.4, '#fde68a');
       drawStreetLamp3D(renderer, s * 14.4, 7.0, -s, 5.4, '#fde68a');
-      // VCPD striped blockade barricades & flickering road flares
       for (const bz of [-14.2, -10.0]) {
         renderer.drawMesh('box', {
           x: s * 12.2, y: 0.62, z: bz, ry: s * 0.28,
           sx: 2.4, sy: 0.88, sz: 0.2,
-          color: '#f8fafc', emissive: '#ff8a4c', emissiveMult: 0.2, roughness: 0.45,
+          color: '#e2e8f0', emissive: '#ff8a4c', emissiveMult: 0.16, roughness: 0.45,
         });
       }
       renderer.drawMesh('cyl', {
@@ -1102,14 +1168,14 @@ export class ShootoutStage {
       });
     }
 
-    // Distant VCPD Police Blockade Cruisers framing the front perimeter
+    // Angled VCPD Police Blockade Cruisers framing the perimeter (doors swung open for tactical realism)
     drawVehicle3D(renderer, {
-      x: -10.5, z: -18.2, yaw: 0.48,
-      isPolice: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
+      x: -10.2, z: -17.8, yaw: 0.52,
+      isPolice: true, openDoors: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
     });
     drawVehicle3D(renderer, {
-      x: 10.5, z: -18.2, yaw: -0.48,
-      isPolice: true, sirenPhase: this.timeSec + 0.25, glowColor: '#ff2e55',
+      x: 10.2, z: -17.8, yaw: -0.52,
+      isPolice: true, openDoors: true, sirenPhase: this.timeSec + 0.25, glowColor: '#ff2e55',
     });
 
     // Destructible Concrete Jersey Barriers (visually crack/chip lower) & Framed Armored Glass Panels
@@ -1272,14 +1338,15 @@ export class ShootoutStage {
       const reloadFrac = this.reloadTimer > 0 ? clamp(1 - this.reloadTimer / Math.max(0.2, activeW.reloadSec), 0, 1) : 0;
       drawFirstPersonViewmodel3D(renderer, {
         eyeX: ex, eyeY: ey, eyeZ: ez,
-        yaw: this.player.yaw,
-        pitch: this.player.pitch || 0,
+        yaw: this.player.yaw + (this.player.recoilYaw || 0) * 0.5,
+        pitch: clamp((this.player.pitch || 0) + (this.player.recoilPitch || 0) * 0.65, -0.62, 0.62),
         weaponId: activeW.id,
-        accentColor: '#00e5c3',
+        accentColor: '#2ee59d',
         skinColor: '#e2b293',
         walkPhase: this.player.walkPhase,
         moveAmt: this.player.moving ? 1 : 0,
         recoil: this.player.recoilKick,
+        adsFrac: this.player.adsFrac || 0,
         reloadFrac,
         timeSec: this.timeSec,
         flashHit: this.player.flashHit,
@@ -1289,7 +1356,7 @@ export class ShootoutStage {
     // Additive Muzzle Flash, Medkit, Road Flares & Hazard Glows
     renderer.beginGlowPass();
     if (this.muzzleFlashTimer > 0) {
-      renderer.drawGlowSprite(this.muzzlePos.x, this.muzzlePos.y, this.muzzlePos.z, 1.4, '#ffedd5', 0.9);
+      renderer.drawGlowSprite(this.muzzlePos.x, this.muzzlePos.y, this.muzzlePos.z, 1.35, '#ffedd5', 0.9);
     }
     renderer.drawGlowSprite(-6.5, 0.22, -15.4, 1.4, '#ff2e55', 0.55);
     renderer.drawGlowSprite(6.5, 0.22, -15.4, 1.4, '#ff2e55', 0.55);
@@ -1319,12 +1386,16 @@ export class ShootoutStage {
       primaryAction: 'cover',
       specialLabel: `${t(this.lang, 'heists.hud.fragBtn')} (${this.grenadesLeft})`,
       specialDisabled: this.grenadesLeft <= 0,
-      showAimStick: true,
-      showLookStick: true,
+      showFireBtn: true,
+      showAdsBtn: true,
+      adsActive: Boolean(this.player.ads),
+      showAimStick: false,
+      showLookStick: false,
+      enableTapAim: false,
       showCrosshair: true,
       crosshairLocked: Boolean(this.lockedEnemy),
       hitMarker: this.hitMarkerTimer > 0,
-      crosshairSpread: this.player.recoilKick,
+      crosshairSpread: this.player.recoilKick * (1 - 0.5 * (this.player.adsFrac || 0)),
       showWeaponBar: true,
       hurtPulse: this.hurtPulseTimer > 0,
       hurtAngleRad: this.lastDamageAngle,

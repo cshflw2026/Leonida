@@ -610,19 +610,18 @@ export function createFloorCanvasTexture(primaryHex = '#ff4d8d', secondaryHex = 
   const ctx = c.getContext('2d');
   if (!ctx) return c;
 
-  ctx.fillStyle = '#181c2e';
+  ctx.fillStyle = '#1b1f29';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Checkerboard polished marble slab tonal variation
+  // Subtle architectural slate & travertine stone slab checkerboard
   for (let ty = 0; ty < 4; ty++) {
     for (let tx = 0; tx < 4; tx++) {
-      const shade = (tx + ty) % 2 === 0 ? '#1c2137' : '#14182a';
+      const shade = (tx + ty) % 2 === 0 ? '#232834' : '#1b1f29';
       ctx.fillStyle = shade;
       ctx.fillRect(tx * 128 + 2, ty * 128 + 2, 124, 124);
 
-      // Inner polished highlight
       const grad = ctx.createLinearGradient(tx * 128, ty * 128, (tx + 1) * 128, (ty + 1) * 128);
-      grad.addColorStop(0, 'rgba(255,255,255,0.045)');
+      grad.addColorStop(0, 'rgba(255,255,255,0.035)');
       grad.addColorStop(0.5, 'rgba(255,255,255,0.0)');
       grad.addColorStop(1, 'rgba(0,0,0,0.14)');
       ctx.fillStyle = grad;
@@ -630,38 +629,36 @@ export function createFloorCanvasTexture(primaryHex = '#ff4d8d', secondaryHex = 
     }
   }
 
-  // Organic marble veins
-  ctx.lineWidth = 1.4;
-  for (let v = 0; v < 16; v++) {
-    ctx.strokeStyle = v % 3 === 0 ? 'rgba(186, 210, 255, 0.08)' : 'rgba(255, 255, 255, 0.045)';
+  // Fine natural stone veins
+  ctx.lineWidth = 1.2;
+  for (let v = 0; v < 18; v++) {
+    ctx.strokeStyle = v % 3 === 0 ? 'rgba(226, 214, 195, 0.06)' : 'rgba(255, 255, 255, 0.035)';
     ctx.beginPath();
     let x = (v * 97) % 512;
     let y = (v * 53) % 512;
     ctx.moveTo(x, y);
     for (let s = 0; s < 6; s++) {
-      x += Math.sin(v * 2.1 + s) * 34 + 18;
-      y += Math.cos(v * 1.4 + s * 0.9) * 26 + 12;
+      x += Math.sin(v * 2.1 + s) * 32 + 18;
+      y += Math.cos(v * 1.4 + s * 0.9) * 24 + 12;
       ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
 
-  // Grout seams + slim brass/cyan trim
-  ctx.strokeStyle = '#0a0d18';
-  ctx.lineWidth = 4;
+  // Mortar grout seams & subtle brass architectural inlay
+  ctx.strokeStyle = '#0e1118';
+  ctx.lineWidth = 3;
   for (let p = 0; p <= 512; p += 128) {
     ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 512); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(512, p); ctx.stroke();
   }
-  ctx.strokeStyle = secondaryHex;
-  ctx.globalAlpha = 0.12;
+  ctx.strokeStyle = '#b4945a';
+  ctx.globalAlpha = 0.08;
   ctx.lineWidth = 1;
   ctx.strokeRect(6, 6, 500, 500);
-  ctx.strokeStyle = primaryHex;
-  ctx.strokeRect(262, 6, 244, 244);
   ctx.globalAlpha = 1;
 
-  addSurfaceNoise(ctx, 512, 512, 9101, 7);
+  addSurfaceNoise(ctx, 512, 512, 9101, 8);
   return c;
 }
 
@@ -675,36 +672,46 @@ export function createAsphaltRoadTexture() {
   const ctx = c.getContext('2d');
   if (!ctx) return c;
 
-  ctx.fillStyle = '#191c26';
+  ctx.fillStyle = '#1b1e25';
   ctx.fillRect(0, 0, 512, 512);
 
   // Subtle darker tire-wear lane tracks
   for (const lx of [84, 172, 256, 340, 428]) {
     const g = ctx.createLinearGradient(lx - 26, 0, lx + 26, 0);
-    g.addColorStop(0, 'rgba(10,12,18,0)');
-    g.addColorStop(0.5, 'rgba(8,10,16,0.38)');
-    g.addColorStop(1, 'rgba(10,12,18,0)');
+    g.addColorStop(0, 'rgba(10,12,16,0)');
+    g.addColorStop(0.5, 'rgba(7,9,13,0.42)');
+    g.addColorStop(1, 'rgba(10,12,16,0)');
     ctx.fillStyle = g;
     ctx.fillRect(lx - 26, 0, 52, 512);
   }
 
-  // Subtle asphalt cracks
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 1.5;
+  // Fine mineral aggregate speckles
+  let s = 31337;
+  for (let i = 0; i < 1400; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const ax = (s >>> 16) & 511;
+    const ay = (s >>> 7) & 511;
+    ctx.fillStyle = (i % 3 === 0) ? 'rgba(200,206,216,0.06)' : 'rgba(8,10,14,0.16)';
+    ctx.fillRect(ax, ay, 2, 2);
+  }
+
+  // Hairline tarmac tar-sealed cracks
+  ctx.strokeStyle = 'rgba(5,7,10,0.55)';
+  ctx.lineWidth = 1.4;
   for (let k = 0; k < 8; k++) {
     ctx.beginPath();
     let x = (k * 79 + 40) % 512;
     let y = (k * 113) % 512;
     ctx.moveTo(x, y);
-    for (let s = 0; s < 5; s++) {
-      x += ((s + k) % 2 === 0 ? 12 : -14);
+    for (let st = 0; st < 5; st++) {
+      x += ((st + k) % 2 === 0 ? 12 : -14);
       y += 22;
       ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
 
-  addSurfaceNoise(ctx, 512, 512, 4242, 16);
+  addSurfaceNoise(ctx, 512, 512, 4242, 18);
   return c;
 }
 
@@ -775,30 +782,43 @@ export function createConcreteCoverTexture() {
   if (!ctx) return c;
 
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#6c7385');
-  grad.addColorStop(0.7, '#545b6b');
-  grad.addColorStop(1, '#2b2f3a');
+  grad.addColorStop(0, '#727885');
+  grad.addColorStop(0.65, '#595f6c');
+  grad.addColorStop(1, '#31353e');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Caution diagonal stripe band near bottom
-  ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
-  ctx.fillRect(0, 208, 256, 20);
-  ctx.fillStyle = '#181a20';
-  for (let x = -32; x < 288; x += 28) {
-    ctx.beginPath();
-    ctx.moveTo(x, 228);
-    ctx.lineTo(x + 14, 228);
-    ctx.lineTo(x + 26, 208);
-    ctx.lineTo(x + 12, 208);
-    ctx.closePath();
-    ctx.fill();
+  // Cast-concrete formwork panel bevel seams
+  ctx.strokeStyle = 'rgba(18, 20, 26, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, 248, 248);
+  ctx.beginPath();
+  ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+  ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(130, 0); ctx.lineTo(130, 256);
+  ctx.moveTo(0, 130); ctx.lineTo(256, 130);
+  ctx.stroke();
+
+  // Subtle ground moisture & grime streaks along bottom edge
+  for (let gx = 12; gx < 248; gx += 32) {
+    const gr = ctx.createLinearGradient(gx, 180, gx, 256);
+    gr.addColorStop(0, 'rgba(18, 20, 26, 0)');
+    gr.addColorStop(1, 'rgba(18, 20, 26, 0.42)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(gx, 180, 14, 76);
   }
 
-  // Tie-rod holes & cracks
+  // Tie-rod recess holes & subtle hairline stress fractures
   ctx.fillStyle = '#252932';
-  for (const [hx, hy] of [[48, 64], [208, 64], [48, 148], [208, 148]]) {
-    ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill();
+  for (const [hx, hy] of [[48, 64], [208, 64], [48, 178], [208, 178]]) {
+    ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 10, hy + 14); ctx.stroke();
   }
 
   addSurfaceNoise(ctx, 256, 256, 3333, 18);
@@ -922,3 +942,120 @@ export function createWaterTexture() {
   addSurfaceNoise(ctx, 256, 256, 5555, 8);
   return c;
 }
+
+/**
+ * Rich mahogany / walnut architectural wood plank texture for bank counters & executive trim.
+ */
+export function createWoodTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, '#5a3520');
+  grad.addColorStop(0.5, '#4b2a18');
+  grad.addColorStop(1, '#58321e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Wood grain fibers & growth streaks
+  for (let i = 0; i < 42; i++) {
+    const y = (i * 6.2) % 256;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(28, 14, 7, 0.28)' : 'rgba(138, 86, 52, 0.16)';
+    ctx.lineWidth = 1 + (i % 3) * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(84, y + Math.sin(i) * 5, 172, y - Math.cos(i) * 5, 256, y);
+    ctx.stroke();
+  }
+
+  // Plank joints
+  ctx.strokeStyle = 'rgba(16, 8, 4, 0.65)';
+  ctx.lineWidth = 2;
+  for (const py of [64, 128, 192]) {
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(256, py); ctx.stroke();
+  }
+
+  addSurfaceNoise(ctx, 256, 256, 2408, 7);
+  return c;
+}
+
+/**
+ * Cream & warm-grey veined architectural marble texture for bank columns, floors, and portico steps.
+ */
+export function createMarbleTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  grad.addColorStop(0, '#dcd7ce');
+  grad.addColorStop(0.5, '#cfc9be');
+  grad.addColorStop(1, '#d8d2c7');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle mineral veins
+  for (let v = 0; v < 14; v++) {
+    ctx.strokeStyle = v % 3 === 0 ? 'rgba(90, 86, 80, 0.22)' : 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = v % 3 === 0 ? 1.5 : 1.0;
+    ctx.beginPath();
+    let x = (v * 57) % 256;
+    let y = (v * 31) % 256;
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 5; s++) {
+      x += Math.sin(v + s * 1.3) * 26 + 18;
+      y += Math.cos(v * 0.8 + s) * 22 + 12;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Slab bevel lines
+  ctx.strokeStyle = 'rgba(72, 68, 62, 0.38)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, 252, 252);
+  ctx.beginPath();
+  ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+  ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+  ctx.stroke();
+
+  addSurfaceNoise(ctx, 256, 256, 5150, 5);
+  return c;
+}
+
+/**
+ * Ballistic ripstop kevlar weave texture for tactical vests, body armor, and rig packs.
+ */
+export function createKevlarTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#252b37';
+  ctx.fillRect(0, 0, 128, 128);
+
+  for (let y = 0; y < 128; y += 8) {
+    for (let x = 0; x < 128; x += 8) {
+      const even = ((x + y) / 8) % 2 === 0;
+      ctx.fillStyle = even ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.14)';
+      ctx.fillRect(x + 1, y + 1, 6, 6);
+    }
+  }
+
+  // MOLLE tactical webbing rows
+  ctx.fillStyle = 'rgba(10, 13, 18, 0.42)';
+  for (let y = 16; y < 128; y += 24) {
+    ctx.fillRect(0, y, 128, 6);
+  }
+
+  addSurfaceNoise(ctx, 128, 128, 8282, 8);
+  return c;
+}
+

@@ -144,13 +144,15 @@ export class VaultStage {
 
     this.dialPhase += dt * (2.6 + this.tumblersLocked * 0.55) / (this.sweetTolerance / 0.22);
 
-    // First-person look
+    // Progressive FPS look sensitivity
     const look = input.consumeLookDelta ? input.consumeLookDelta() : { dx: 0, dy: 0 };
-    this.player.yaw -= look.dx * 0.0052;
-    this.player.pitch = clamp(this.player.pitch - look.dy * 0.0042, -0.52, 0.52);
+    const sensX = 0.0034 + Math.min(0.0024, Math.abs(look.dx) * 0.00009);
+    const sensY = 0.0028 + Math.min(0.0019, Math.abs(look.dy) * 0.00008);
+    this.player.yaw -= look.dx * sensX;
+    this.player.pitch = clamp(this.player.pitch - look.dy * sensY, -0.52, 0.52);
     if (input.aimActive) {
-      this.player.yaw -= (input.aimX || 0) * 2.4 * dt;
-      this.player.pitch = clamp(this.player.pitch - (input.aimZ || 0) * 1.6 * dt, -0.52, 0.52);
+      this.player.yaw -= (input.aimX || 0) * 2.2 * dt;
+      this.player.pitch = clamp(this.player.pitch - (input.aimZ || 0) * 1.5 * dt, -0.52, 0.52);
     }
 
     // Camera-relative movement
@@ -492,6 +494,9 @@ export class VaultStage {
       specialDisabled: this.laserPauseTimer > 0,
       showAimStick: false,
       showLookStick: true,
+      enableTapAim: false,
+      showFireBtn: false,
+      showAdsBtn: false,
       showCrosshair: true,
       crosshairLocked: distVault < 3.5,
       showWeaponBar: false,

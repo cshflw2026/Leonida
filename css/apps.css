@@ -1451,6 +1451,95 @@
   pointer-events: none;
 }
 
+.heist-left-cluster,
+.heist-right-cluster {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.heist-steer-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.heist-steer-btn {
+  pointer-events: auto;
+  width: 64px;
+  min-height: 60px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: rgba(12, 16, 28, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  color: #f8fafc;
+  font-size: 20px;
+  font-weight: 800;
+  touch-action: none;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.heist-steer-btn.is-pressed {
+  transform: scale(0.94);
+  background: rgba(0, 229, 195, 0.28);
+  border-color: #00e5c3;
+}
+
+.heist-combat-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.heist-ads-btn {
+  min-width: 72px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid rgba(248, 250, 252, 0.45);
+  background: rgba(12, 16, 28, 0.72);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.heist-ads-btn.is-active {
+  background: rgba(251, 191, 36, 0.28);
+  border-color: #fbbf24;
+  color: #fef08a;
+  transform: scale(1.04);
+}
+
+.heist-fire-btn {
+  width: 82px;
+  min-height: 82px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 2px solid rgba(255, 77, 141, 0.85);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 77, 141, 0.45), rgba(190, 18, 60, 0.78));
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.heist-fire-btn.is-pressed {
+  transform: scale(0.92);
+  border-color: #fde68a;
+  background: rgba(244, 63, 94, 0.92);
+}
+
 .heist-action-col {
   pointer-events: auto;
   display: flex;
@@ -1460,11 +1549,12 @@
 }
 
 .heist-act-btn {
-  min-width: 96px;
+  min-width: 92px;
   min-height: 42px;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.04em;
+  touch-action: none;
 }
 
 .heist-overlay-panel {
@@ -1544,6 +1634,12 @@
   pointer-events: none;
   --ch-gap: 0px;
   --ch-col: rgba(248, 250, 252, 0.9);
+  transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out);
+}
+
+.heist-crosshair.is-ads {
+  transform: scale(0.68);
+  opacity: 0.55;
 }
 
 .heist-crosshair.is-locked {

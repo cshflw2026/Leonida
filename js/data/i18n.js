@@ -972,6 +972,11 @@ export const I18N = {
         leaveCoverBtn: 'USTANI',
         coverBtn: 'ZAKLON',
         fragBtn: 'FRAG',
+        fireBtn: 'PUCAJ',
+        adsBtn: 'NIŠAN',
+        steerL: '◀',
+        steerR: '▶',
+        brakeBtn: 'KOČI',
         shields: 'Štitovi',
       },
       ui: {
@@ -1968,6 +1973,11 @@ export const I18N = {
         leaveCoverBtn: 'EXIT COVER',
         coverBtn: 'TAKE COVER',
         fragBtn: 'FRAG',
+        fireBtn: 'FIRE',
+        adsBtn: 'ADS',
+        steerL: '◀',
+        steerR: '▶',
+        brakeBtn: 'BRAKE',
         shields: 'Shields',
       },
       ui: {
