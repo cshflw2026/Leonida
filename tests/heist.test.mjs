@@ -1160,5 +1160,140 @@ test('H18: StreetRaceModal headless import, Escape weather presets, Shootout sni
   }
 });
 
+import { drawRagdoll3D } from '../js/heist/webgl/sceneHelpers.js';
+
+test('H19: GPU-skinned Shootout Waves 1-4 (shield officer, sniper, apc_boss, ragdolls, all weapons, LOD 0-2) render without throwing', () => {
+  let lodCycle = 0;
+  const skinnedDraws = [];
+  const staticDraws = [];
+  const shadowDraws = [];
+  const ensuredMats = new Set();
+
+  const mockSkinnedRenderer = {
+    skinnedMeshes: {},
+    registerSkinnedMesh(key, floatData) {
+      if (!this.skinnedMeshes[key]) this.skinnedMeshes[key] = { count: floatData.length / 12 };
+    },
+    drawSkinnedMesh(key, boneMatrices, opts = {}) {
+      assert.equal(Boolean(this.skinnedMeshes[key]), true, `Unregistered skinned mesh: ${key}`);
+      assert.equal(boneMatrices instanceof Float32Array && boneMatrices.length === 256, true);
+      for (let i = 0; i < boneMatrices.length; i++) {
+        assert.equal(Number.isFinite(boneMatrices[i]), true, `Non-finite bone matrix entry on ${key}[${i}]`);
+      }
+      if (opts.y !== undefined) assert.equal(Number.isFinite(opts.y), true, `Non-finite y on skinned ${key}`);
+      skinnedDraws.push({ key, opts });
+    },
+    getLodLevel() {
+      return lodCycle;
+    },
+    isSphereVisible: () => true,
+    ensureMaterial(key) { ensuredMats.add(key); },
+    setAtmosphere() {},
+    setLightingPreset() {},
+    clearPointLights() {},
+    addPointLight() {},
+    canCastShadows: () => true,
+    beginShadowPass: () => true,
+    drawShadowMesh(key, opts) { shadowDraws.push({ key, opts }); },
+    endShadowPass() {},
+    drawMesh(key, opts = {}) {
+      if (opts.x !== undefined) assert.equal(Number.isFinite(opts.x), true, `Non-finite x on ${key}`);
+      if (opts.y !== undefined) assert.equal(Number.isFinite(opts.y), true, `Non-finite y on ${key}`);
+      if (opts.z !== undefined) assert.equal(Number.isFinite(opts.z), true, `Non-finite z on ${key}`);
+      staticDraws.push({ key, opts });
+    },
+    drawShadowBlob() {},
+    drawDynamicFan() {},
+    beginGlowPass() {},
+    drawGlowSprite() {},
+    endGlowPass() {},
+  };
+
+  // Direct drawCharacter3D coverage across all archetypes, crouching, shield, sniper laser, and LOD 0/1/2
+  const charConfigs = [
+    { role: 'swat', hasShield: true, crouching: false },
+    { role: 'swat', hasShield: true, crouching: true },
+    { role: 'swat', hasHood: true, sniperLaserDist: 14, aimPitch: -0.1 },
+    { role: 'cop', moving: true, walkPhase: 1.4, muzzleFlash: 0.8 },
+    { role: 'cop', crouching: true, flashHit: 0.9 },
+    { role: 'civilian', cowering: true, crouching: true },
+  ];
+
+  for (const lod of [0, 1, 2]) {
+    lodCycle = lod;
+    for (const cfg of charConfigs) {
+      drawCharacter3D(mockSkinnedRenderer, { x: 1.5, y: 0, z: -6, yaw: 0.4, ...cfg });
+    }
+  }
+  assert.equal(skinnedDraws.some((d) => d.key === 'humanTorsoLod0'), true);
+  assert.equal(skinnedDraws.some((d) => d.key === 'humanTorsoLod1'), true);
+  assert.equal(staticDraws.some((d) => d.key === 'box' && d.opts?.color === '#1b2029' && d.opts?.tex === 'metal'), true);
+  assert.equal(staticDraws.some((d) => d.key === 'box' && d.opts?.emissive === '#ff2e55'), true);
+
+  // Full ShootoutStage simulation across Waves 1-4 (including Wave 2 shield + sniper, Wave 4 APC boss, ragdolls, all 5 weapons)
+  const cam = new HeistCamera();
+  cam.setReducedMotion(true);
+  const fx = new ParticlePool(320);
+  const eliteContract = HEIST_CONTRACTS.find((c) => c.id === 'heist_starfish_cage') || HEIST_CONTRACTS[0];
+  const run = createHeistRunState({
+    contract: eliteContract,
+    difficulty: 'elite',
+    approach: 'loud',
+    crewIds: [],
+    weaponId: 'carbine',
+  });
+
+  const shoot = new ShootoutStage({
+    contract: eliteContract,
+    run,
+    lang: 'hr',
+    camera: cam,
+    particles: fx,
+    music: null,
+    bloodMode: 'full',
+  });
+  cam.cutsceneTimer = 0;
+
+  const dummyInput = {
+    getMoveVector: () => ({ x: 0, z: 0 }),
+    consumeLookDelta: () => ({ dx: 0, dy: 0 }),
+    aimActive: false,
+    isFiring: () => false,
+    consumeReload: () => false,
+  };
+
+  for (let w = 0; w < 4; w++) {
+    if (w > 0) shoot._spawnWave(w);
+    // Kill one enemy per wave to generate skinned ragdoll bodies too
+    const target = shoot.enemies.find((e) => e.alive);
+    if (target) {
+      shoot._damageEnemy(target, 9999, { x: target.x, y: 1.1, z: target.z }, 0, 1.5, -9, false);
+    }
+    shoot.update(1 / 60, dummyInput);
+    for (const lod of [0, 1]) {
+      lodCycle = lod;
+      shoot.renderShadowCasters(mockSkinnedRenderer);
+      shoot.render(mockSkinnedRenderer);
+    }
+  }
+
+  // Exercise skinned ragdoll helper & all 5 weapon viewmodels
+  const activeRagdoll = shoot.ragdolls.bodies.find((b) => b.active);
+  assert.ok(activeRagdoll, 'Expected at least one active ragdoll across Waves 1-4');
+  lodCycle = 0;
+  drawRagdoll3D(mockSkinnedRenderer, activeRagdoll);
+
+  for (let wi = 0; wi < HEIST_WEAPONS.length; wi++) {
+    shoot.weaponIndex = wi;
+    shoot.fireCooldown = 0;
+    shoot.reloadTimer = 0;
+    shoot._tryFire(false);
+    shoot.render(mockSkinnedRenderer);
+  }
+  assert.equal(shadowDraws.length > 0, true);
+  assert.equal(skinnedDraws.some((d) => d.key === 'humanLegsLod0'), true);
+});
+
+
 
 

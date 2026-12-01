@@ -790,6 +790,9 @@ export class HeistWebGLRenderer {
     this.pointLightCount = 0;
     this.pointPosBuf = new Float32Array(MAX_POINT_LIGHTS * 4);
     this.pointColBuf = new Float32Array(MAX_POINT_LIGHTS * 3);
+    this._skinAttribsEnabled = false;
+    this._litLightsDirty = false;
+    this._skinLightsDirty = false;
 
     this._onLost = (e) => {
       e.preventDefault();
@@ -1065,12 +1068,14 @@ export class HeistWebGLRenderer {
         asphalt: () => createAsphaltRoadTexture(),
         asphalt_road: () => createAsphaltRoadTexture(),
         asphalt_wet: () => createExtraProceduralAlbedo('asphalt_wet', 256),
+        wetAsphalt: () => createExtraProceduralAlbedo('asphalt_wet', 256),
         metal: () => createMetalCanvasTexture('#00e5c3'),
         steel_brushed: () => createMetalCanvasTexture('#00e5c3'),
         steel_painted: () => createMetalCanvasTexture('#64748b'),
         concrete: () => createConcreteCoverTexture(),
         concrete_cast: () => createConcreteCoverTexture(),
         concrete_chipped: () => createExtraProceduralAlbedo('concrete_chipped', 256),
+        concreteChipped: () => createExtraProceduralAlbedo('concrete_chipped', 256),
         limestone_trim: () => createConcreteCoverTexture(),
         barrel: () => createHazardBarrelTexture(),
         barrel_hazard: () => createHazardBarrelTexture(),
@@ -1102,10 +1107,14 @@ export class HeistWebGLRenderer {
         brass_casing: () => createMetalCanvasTexture('#fbbf24'),
         chrome_trim: () => createMetalCanvasTexture('#e2e8f0'),
         gold_bullion: () => createExtraProceduralAlbedo('gold', 256),
+        gold: () => createExtraProceduralAlbedo('gold', 256),
         cash_stack: () => createExtraProceduralAlbedo('cash', 256),
+        cash: () => createExtraProceduralAlbedo('cash', 256),
         cardboard_crate: () => createWoodTexture(),
         glass_clear: () => createExtraProceduralAlbedo('glass', 256),
+        glass: () => createExtraProceduralAlbedo('glass', 256),
         glass_cracked: () => createExtraProceduralAlbedo('glass_cracked', 256),
+        crackedGlass: () => createExtraProceduralAlbedo('glass_cracked', 256),
         bark: () => createTreeBarkTexture(),
         bark_oak: () => createTreeBarkTexture(),
         foliage: () => createFoliageTexture(),
@@ -1362,6 +1371,8 @@ export class HeistWebGLRenderer {
     this.pointLightCount = 0;
     this.pointPosBuf.fill(0);
     this.pointColBuf.fill(0);
+    this._litLightsDirty = true;
+    this._skinLightsDirty = true;
   }
 
   addPointLight(x, y, z, colorHex, intensity = 1.6, radius = 8.0) {
@@ -1378,6 +1389,8 @@ export class HeistWebGLRenderer {
     this.pointColBuf[c] = this.colorScratch[0] * intensity;
     this.pointColBuf[c + 1] = this.colorScratch[1] * intensity;
     this.pointColBuf[c + 2] = this.colorScratch[2] * intensity;
+    this._litLightsDirty = true;
+    this._skinLightsDirty = true;
   }
 
   _extractFrustumPlanes(m) {
@@ -1449,8 +1462,12 @@ export class HeistWebGLRenderer {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
+    this._disableSkinAttribs();
     gl.useProgram(this.shadowProg);
     gl.uniformMatrix4fv(this.shadowLoc.uLightVP, false, this.lightVpMat);
+    this._activeProg = this.shadowProg;
+    this._activeLoc = null;
+    this._boundMesh = null;
     this._boundShadowMesh = null;
     this.shadowActiveThisFrame = true;
     return true;
@@ -1533,6 +1550,7 @@ export class HeistWebGLRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     // 1. Sky Dome Pass
+    this._disableSkinAttribs();
     const L = this.lighting;
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
@@ -1563,7 +1581,10 @@ export class HeistWebGLRenderer {
     this._bindLightingUniforms(this.litLoc, eye, this.postActiveThisFrame);
 
     this._activeProg = this.litProg;
+    this._activeLoc = null;
     this._boundMesh = null;
+    this._litLightsDirty = false;
+    this._skinLightsDirty = true;
     this.shadowActiveThisFrame = false;
     return true;
   }
@@ -1575,6 +1596,7 @@ export class HeistWebGLRenderer {
     const gl = this.gl;
     if (!gl || !this.postActiveThisFrame || this.contextLost || this.disposed) return;
 
+    this._disableSkinAttribs();
     const cfg = this.quality.getConfig();
     const L = this.lighting;
     gl.disable(gl.DEPTH_TEST);
@@ -1632,10 +1654,21 @@ export class HeistWebGLRenderer {
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
+    this._activeProg = null;
+    this._activeLoc = null;
+    this._boundMesh = null;
     this.postActiveThisFrame = false;
   }
 
+  _disableSkinAttribs() {
+    if (!this._skinAttribsEnabled || !this.gl || !this.skinLoc) return;
+    if (this.skinLoc.aBone >= 0) this.gl.disableVertexAttribArray(this.skinLoc.aBone);
+    if (this.skinLoc.aWeight >= 0) this.gl.disableVertexAttribArray(this.skinLoc.aWeight);
+    this._skinAttribsEnabled = false;
+  }
+
   _bindMesh(mesh, loc) {
+    this._disableSkinAttribs();
     if (this._boundMesh === mesh && this._activeLoc === loc) return;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
@@ -1748,6 +1781,11 @@ export class HeistWebGLRenderer {
       gl.useProgram(this.litProg);
       this._activeProg = this.litProg;
     }
+    if (this._litLightsDirty) {
+      gl.uniform4fv(this.litLoc.uPointPos, this.pointPosBuf);
+      gl.uniform3fv(this.litLoc.uPointCol, this.pointColBuf);
+      this._litLightsDirty = false;
+    }
 
     this._bindMesh(mesh, this.litLoc);
 
@@ -1785,6 +1823,7 @@ export class HeistWebGLRenderer {
       effKey === 'bloodMist' || effKey === 'blood_mist' ||
       effKey === 'smokePuff' || effKey === 'smoke_puff' ||
       effKey === 'bulletHole' || effKey === 'bullet_hole' ||
+      effKey === 'glass' || effKey === 'crackedGlass' ||
       effKey === 'glass_clear' || effKey === 'glass_cracked';
 
     if (useAlphaBlend) {
@@ -1811,6 +1850,11 @@ export class HeistWebGLRenderer {
       gl.useProgram(this.skinProg);
       this._bindLightingUniforms(this.skinLoc, this.eyeScratch, this.postActiveThisFrame);
       this._activeProg = this.skinProg;
+      this._skinLightsDirty = false;
+    } else if (this._skinLightsDirty) {
+      gl.uniform4fv(this.skinLoc.uPointPos, this.pointPosBuf);
+      gl.uniform3fv(this.skinLoc.uPointCol, this.pointColBuf);
+      this._skinLightsDirty = false;
     }
 
     const loc = this.skinLoc;
@@ -1823,10 +1867,15 @@ export class HeistWebGLRenderer {
       gl.vertexAttribPointer(loc.aNorm, 3, gl.FLOAT, false, stride, 12);
       gl.enableVertexAttribArray(loc.aUv);
       gl.vertexAttribPointer(loc.aUv, 2, gl.FLOAT, false, stride, 24);
-      gl.enableVertexAttribArray(loc.aBone);
-      gl.vertexAttribPointer(loc.aBone, 2, gl.FLOAT, false, stride, 32);
-      gl.enableVertexAttribArray(loc.aWeight);
-      gl.vertexAttribPointer(loc.aWeight, 2, gl.FLOAT, false, stride, 40);
+      if (loc.aBone >= 0) {
+        gl.enableVertexAttribArray(loc.aBone);
+        gl.vertexAttribPointer(loc.aBone, 2, gl.FLOAT, false, stride, 32);
+      }
+      if (loc.aWeight >= 0) {
+        gl.enableVertexAttribArray(loc.aWeight);
+        gl.vertexAttribPointer(loc.aWeight, 2, gl.FLOAT, false, stride, 40);
+      }
+      this._skinAttribsEnabled = true;
       this._boundMesh = mesh;
       this._activeLoc = loc;
     }
@@ -1852,6 +1901,7 @@ export class HeistWebGLRenderer {
     const gl = this.gl;
     if (!gl || !this.dynFanBuf || floatCount <= 0) return;
 
+    this._disableSkinAttribs();
     if (this._activeProg !== this.litProg) {
       gl.useProgram(this.litProg);
       this._activeProg = this.litProg;
@@ -1868,6 +1918,7 @@ export class HeistWebGLRenderer {
     gl.enableVertexAttribArray(this.litLoc.aUv);
     gl.vertexAttribPointer(this.litLoc.aUv, 2, gl.FLOAT, false, stride, 24);
     this._boundMesh = null;
+    this._activeLoc = this.litLoc;
 
     mat4Compose(this.modelMat, 0, 0, 0, 0, 0, 0, 1, 1, 1);
     gl.uniformMatrix4fv(this.litLoc.uModel, false, this.modelMat);
@@ -1884,6 +1935,7 @@ export class HeistWebGLRenderer {
   beginGlowPass() {
     const gl = this.gl;
     if (!gl || this.contextLost || this.disposed) return;
+    this._disableSkinAttribs();
     gl.useProgram(this.glowProg);
     gl.uniformMatrix4fv(this.glowLoc.uVP, false, this.vpMat);
     gl.uniform3fv(this.glowLoc.uRight, this.camRight);
@@ -1892,6 +1944,7 @@ export class HeistWebGLRenderer {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     gl.depthMask(false);
     this._activeProg = this.glowProg;
+    this._activeLoc = null;
     this._boundMesh = null;
   }
 
@@ -1929,6 +1982,7 @@ export class HeistWebGLRenderer {
     gl.disable(gl.BLEND);
     gl.useProgram(this.litProg);
     this._activeProg = this.litProg;
+    this._activeLoc = null;
     this._boundMesh = null;
   }
 

@@ -319,63 +319,75 @@ export class HeistModal {
     this._enterStage(firstStage);
 
     this.lastFrameMs = performance.now();
+    let consecutiveErrors = 0;
     const tick = (nowMs) => {
       if (this.closed) return;
-      const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
-      const frameDeltaMs = nowMs - this.lastFrameMs;
-      this.lastFrameMs = nowMs;
+      try {
+        const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+        const frameDeltaMs = nowMs - this.lastFrameMs;
+        this.lastFrameMs = nowMs;
 
-      // Hysteresis-based quality monitor
-      if (!this.paused) {
-        this.renderer.recordFrameTime(frameDeltaMs);
-      }
-
-      if (!this.paused && this.activeStage && !this.renderer.contextLost) {
-        const dt = this.camera.stepEffects(rawDt);
-        if (this.titleCardTimer > 0) {
-          this.titleCardTimer = Math.max(0, this.titleCardTimer - rawDt);
-          if (this.titleCardTimer <= 0) {
-            this.dom.titleCard?.classList.add('is-hidden');
-            this.dom.lbTop?.classList.remove('is-open');
-            this.dom.lbBot?.classList.remove('is-open');
-          }
+        // Hysteresis-based quality monitor
+        if (!this.paused) {
+          this.renderer.recordFrameTime(frameDeltaMs);
         }
 
-        if (dt > 0) {
-          const outcome = this.activeStage.update(dt, this.input);
-          this.input?.clearFrameLatches?.();
-          this.particles.step(dt);
-          if (outcome && outcome.done) {
-            this._handleStageOutcome(outcome);
-          }
-        }
-
-        if (this.activeStage) {
-          const hudState = this.activeStage.getHudState?.() || {};
-          const adsDof = hudState.adsActive ? 0.55 : 0;
-          const cardDof = this.titleCardTimer > 0 ? 0.45 : 0;
-          const bloodMult = this.bloodMode === 'off' ? 0.0 : this.bloodMode === 'reduced' ? 0.45 : 0.82;
-          const damageFx = hudState.hurtPulse ? bloodMult : 0;
-          this.renderer.setPostEffects({ dof: Math.max(adsDof, cardDof), damage: damageFx });
-
-          this.renderer.clearPointLights();
-          if (this.activeStage.renderShadowCasters && this.renderer.canCastShadows()) {
-            const sc = this.activeStage.getShadowCenter?.() || { x: 0, z: 0, span: 20 };
-            if (this.renderer.beginShadowPass(sc.x, sc.z, sc.span)) {
-              this.activeStage.renderShadowCasters(this.renderer);
-              this.renderer.endShadowPass();
+        if (!this.paused && this.activeStage && !this.renderer.contextLost) {
+          const dt = this.camera.stepEffects(rawDt);
+          if (this.titleCardTimer > 0) {
+            this.titleCardTimer = Math.max(0, this.titleCardTimer - rawDt);
+            if (this.titleCardTimer <= 0) {
+              this.dom.titleCard?.classList.add('is-hidden');
+              this.dom.lbTop?.classList.remove('is-open');
+              this.dom.lbBot?.classList.remove('is-open');
             }
           }
-          if (this.renderer.beginFrame(this.camera, nowMs * 0.001)) {
-            this.activeStage.render(this.renderer);
-            this._renderParticles();
-            this.renderer.endFrame();
+
+          if (dt > 0) {
+            const outcome = this.activeStage.update(dt, this.input);
+            this.input?.clearFrameLatches?.();
+            this.particles.step(dt);
+            if (outcome && outcome.done) {
+              this._handleStageOutcome(outcome);
+            }
           }
+
+          if (this.activeStage) {
+            const hudState = this.activeStage.getHudState?.() || {};
+            const adsDof = hudState.adsActive ? 0.55 : 0;
+            const cardDof = this.titleCardTimer > 0 ? 0.45 : 0;
+            const bloodMult = this.bloodMode === 'off' ? 0.0 : this.bloodMode === 'reduced' ? 0.45 : 0.82;
+            const damageFx = hudState.hurtPulse ? bloodMult : 0;
+            this.renderer.setPostEffects({ dof: Math.max(adsDof, cardDof), damage: damageFx });
+
+            this.renderer.clearPointLights();
+            if (this.activeStage.renderShadowCasters && this.renderer.canCastShadows()) {
+              const sc = this.activeStage.getShadowCenter?.() || { x: 0, z: 0, span: 20 };
+              if (this.renderer.beginShadowPass(sc.x, sc.z, sc.span)) {
+                this.activeStage.renderShadowCasters(this.renderer);
+                this.renderer.endShadowPass();
+              }
+            }
+            if (this.renderer.beginFrame(this.camera, nowMs * 0.001)) {
+              this.activeStage.render(this.renderer);
+              this._renderParticles();
+              this.renderer.endFrame();
+            }
+          }
+          this._syncHud();
         }
-        this._syncHud();
+        consecutiveErrors = 0;
+      } catch (err) {
+        consecutiveErrors += 1;
+        console.error('[HeistModal frame error]', err);
+        if (consecutiveErrors >= 10 && !this.paused) {
+          this.togglePause(true);
+        }
       }
 
-      this.rafId = requestAnimationFrame(tick);
+      if (!this.closed) {
+        this.rafId = requestAnimationFrame(tick);
+      }
     };
     this.rafId = requestAnimationFrame(tick);
   }

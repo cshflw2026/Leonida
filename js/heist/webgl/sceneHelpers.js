@@ -147,6 +147,8 @@ export function drawCharacter3D(
   let torsoY;
   let pelvisY;
   const flinchLean = flinch > 0 ? -0.32 * flinch : (cowering ? 0.22 : 0);
+  const crouchDrop = effectiveCrouch ? (cowering ? 0.42 : 0.34) * scale : 0;
+  let cy = y - crouchDrop;
 
   if (skinKeys) {
     // --- GPU-SKINNED 16-BONE CONTINUOUS HUMANOID PATH (LOD0 / LOD1) ---
@@ -168,11 +170,11 @@ export function drawCharacter3D(
     pelvisY = pPelvis[1] - 0.06 * scale;
     torsoY = pChest[1] - 0.14 * scale;
     headPos = [pHead[0], pHead[1] - 0.09 * scale, pHead[2]];
+    if (Number.isFinite(pelvisY)) cy = pelvisY - 0.83 * scale;
   } else {
     // --- ARTICULATED RIGID SEGMENT FALLBACK (MockRenderer / LOD2) ---
-    const crouchDrop = effectiveCrouch ? (cowering ? 0.42 : 0.34) * scale : 0;
     const bob = moving ? Math.abs(Math.sin(walkPhase * 2)) * 0.055 * scale : 0;
-    const cy = y - crouchDrop + bob;
+    cy = y - crouchDrop + bob;
 
     const swing = moving ? Math.sin(walkPhase) * 0.36 : 0;
     const kneeBendL = moving ? Math.max(0, Math.cos(walkPhase)) * 0.25 : (effectiveCrouch ? 0.55 : 0.04);
