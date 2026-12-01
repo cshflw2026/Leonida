@@ -539,10 +539,13 @@ test('H9: sculpted 3D geometry builders, arterial blood FX, and living civilians
     assert.equal(buf.every((n) => Number.isFinite(n)), true, `${fn.name} must contain finite floats`);
   }
 
-  // Blood splatter droplets & expanding crimson pools
+  // Blood splatter droplets, aerosol mist (kind 8), concrete impact dust & crimson pools
   const fx = new ParticlePool(64);
   fx.spawnBloodSplatter(1.0, 1.2, 2.0, 0.5, 0.2, -0.8, 12);
   fx.spawnBloodPool(1.2, 1.8, 1.25, 10.0);
+  fx.spawnImpactDust(0, 0.8, 1.0, 4);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 8), true, 'Blood splatter must spawn aerosol bloodMist (kind 8)');
+  assert.equal(fx.items.some((p) => p.active && p.kind === 0), true, 'Impact dust must spawn concrete debris chips');
   for (let s = 0; s < 30; s++) fx.step(1 / 60);
   assert.equal(fx.items.some((p) => p.active && p.kind === 6 && p.y <= 0.03), true);
   assert.equal(fx.items.some((p) => p.active && p.kind === 7), true);
@@ -780,7 +783,7 @@ test('H11: AAA FPS spring recoil, ADS zoom, grounded ragdoll travel, and continu
 
 import fs from 'node:fs';
 import { HeistInputController } from '../js/heist/input.js';
-import { drawStreetTree3D, drawUrbanBuilding3D, drawVehicle3D } from '../js/heist/webgl/sceneHelpers.js';
+import { drawCharacter3D, drawStreetTree3D, drawUrbanBuilding3D, drawVehicle3D } from '../js/heist/webgl/sceneHelpers.js';
 
 function createMockDomElement() {
   const listeners = new Map();
@@ -860,6 +863,7 @@ test('H12: mobile fire latch, ADS button toggle, CSS pointer-events, and realist
     setAtmosphere(fog, density) { this.atmosphere = { fog, density }; },
     addPointLight() {},
     drawShadowBlob() {},
+    drawDynamicFan() {},
     drawMesh(key, opts) { rendered.push({ key, opts }); },
     beginGlowPass() {},
     drawGlowSprite() {},
@@ -869,6 +873,11 @@ test('H12: mobile fire latch, ADS button toggle, CSS pointer-events, and realist
   drawVehicle3D(mockRenderer, { x: 0, z: 0, yaw: Math.PI, isPolice: true, isSuv: true, openDoors: true });
   assert.equal(rendered.some((d) => d.key === 'suvBody'), true);
   assert.equal(rendered.some((d) => d.opts?.tex === 'policeLivery'), true);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'alloyWheel'), true);
+
+  rendered.length = 0;
+  drawCharacter3D(mockRenderer, { x: 0, z: 0, yaw: 0, role: 'cop' });
+  assert.equal(rendered.some((d) => d.opts?.tex === 'face'), true);
 
   rendered.length = 0;
   drawStreetTree3D(mockRenderer, 0, 0, 1.0);
@@ -888,6 +897,19 @@ test('H12: mobile fire latch, ADS button toggle, CSS pointer-events, and realist
     crewIds: [],
     weaponId: 'pistol',
   });
+
+  const inf = new InfiltrationStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
+  cam.cutsceneTimer = 0;
+  rendered.length = 0;
+  inf.render(mockRenderer);
+  assert.equal(mockRenderer.atmosphere.fog, '#c6d5e3');
+  assert.equal(rendered.some((d) => d.opts?.tex === 'marble'), true);
+
+  const vault = new VaultStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
+  rendered.length = 0;
+  vault.render(mockRenderer);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'vaultWall'), true);
+
   const shoot = new ShootoutStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
   cam.cutsceneTimer = 0;
   rendered.length = 0;
@@ -902,6 +924,7 @@ test('H12: mobile fire latch, ADS button toggle, CSS pointer-events, and realist
   esc.render(mockRenderer);
   assert.equal(rendered.some((d) => d.key === 'suvBody'), true);
   assert.equal(rendered.some((d) => d.opts?.tex === 'plaster'), true);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'highwaySign'), true);
   assert.equal(mockRenderer.atmosphere.fog, '#bfd2e2');
 });
 

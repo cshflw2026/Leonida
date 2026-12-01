@@ -373,52 +373,68 @@ export class HeistModal {
       const rgbHex = `#${rHex}${gHex}${bHex}`;
 
       if (p.kind === 2) {
-        // Directional bullet tracer streak
+        // Directional supersonic bullet tracer streak
         this.renderer.drawMesh('box', {
           x: p.x, y: p.y, z: p.z, ry: p.ry,
-          sx: p.size, sy: p.size, sz: p.length,
-          color: rgbHex, emissive: rgbHex, emissiveMult: 1.45, alpha: Math.min(1, a * 1.4),
+          sx: p.size * 0.65, sy: p.size * 0.65, sz: p.length,
+          color: rgbHex, emissive: rgbHex, emissiveMult: 1.35, alpha: Math.min(1, a * 1.4),
         });
       } else if (p.kind === 3) {
         // Spinning metallic brass shell casing
         this.renderer.drawMesh('cyl', {
           x: p.x, y: p.y, z: p.z, rx: p.rx, ry: p.ry, rz: p.rz,
           sx: p.size, sy: p.length, sz: p.size,
-          color: '#facc15', roughness: 0.18, metallic: 0.94, alpha: Math.min(1, a * 1.6),
+          color: '#e5b842', roughness: 0.2, metallic: 0.94, alpha: Math.min(1, a * 1.6),
         });
       } else if (p.kind === 4) {
-        // Expanding soft smoke puff
+        // Expanding billboarded gunsmoke / concrete dust cloud
         const s = p.size * (1.8 - a * 0.8);
-        this.renderer.drawMesh('sphere', {
+        this.renderer.drawMesh('quad', {
+          billboard: true,
           x: p.x, y: p.y, z: p.z,
-          sx: s, sy: s * 0.85, sz: s,
-          color: rgbHex, roughness: 0.95, metallic: 0, alpha: a * 0.42,
+          sx: s * 1.9, sz: s * 1.9,
+          color: rgbHex, tex: 'smokePuff', roughness: 0.96, metallic: 0, alpha: a * 0.52,
         });
       } else if (p.kind === 5) {
-        // Flat ground scorch decal
-        this.renderer.drawMesh('cyl', {
-          x: p.x, y: p.y, z: p.z, ry: p.ry,
-          sx: p.size, sy: 0.015, sz: p.size,
-          color: '#09090d', roughness: 0.98, metallic: 0, alpha: Math.min(0.65, a * 0.85),
+        // Organic soot explosion scorch decal on ground
+        this.renderer.drawMesh('quad', {
+          x: p.x, y: 0.016, z: p.z, ry: p.ry,
+          sx: p.size * 2.0, sz: p.size * 2.0,
+          color: '#141312', tex: 'smokePuff', roughness: 0.98, metallic: 0, alpha: Math.min(0.75, a * 0.9),
         });
       } else if (p.kind === 6) {
-        // Directional arterial blood droplet (flattens slightly when on ground)
+        // Directional arterial blood streak while airborne -> organic splatter decal on floor
         const onFloor = p.y <= 0.04;
-        this.renderer.drawMesh('sphere', {
-          x: p.x, y: p.y, z: p.z, ry: p.ry,
-          sx: onFloor ? p.size * 2.2 : p.size,
-          sy: onFloor ? 0.02 : p.size * 0.9,
-          sz: onFloor ? p.size * 2.2 : p.length,
-          color: rgbHex, roughness: 0.08, metallic: 0.05, alpha: Math.min(0.92, a * 1.4),
-        });
+        if (onFloor) {
+          this.renderer.drawMesh('quad', {
+            x: p.x, y: 0.02, z: p.z, ry: p.ry,
+            sx: p.size * 7.5, sz: p.size * 9.5,
+            color: '#ffffff', tex: 'bloodDecal', roughness: 0.07, metallic: 0.08, alpha: Math.min(0.92, a * 1.5),
+          });
+        } else {
+          this.renderer.drawMesh('box', {
+            x: p.x, y: p.y, z: p.z, ry: p.ry,
+            sx: p.size * 0.55, sy: p.size * 0.55, sz: p.length * 1.8,
+            color: '#5a060a', roughness: 0.12, metallic: 0.05, alpha: Math.min(0.9, a * 1.3),
+          });
+        }
       } else if (p.kind === 7) {
-        // Expanding glossy crimson ground blood pool
+        // Expanding coagulated crimson ground blood pool splatter
         const elapsed = p.maxLife - p.life;
-        const grow = Math.min(1.0, 0.25 + elapsed * 1.15);
-        this.renderer.drawMesh('cyl', {
-          x: p.x, y: p.y, z: p.z, ry: p.ry,
-          sx: p.size * grow, sy: 0.014, sz: p.length * grow,
-          color: rgbHex, roughness: 0.045, metallic: 0.12, alpha: Math.min(0.88, a * 2.2),
+        const grow = Math.min(1.0, 0.28 + elapsed * 1.15);
+        this.renderer.drawMesh('quad', {
+          x: p.x, y: 0.015, z: p.z, ry: p.ry,
+          sx: p.size * 2.15 * grow, sz: p.length * 2.15 * grow,
+          color: '#ffffff', tex: 'bloodDecal', roughness: 0.05, metallic: 0.1, alpha: Math.min(0.94, a * 2.2),
+        });
+      } else if (p.kind === 8) {
+        // Volumetric arterial blood mist billboard
+        const s = p.size * (1.75 - a * 0.75);
+        this.renderer.drawMesh('quad', {
+          billboard: true,
+          x: p.x, y: p.y, z: p.z,
+          sx: s * 1.5, sz: s * 1.5,
+          color: '#ffffff', tex: 'bloodMist', roughness: 0.9, metallic: 0, alpha: a * 0.65,
         });
       } else {
         // Debris chunk (0) or glowing spark (1)

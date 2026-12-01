@@ -9,7 +9,7 @@ export class ParticlePool {
     this.capacity = capacity;
     this.items = Array.from({ length: capacity }, () => ({
       active: false,
-      kind: 0, // 0:debris, 1:glow spark, 2:tracer streak, 3:brass casing, 4:smoke puff, 5:scorch decal, 6:blood droplet, 7:blood pool
+      kind: 0, // 0:debris, 1:glow spark, 2:tracer streak, 3:brass casing, 4:smoke puff, 5:scorch decal, 6:blood droplet, 7:blood pool, 8:blood mist
       x: 0, y: 0, z: 0,
       vx: 0, vy: 0, vz: 0,
       rx: 0, ry: 0, rz: 0,
@@ -197,40 +197,104 @@ export class ParticlePool {
   }
 
   /**
-   * Directional arterial blood droplets spraying along bullet exit/impact vector.
+   * Volumetric crimson blood mist + directional arterial spray droplets along bullet exit vector.
    */
   spawnBloodSplatter(x, y, z, dirX = 0, dirY = 0.25, dirZ = 1, count = 12) {
     const n = this.reducedDensity ? Math.max(3, Math.ceil(count * 0.45)) : count;
     const dLen = Math.hypot(dirX, dirZ) || 1;
     const nx = dirX / dLen;
     const nz = dirZ / dLen;
+
+    // 2-3 soft aerosol blood mist clouds at impact point
+    const mistCount = this.reducedDensity ? 1 : (count >= 12 ? 3 : 2);
+    for (let m = 0; m < mistCount; m++) {
+      const mp = this._alloc();
+      mp.active = true;
+      mp.kind = 8;
+      mp.x = x + (m - 1) * 0.08;
+      mp.y = y + (m % 2) * 0.06;
+      mp.z = z + (m - 1) * 0.08;
+      mp.vx = nx * (1.2 + m * 0.45);
+      mp.vy = 0.35 + dirY * 0.6;
+      mp.vz = nz * (1.2 + m * 0.45);
+      mp.rx = 0;
+      mp.ry = 0;
+      mp.rz = 0;
+      mp.vrot = 0;
+      mp.size = 0.36 + m * 0.08;
+      mp.length = mp.size;
+      mp.gravity = 0.8;
+      mp.life = 0.32 + m * 0.05;
+      mp.maxLife = mp.life;
+      mp.r = 0.46;
+      mp.g = 0.04;
+      mp.b = 0.06;
+    }
+
     for (let i = 0; i < n; i++) {
       const p = this._alloc();
-      const spread = (((i * 73) % 19) / 18 - 0.5) * 1.1;
+      const spread = (((i * 73) % 19) / 18 - 0.5) * 1.15;
       const cs = Math.cos(spread), sn = Math.sin(spread);
       const sx = nx * cs - nz * sn;
       const sz = nx * sn + nz * cs;
-      const spd = 2.4 + ((i * 29) % 11) * 0.48;
+      const spd = 2.6 + ((i * 29) % 11) * 0.44;
       p.active = true;
       p.kind = 6;
       p.x = x;
       p.y = y;
       p.z = z;
       p.vx = sx * spd;
-      p.vy = 1.2 + dirY * 2.4 + ((i * 13) % 7) * 0.35;
+      p.vy = 1.0 + dirY * 2.0 + ((i * 13) % 7) * 0.28;
       p.vz = sz * spd;
       p.rx = 0;
       p.ry = Math.atan2(sx, sz);
       p.rz = 0;
       p.vrot = 0;
-      p.size = 0.055 + (i % 3) * 0.022;
-      p.length = p.size * 2.1;
-      p.gravity = 16.5;
-      p.life = 0.55 + (i % 4) * 0.14;
+      p.size = 0.032 + (i % 3) * 0.008;
+      p.length = 0.16 + (i % 3) * 0.04;
+      p.gravity = 17.5;
+      p.life = 0.65 + (i % 4) * 0.16;
       p.maxLife = p.life;
-      p.r = 0.55 + (i % 3) * 0.08;
+      p.r = 0.30 + (i % 3) * 0.05;
       p.g = 0.02;
-      p.b = 0.04;
+      p.b = 0.03;
+    }
+  }
+
+  /**
+   * Realistic concrete bullet impact chips + expanding matte dust puff.
+   */
+  spawnImpactDust(x, y, z, count = 4) {
+    this.spawnSmoke(x, y, z, '#b8b2a8', Math.max(1, Math.min(3, Math.ceil(count * 0.5))), {
+      speed: 1.5,
+      size: 0.24,
+      life: 0.45,
+    });
+    const chips = this.reducedDensity ? 1 : Math.min(4, count);
+    for (let i = 0; i < chips; i++) {
+      const p = this._alloc();
+      const ang = (i / Math.max(1, chips)) * Math.PI * 2 + (this.cursor % 5) * 0.4;
+      const spd = 2.4 + (i % 3) * 0.9;
+      p.active = true;
+      p.kind = 0;
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      p.vx = Math.cos(ang) * spd;
+      p.vy = 1.8 + (i % 2) * 0.9;
+      p.vz = Math.sin(ang) * spd;
+      p.rx = i * 0.9;
+      p.ry = i * 1.3;
+      p.rz = 0;
+      p.vrot = 14.0;
+      p.size = 0.045 + (i % 2) * 0.02;
+      p.length = p.size;
+      p.gravity = 16;
+      p.life = 0.32 + (i % 3) * 0.06;
+      p.maxLife = p.life;
+      p.r = 0.68;
+      p.g = 0.65;
+      p.b = 0.60;
     }
   }
 
@@ -277,17 +341,17 @@ export class ParticlePool {
       p.y += p.vy * dt;
       p.z += p.vz * dt;
 
-      if (p.kind === 4) {
-        // Smoke expands & slows
-        p.vx *= 0.94;
-        p.vz *= 0.94;
+      if (p.kind === 4 || p.kind === 8) {
+        // Smoke & blood mist expand & slow down smoothly
+        p.vx *= 0.92;
+        p.vz *= 0.92;
       } else if (p.kind === 6) {
         // Blood droplets stick/flatten on impact with ground
         if (p.y <= 0.03) {
-          p.y = 0.028;
+          p.y = 0.024;
           p.vy = 0;
-          p.vx *= 0.15;
-          p.vz *= 0.15;
+          p.vx *= 0.12;
+          p.vz *= 0.12;
           p.gravity = 0;
         }
       } else if (p.kind !== 2 && p.y < p.size * 0.5) {

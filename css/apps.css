@@ -1429,8 +1429,8 @@
   width: 96px;
   height: 96px;
   border-radius: var(--radius-pill);
-  background: rgba(12, 16, 30, 0.56);
-  border: 1.5px solid rgba(0, 229, 195, 0.45);
+  background: rgba(15, 20, 26, 0.68);
+  border: 1.5px solid rgba(148, 163, 184, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1439,15 +1439,15 @@
 }
 
 .heist-stick.is-aim {
-  border-color: rgba(255, 77, 141, 0.55);
+  border-color: rgba(203, 213, 225, 0.55);
 }
 
 .heist-stick-knob {
   width: 40px;
   height: 40px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.24);
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  background: rgba(226, 232, 240, 0.24);
+  border: 1.5px solid rgba(241, 245, 249, 0.65);
   pointer-events: none;
 }
 
@@ -1472,8 +1472,8 @@
   min-height: 60px;
   padding: 0;
   border-radius: var(--radius-md);
-  background: rgba(12, 16, 28, 0.72);
-  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  background: rgba(15, 20, 26, 0.82);
+  border: 1.5px solid rgba(203, 213, 225, 0.36);
   color: #f8fafc;
   font-size: 20px;
   font-weight: 800;
@@ -1483,8 +1483,8 @@
 
 .heist-steer-btn.is-pressed {
   transform: scale(0.94);
-  background: rgba(0, 229, 195, 0.28);
-  border-color: #00e5c3;
+  background: rgba(51, 65, 85, 0.92);
+  border-color: #cbd5e1;
 }
 
 .heist-combat-cluster {
@@ -1501,8 +1501,8 @@
   min-height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
-  border: 1.5px solid rgba(248, 250, 252, 0.45);
-  background: rgba(12, 16, 28, 0.72);
+  border: 1.5px solid rgba(203, 213, 225, 0.45);
+  background: rgba(15, 20, 26, 0.82);
   color: #f8fafc;
   font-size: 11px;
   font-weight: 800;
@@ -1513,9 +1513,9 @@
 }
 
 .heist-ads-btn.is-active {
-  background: rgba(251, 191, 36, 0.28);
-  border-color: #fbbf24;
-  color: #fef08a;
+  background: rgba(217, 119, 6, 0.32);
+  border-color: #f59e0b;
+  color: #fef3c7;
   transform: scale(1.04);
 }
 
@@ -1525,8 +1525,8 @@
   min-height: 82px;
   padding: 0;
   border-radius: var(--radius-pill);
-  border: 2px solid rgba(255, 77, 141, 0.85);
-  background: radial-gradient(circle at 35% 30%, rgba(255, 77, 141, 0.45), rgba(190, 18, 60, 0.78));
+  border: 2px solid rgba(220, 38, 38, 0.78);
+  background: radial-gradient(circle at 35% 30%, rgba(185, 28, 28, 0.58), rgba(127, 29, 29, 0.88));
   color: #ffffff;
   font-size: 12px;
   font-weight: 800;
@@ -1538,8 +1538,8 @@
 
 .heist-fire-btn.is-pressed {
   transform: scale(0.92);
-  border-color: #fde68a;
-  background: rgba(244, 63, 94, 0.92);
+  border-color: #fca5a5;
+  background: rgba(185, 28, 28, 0.96);
 }
 
 .heist-action-col {

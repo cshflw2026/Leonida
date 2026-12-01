@@ -157,10 +157,10 @@ export class ShootoutStage {
 
     // Sheltering bank plaza bystanders cowering behind portico columns
     this.bystanders = [
-      { id: 1, x: -10.5, z: 15.8, yaw: 0.3, skinColor: '#e2b293', hairColor: '#271c15', bodyColor: '#e11d48', pantsColor: '#1e293b' },
-      { id: 2, x: -5.8, z: 16.0, yaw: -0.2, skinColor: '#c68b67', hairColor: '#171717', bodyColor: '#0284c7', pantsColor: '#334155' },
-      { id: 3, x: 5.8, z: 16.0, yaw: 0.25, skinColor: '#8d5524', hairColor: '#111827', bodyColor: '#f59e0b', pantsColor: '#1f2937' },
-      { id: 4, x: 10.5, z: 15.8, yaw: -0.35, skinColor: '#f1c27d', hairColor: '#78350f', bodyColor: '#10b981', pantsColor: '#1e293b' },
+      { id: 1, x: -10.5, z: 15.8, yaw: 0.3, skinColor: '#e2b293', hairColor: '#271c15', bodyColor: '#4b5563', pantsColor: '#1e293b' },
+      { id: 2, x: -5.8, z: 16.0, yaw: -0.2, skinColor: '#c68b67', hairColor: '#171717', bodyColor: '#3b495e', pantsColor: '#334155' },
+      { id: 3, x: 5.8, z: 16.0, yaw: 0.25, skinColor: '#8d5524', hairColor: '#111827', bodyColor: '#5c4f44', pantsColor: '#1f2937' },
+      { id: 4, x: 10.5, z: 15.8, yaw: -0.35, skinColor: '#f1c27d', hairColor: '#78350f', bodyColor: '#3f4e45', pantsColor: '#1e293b' },
     ];
 
     this._spawnWave(0);
@@ -441,17 +441,16 @@ export class ShootoutStage {
     if (cover.hp <= 0) return;
     cover.hp -= dmg;
     if (cover.kind === 'glass') {
-      this.particles.spawnBurst(hitX, 1.0, hitZ, '#7dd3fc', 8, { speed: 6, size: 0.12, glow: false, life: 0.5 });
+      this.particles.spawnBurst(hitX, 1.0, hitZ, '#cbd5e1', 7, { speed: 5.5, size: 0.08, glow: false, life: 0.45 });
       if (cover.hp <= 0) {
         playGlassShatter();
-        this.particles.spawnBurst(cover.x, 1.0, cover.z, '#bae6fd', 22, { speed: 9, size: 0.18, glow: false, life: 0.75 });
+        this.particles.spawnBurst(cover.x, 1.0, cover.z, '#e2e8f0', 20, { speed: 8.5, size: 0.14, glow: false, life: 0.7 });
       }
     } else {
-      this.particles.spawnBurst(hitX, 0.8, hitZ, '#fbbf24', 5, { speed: 5, size: 0.1, glow: true, life: 0.25 });
-      this.particles.spawnSmoke(hitX, 0.7, hitZ, '#94a3b8', 2, { speed: 1.6, size: 0.28, life: 0.55 });
+      this.particles.spawnImpactDust(hitX, 0.8, hitZ, 4);
       if (cover.hp <= 0) {
-        this.particles.spawnBurst(cover.x, 0.7, cover.z, '#64748b', 20, { speed: 8, size: 0.22, glow: false, life: 0.65 });
-        this.particles.spawnSmoke(cover.x, 0.6, cover.z, '#475569', 5, { speed: 2.4, size: 0.5, life: 0.9 });
+        this.particles.spawnBurst(cover.x, 0.7, cover.z, '#78716c', 18, { speed: 7.5, size: 0.16, glow: false, life: 0.6 });
+        this.particles.spawnSmoke(cover.x, 0.6, cover.z, '#94a3b8', 5, { speed: 2.4, size: 0.5, life: 0.9 });
         if (this.player.coverId === cover.id) {
           this.player.inCover = false;
           this.player.coverId = null;
@@ -574,8 +573,9 @@ export class ShootoutStage {
     this.muzzlePos.y = my;
     this.muzzlePos.z = mz;
 
-    // Eject spinning brass shell casing from right ejection port
+    // Eject spinning brass shell casing from right ejection port + subtle muzzle gunsmoke puff
     this.particles.spawnShellCasing(mx - sy * 0.2, my + 0.02, mz - cy * 0.2, aimYaw);
+    this.particles.spawnSmoke(mx, my, mz, '#cbd5e1', 1, { speed: 1.2, size: 0.16, life: 0.25 });
 
     let landedHit = false;
     const effSpread = w.spreadRad * adsSpreadMult;
@@ -1210,8 +1210,8 @@ export class ShootoutStage {
         renderer.drawMesh('box', {
           x: c.x, y: c.height * 0.5, z: c.z,
           sx: c.halfW * 2 - 0.08, sy: c.height - 0.1, sz: c.halfD * 2,
-          color: '#7dd3fc', emissive: '#00e5c3', emissiveMult: 0.22,
-          roughness: 0.06, metallic: 0.85, alpha: 0.4,
+          color: '#334155', emissive: '#000000', emissiveMult: 0,
+          roughness: 0.08, metallic: 0.72, alpha: 0.44,
         });
       } else {
         const hpRatio = clamp(c.hp / c.maxHp, 0.25, 1.0);
@@ -1236,12 +1236,12 @@ export class ShootoutStage {
       });
     }
 
-    // Thrown Tactical Frag Grenades
+    // Thrown Tactical Frag Grenades (realistic olive-drab casing)
     for (const g of this.thrownGrenades) {
       renderer.drawMesh('sphere', {
         x: g.x, y: g.y, z: g.z,
-        sx: 0.3, sy: 0.3, sz: 0.3,
-        color: '#1e293b', emissive: '#00e5c3', emissiveMult: 1.1, roughness: 0.25, metallic: 0.85,
+        sx: 0.22, sy: 0.26, sz: 0.22,
+        color: '#3f4a3c', roughness: 0.55, metallic: 0.35,
       });
     }
 
@@ -1327,13 +1327,13 @@ export class ShootoutStage {
       drawRagdoll3D(renderer, this.ragdolls.bodies[i]);
     }
 
-    // Enemy Tracer Bullets
+    // Slim Supersonic Brass Enemy Tracers
     for (const b of this.enemyBullets) {
       renderer.drawMesh('box', {
         x: b.x, y: b.y, z: b.z,
-        sx: 0.08, sy: 0.08, sz: 0.85,
+        sx: 0.028, sy: 0.028, sz: 0.65,
         ry: Math.atan2(b.vx, b.vz),
-        color: b.color, emissive: b.color, emissiveMult: 1.4,
+        color: '#fde68a', emissive: '#f59e0b', emissiveMult: 0.95,
       });
     }
 

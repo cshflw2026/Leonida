@@ -9,9 +9,10 @@ import {
   drawCharacter3D,
   drawCharacterShadow,
   drawFirstPersonViewmodel3D,
-  drawNeonSkylineRing,
   drawPalmTree3D,
   drawSecurityCamera3D,
+  drawStreetTree3D,
+  drawUrbanBuilding3D,
 } from '../webgl/sceneHelpers.js';
 import { playAlarmKlaxon, playSafeClick } from '../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
@@ -81,10 +82,10 @@ export class InfiltrationStage {
 
     // Bank lobby customers / civilians strolling quietly (freeze & cower if alarm rings)
     this.civilians = [
-      { id: 1, x: -1.8, z: 7.4, yaw: Math.PI, wpA: [-1.8, 8.8], wpB: [-1.8, 5.2], dir: 1, speed: 1.15, phase: 0.3, movingNow: false, skinColor: '#e2b293', hairColor: '#78350f', bodyColor: '#0ea5e9', pantsColor: '#1e293b' },
-      { id: 2, x: 1.8, z: 5.8, yaw: Math.PI, wpA: [1.8, 5.2], wpB: [1.8, 8.8], dir: 1, speed: 1.1, phase: 1.7, movingNow: false, skinColor: '#8d5524', hairColor: '#111827', bodyColor: '#e11d48', pantsColor: '#334155' },
-      { id: 3, x: -8.6, z: 3.8, yaw: 0.2, wpA: [-9.2, 6.2], wpB: [-8.2, 1.2], dir: 1, speed: 1.0, phase: 2.4, movingNow: false, skinColor: '#f1c27d', hairColor: '#1c1917', bodyColor: '#f59e0b', pantsColor: '#1f2937' },
-      { id: 4, x: 8.6, z: 4.5, yaw: -0.3, wpA: [8.8, 6.5], wpB: [8.2, 2.0], dir: 1, speed: 1.05, phase: 0.9, movingNow: false, skinColor: '#c68b67', hairColor: '#451a03', bodyColor: '#10b981', pantsColor: '#1e293b' },
+      { id: 1, x: -1.8, z: 7.4, yaw: Math.PI, wpA: [-1.8, 8.8], wpB: [-1.8, 5.2], dir: 1, speed: 1.15, phase: 0.3, movingNow: false, skinColor: '#e2b293', hairColor: '#78350f', bodyColor: '#3b495e', pantsColor: '#1e293b' },
+      { id: 2, x: 1.8, z: 5.8, yaw: Math.PI, wpA: [1.8, 5.2], wpB: [1.8, 8.8], dir: 1, speed: 1.1, phase: 1.7, movingNow: false, skinColor: '#8d5524', hairColor: '#111827', bodyColor: '#574b42', pantsColor: '#334155' },
+      { id: 3, x: -8.6, z: 3.8, yaw: 0.2, wpA: [-9.2, 6.2], wpB: [-8.2, 1.2], dir: 1, speed: 1.0, phase: 2.4, movingNow: false, skinColor: '#f1c27d', hairColor: '#1c1917', bodyColor: '#4a5546', pantsColor: '#1f2937' },
+      { id: 4, x: 8.6, z: 4.5, yaw: -0.3, wpA: [8.8, 6.5], wpB: [8.2, 2.0], dir: 1, speed: 1.05, phase: 0.9, movingNow: false, skinColor: '#c68b67', hairColor: '#451a03', bodyColor: '#4b5563', pantsColor: '#1e293b' },
     ];
 
     this.cameras = [
@@ -393,104 +394,113 @@ export class InfiltrationStage {
   }
 
   render(renderer) {
-    const pal = this.contract.palette;
-    renderer.setAtmosphere(pal.fog, 0.017);
+    renderer.setAtmosphere('#c6d5e3', 0.008);
 
-    // Dynamic Point Lights
-    renderer.addPointLight(this.terminal.x, 2.2, this.terminal.z, this.terminalHacked ? '#2ee59d' : '#00e5c3', 1.8, 10.0);
-    renderer.addPointLight(0, 4.2, 0.5, '#f8fafc', 0.9, 14.0);
+    // Sunlit Daylight Interior Fill & Security Lighting
+    renderer.addPointLight(this.terminal.x, 2.2, this.terminal.z, this.terminalHacked ? '#22c55e' : '#38bdf8', 0.45, 7.5);
+    renderer.addPointLight(0, 4.2, 0.5, '#fffbeb', 0.85, 16.0);
     if (this.activeDecoy) {
-      renderer.addPointLight(this.activeDecoy.x, 1.0, this.activeDecoy.z, '#00e5c3', 2.0, 8.5);
+      renderer.addPointLight(this.activeDecoy.x, 1.0, this.activeDecoy.z, '#38bdf8', 0.9, 6.5);
     }
     if (this.alarmTriggered) {
       const flash = Math.sin(this.timeSec * 12) > 0;
-      renderer.addPointLight(-6, 4.0, -4, flash ? '#ff2e55' : '#38bdf8', 2.4, 15.0);
-      renderer.addPointLight(6, 4.0, 4, flash ? '#38bdf8' : '#ff2e55', 2.4, 15.0);
+      renderer.addPointLight(-6, 4.0, -4, flash ? '#dc2626' : '#2563eb', 1.4, 13.0);
+      renderer.addPointLight(6, 4.0, 4, flash ? '#2563eb' : '#dc2626', 1.4, 13.0);
     }
 
-    // Polished Veined Bank Marble Floor
+    // Warm Travertine Marble Atrium Floor
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: 0.5,
       sx: 25, sy: 1, sz: 27,
-      color: '#ece6da', tex: 'marble', texTile: 2.2, roughness: 0.14, metallic: 0.08,
+      color: '#ded6c8', tex: 'marble', texTile: 2.4, roughness: 0.28, metallic: 0.04,
     });
-    drawNeonSkylineRing(renderer, pal, 32);
+
+    // Daylight Street Context Outside Bank Glass Curtain Wall
+    renderer.drawMesh('floor', {
+      x: 0, y: -0.08, z: -23,
+      sx: 64, sy: 1, sz: 22,
+      color: '#aeb4bc', tex: 'asphalt', texTile: 3.5, roughness: 0.82,
+    });
+    drawUrbanBuilding3D(renderer, { x: -22, z: -24, w: 13.5, h: 11.5, d: 7.5, ry: 0, style: 'brick', color: '#dfd3c5' });
+    drawUrbanBuilding3D(renderer, { x: 0, z: -24.5, w: 14.0, h: 10.8, d: 7.5, ry: 0, style: 'plaster', color: '#e6e8ec' });
+    drawUrbanBuilding3D(renderer, { x: 22, z: -24, w: 13.5, h: 12.2, d: 7.5, ry: 0, style: 'plaster', color: '#dde6e0' });
+    drawStreetTree3D(renderer, -8.5, -16.2, 1.0);
+    drawStreetTree3D(renderer, 8.5, -16.2, 1.0);
 
     // Bank Atrium Curtain Wall Perimeter & Architectural Mullions
-    // Back lobby glass facade looking out onto Vice skyline
     renderer.drawMesh('box', {
       x: 0, y: 2.3, z: -12.6,
-      sx: 24.4, sy: 4.6, sz: 0.18,
-      color: '#38bdf8', roughness: 0.08, metallic: 0.8, alpha: 0.24,
+      sx: 24.4, sy: 4.6, sz: 0.14,
+      color: '#cbd5e1', roughness: 0.08, metallic: 0.65, alpha: 0.18,
     });
     for (let mx = -12; mx <= 12; mx += 4) {
       renderer.drawMesh('box', {
         x: mx, y: 2.3, z: -12.6,
-        sx: 0.26, sy: 4.7, sz: 0.34,
-        color: '#1e293b', roughness: 0.3, metallic: 0.85, tex: 'metal',
+        sx: 0.24, sy: 4.7, sz: 0.32,
+        color: '#2b3240', roughness: 0.38, metallic: 0.72, tex: 'metal',
       });
     }
-    // Side walls (lower marble wainscoting + upper glass)
+    // Side walls (limestone wainscoting + clear architectural glazing)
     for (let sx = -1; sx <= 1; sx += 2) {
       renderer.drawMesh('box', {
         x: sx * 12.2, y: 0.75, z: 0.5,
         sx: 0.45, sy: 1.5, sz: 26.5,
-        color: '#1b2033', roughness: 0.35, metallic: 0.4, tex: 'metal',
+        color: '#c9c3b8', roughness: 0.72, metallic: 0.06, tex: 'marble',
       });
       renderer.drawMesh('box', {
         x: sx * 12.2, y: 3.1, z: 0.5,
-        sx: 0.15, sy: 3.2, sz: 26.2,
-        color: '#38bdf8', roughness: 0.08, metallic: 0.8, alpha: 0.2,
+        sx: 0.14, sy: 3.2, sz: 26.2,
+        color: '#cbd5e1', roughness: 0.08, metallic: 0.65, alpha: 0.18,
       });
     }
-    // Enclosed Coffered Bank Atrium Ceiling + Skylight Glass Bays + Warm Linear Light Bars
+    // Matte Plaster Coffered Bank Atrium Ceiling + Skylight Panels
     renderer.drawMesh('box', {
       x: 0, y: 4.74, z: 0.5,
       sx: 24.6, sy: 0.24, sz: 26.8,
-      color: '#111626', roughness: 0.48, metallic: 0.55, tex: 'metal',
+      color: '#d4cfc5', roughness: 0.78, metallic: 0.04, tex: 'plaster',
     });
     for (const cz of [-8, -2, 4, 10]) {
       renderer.drawMesh('box', {
         x: 0, y: 4.55, z: cz,
         sx: 24.4, sy: 0.28, sz: 0.48,
-        color: '#111629', roughness: 0.4, metallic: 0.75,
+        color: '#b8b2a6', roughness: 0.75, metallic: 0.06,
       });
       renderer.drawMesh('box', {
-        x: 0, y: 4.22, z: cz,
-        sx: 7.4, sy: 0.08, sz: 0.14,
-        color: '#fef3c7', emissive: '#fde68a', emissiveMult: 1.25,
+        x: 0, y: 4.4, z: cz,
+        sx: 7.4, sy: 0.08, sz: 0.36,
+        color: '#fffbeb', emissive: '#fef3c7', emissiveMult: 0.35, roughness: 0.2,
       });
     }
-    // Golden Leonida Reserve Emblem & Wall Kiosks (ATMs + Leather Lobby Benches)
+    // Brushed Brass Leonida Reserve Emblem & Matte Lobby ATMs + Leather Benches
     renderer.drawMesh('cyl', {
       x: 0, y: 3.35, z: -12.42,
       rx: Math.PI * 0.5,
       sx: 1.35, sy: 0.12, sz: 1.35,
-      color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.35, roughness: 0.18, metallic: 0.94,
+      color: '#c59b42', roughness: 0.26, metallic: 0.88,
     });
     for (const side of [-1, 1]) {
       for (const kz of [-2.2, 2.2]) {
         renderer.drawMesh('box', {
           x: side * 11.7, y: 1.15, z: kz,
           sx: 0.52, sy: 2.1, sz: 1.15,
-          color: '#161e30', roughness: 0.32, metallic: 0.8, tex: 'metal',
+          color: '#1f2937', roughness: 0.48, metallic: 0.42, tex: 'metal',
         });
         renderer.drawMesh('box', {
           x: side * 11.42, y: 1.38, z: kz,
           sx: 0.06, sy: 0.54, sz: 0.72,
-          color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 0.95,
+          color: '#1e3a5f', emissive: '#38bdf8', emissiveMult: 0.25, roughness: 0.12,
         });
       }
       // Leather lobby waiting bench
       renderer.drawMesh('box', {
         x: side * 10.6, y: 0.44, z: 7.2,
         sx: 0.95, sy: 0.22, sz: 2.8,
-        color: '#1e1b2e', roughness: 0.45, metallic: 0.15,
+        color: '#2b2420', roughness: 0.62, metallic: 0.06,
       });
       renderer.drawMesh('box', {
         x: side * 10.95, y: 0.78, z: 7.2,
         sx: 0.18, sy: 0.55, sz: 2.8,
-        color: '#171524', roughness: 0.5,
+        color: '#231d1a', roughness: 0.65,
       });
     }
 
@@ -568,12 +578,12 @@ export class InfiltrationStage {
             color: '#fbbf24', roughness: 0.2, metallic: 0.94,
           });
         }
-        // Two glowing teller terminal monitors & cash trays behind glass
+        // Two subtle teller terminal monitors behind glass
         for (const tx of [-0.85, 0.85]) {
           renderer.drawMesh('box', {
             x: p.x + tx, y: 1.36, z: p.z - 0.25, rx: -0.25,
             sx: 0.48, sy: 0.32, sz: 0.05,
-            color: '#0f172a', emissive: '#38bdf8', emissiveMult: 0.65,
+            color: '#1e293b', emissive: '#38bdf8', emissiveMult: 0.25, roughness: 0.15,
           });
         }
       }
@@ -583,38 +593,38 @@ export class InfiltrationStage {
     renderer.drawMesh('box', {
       x: this.terminal.x, y: 0.6, z: this.terminal.z,
       sx: 1.4, sy: 1.2, sz: 0.85,
-      color: '#172036', roughness: 0.3, metallic: 0.78, tex: 'metal',
+      color: '#1f2937', roughness: 0.42, metallic: 0.58, tex: 'metal',
     });
-    const termCol = this.terminalHacked ? '#2ee59d' : '#00e5c3';
+    const termCol = this.terminalHacked ? '#16a34a' : '#0284c7';
     renderer.drawMesh('box', {
       x: this.terminal.x, y: 1.48, z: this.terminal.z - 0.1, rx: -0.22,
       sx: 1.25, sy: 0.68, sz: 0.08,
-      color: termCol, emissive: termCol, emissiveMult: 0.95, roughness: 0.1,
+      color: termCol, emissive: termCol, emissiveMult: 0.35, roughness: 0.12,
     });
 
-    // Optional Bonus Bullion & Ledger Briefcase on Display Stand
+    // Optional Bonus Bullion & Ledger Attaché Briefcase resting statically on Display Stand
     if (!this.sideStash.taken) {
       renderer.drawMesh('box', {
         x: this.sideStash.x, y: 0.32, z: this.sideStash.z,
         sx: 0.95, sy: 0.64, sz: 0.95,
-        color: '#1e2438', roughness: 0.35, metallic: 0.6,
+        color: '#2b2623', roughness: 0.55, metallic: 0.25,
       });
       renderer.drawMesh('box', {
-        x: this.sideStash.x, y: 0.86 + Math.sin(this.timeSec * 3.5) * 0.08, z: this.sideStash.z,
-        ry: this.timeSec * 1.4,
-        sx: 0.64, sy: 0.26, sz: 0.44,
-        color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.45, roughness: 0.18, metallic: 0.95,
+        x: this.sideStash.x, y: 0.77, z: this.sideStash.z,
+        ry: 0.25,
+        sx: 0.64, sy: 0.22, sz: 0.44,
+        color: '#c59b42', roughness: 0.28, metallic: 0.85,
       });
     }
 
     // Patrol Guards + Ray-Clipped Occluded Vision Cones!
-    const coneCol = this.alarmTriggered ? '#f43f5e' : '#ff8a4c';
+    const coneCol = this.alarmTriggered ? '#dc2626' : '#b45309';
     for (const g of this.guards) {
       if (!g.alive) continue;
       drawCharacter3D(renderer, {
         x: g.x, z: g.z, yaw: g.yaw,
         role: 'cop',
-        bodyColor: '#1f2937',
+        bodyColor: '#1d2432',
         accentColor: coneCol,
         skinColor: g.skinColor,
         hairColor: g.hairColor,
@@ -628,7 +638,7 @@ export class InfiltrationStage {
         this.pillars, this.fanScratch, 26
       );
       renderer.drawDynamicFan(this.fanScratch, nFloats, {
-        color: coneCol, emissive: coneCol, emissiveMult: 0.65, alpha: 0.25,
+        color: coneCol, emissive: coneCol, emissiveMult: 0.15, alpha: 0.14,
       });
     }
 
@@ -673,7 +683,7 @@ export class InfiltrationStage {
           this.pillars, this.fanScratch, 22
         );
         renderer.drawDynamicFan(this.fanScratch, nFloats, {
-          color: '#ff4d8d', emissive: '#ff4d8d', emissiveMult: 0.55, alpha: 0.18,
+          color: '#b45309', emissive: '#b45309', emissiveMult: 0.12, alpha: 0.11,
         });
       }
     }
@@ -681,15 +691,15 @@ export class InfiltrationStage {
     // Active EMP Decoy Emitter
     if (this.activeDecoy) {
       renderer.drawMesh('cyl', {
-        x: this.activeDecoy.x, y: 0.22, z: this.activeDecoy.z, ry: this.timeSec * 4,
-        sx: 0.42, sy: 0.32, sz: 0.42,
-        color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 1.0, roughness: 0.2, metallic: 0.85,
+        x: this.activeDecoy.x, y: 0.16, z: this.activeDecoy.z, ry: this.timeSec * 2,
+        sx: 0.36, sy: 0.24, sz: 0.36,
+        color: '#1e293b', emissive: '#0284c7', emissiveMult: 0.45, roughness: 0.35, metallic: 0.75,
       });
       renderer.drawMesh('torus', {
-        x: this.activeDecoy.x, y: 0.08, z: this.activeDecoy.z,
+        x: this.activeDecoy.x, y: 0.06, z: this.activeDecoy.z,
         rz: Math.PI * 0.5,
-        sx: 1.2 + Math.sin(this.timeSec * 8) * 0.25, sy: 1.2 + Math.sin(this.timeSec * 8) * 0.25, sz: 1.2,
-        color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 0.85, alpha: 0.45,
+        sx: 0.95 + Math.sin(this.timeSec * 6) * 0.15, sy: 0.95 + Math.sin(this.timeSec * 6) * 0.15, sz: 0.95,
+        color: '#0284c7', emissive: '#0284c7', emissiveMult: 0.25, alpha: 0.22,
       });
     }
 
@@ -705,7 +715,7 @@ export class InfiltrationStage {
         yaw: this.player.yaw,
         pitch: this.player.pitch,
         weaponId: nearTerm ? 'hacking' : 'pistol',
-        accentColor: '#00e5c3',
+        accentColor: '#38bdf8',
         skinColor: '#e2b293',
         walkPhase: this.player.walkPhase,
         moveAmt: this.player.moving ? 1 : 0,
@@ -713,16 +723,11 @@ export class InfiltrationStage {
       });
     }
 
-    // Additive glow accents
-    renderer.beginGlowPass();
-    renderer.drawGlowSprite(this.terminal.x, 1.55, this.terminal.z, 2.1, termCol, 0.55);
-    if (!this.sideStash.taken) {
-      renderer.drawGlowSprite(this.sideStash.x, 0.9, this.sideStash.z, 1.3, '#fbbf24', 0.55);
-    }
     if (this.activeDecoy) {
-      renderer.drawGlowSprite(this.activeDecoy.x, 0.55, this.activeDecoy.z, 2.4, '#00e5c3', 0.65);
+      renderer.beginGlowPass();
+      renderer.drawGlowSprite(this.activeDecoy.x, 0.45, this.activeDecoy.z, 1.4, '#38bdf8', 0.28);
+      renderer.endGlowPass();
     }
-    renderer.endGlowPass();
   }
 
   getHudState() {

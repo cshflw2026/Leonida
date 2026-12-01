@@ -145,7 +145,7 @@ export class EscapeStage {
     this.carRoll = clamp(latVel * 0.015, -0.2, 0.2);
     this.carPitch = this.nitroTimer > 0 ? -0.05 : (this.brakeTimer > 0 ? 0.035 : 0);
     if (Math.abs(latVel) > 5.2 && Math.random() < 0.45) {
-      this.particles.spawnSmoke(this.carX, 0.14, 1.35, '#cbd5e1', 1, { speed: 1.4, size: 0.32, life: 0.38 });
+      this.particles.spawnSmoke(this.carX, 0.14, 1.35, '#9ca3af', 1, { speed: 1.4, size: 0.32, life: 0.38 });
     }
 
     this.sirenTimer -= dt;
@@ -375,7 +375,7 @@ export class EscapeStage {
         renderer.drawMesh('box', {
           x: -1.8, y: 5.95, z: z + 0.21,
           sx: 4.6, sy: 1.38, sz: 0.1,
-          color: '#15803d', roughness: 0.45,
+          color: '#ffffff', tex: 'highwaySign', roughness: 0.42,
         });
         renderer.drawMesh('box', {
           x: 2.8, y: 5.95, z: z + 0.18,
@@ -385,7 +385,7 @@ export class EscapeStage {
         renderer.drawMesh('box', {
           x: 2.8, y: 5.95, z: z + 0.21,
           sx: 3.2, sy: 1.18, sz: 0.1,
-          color: '#15803d', roughness: 0.45,
+          color: '#ffffff', tex: 'highwaySign', roughness: 0.42,
         });
       } else {
         drawStreetLamp3D(renderer, -6.2, z, 1, 5.4, '#e5e7eb');

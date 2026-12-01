@@ -225,77 +225,76 @@ export class VaultStage {
   }
 
   render(renderer) {
-    const pal = this.contract.palette;
-    renderer.setAtmosphere(pal.fog, 0.018);
+    renderer.setAtmosphere('#9aa8b8', 0.011);
 
     const doorOpenFrac = this.twistTimer > 0 ? clamp((1.65 - this.twistTimer) / 1.4, 0, 1) : 0;
     const doorAngle = doorOpenFrac * 1.25;
 
-    // Dynamic Point Lights inside vault
-    renderer.addPointLight(0, 4.2, 2.0, '#e2e8f0', 1.15, 16.0);
-    renderer.addPointLight(this.vaultDoor.x, 2.5, this.vaultDoor.z + 1.5, this.twistTimer > 0 ? '#ff2e55' : '#00e5c3', 2.0, 12.0);
+    // Industrial Fluorescent & Vault Security Lighting
+    renderer.addPointLight(0, 4.2, 2.0, '#f1f5f9', 1.15, 16.0);
+    renderer.addPointLight(this.vaultDoor.x, 2.5, this.vaultDoor.z + 1.5, this.twistTimer > 0 ? '#dc2626' : '#e2e8f0', 0.85, 11.0);
     if (doorOpenFrac > 0.1) {
-      renderer.addPointLight(0, 2.4, this.vaultDoor.z - 2.2, '#fbbf24', 2.8 * doorOpenFrac, 12.0);
+      renderer.addPointLight(0, 2.4, this.vaultDoor.z - 2.2, '#fbbf24', 1.9 * doorOpenFrac, 11.0);
     }
 
-    // Polished Brushed Vault Floor & Treasury Alcove Floor
+    // Subterranean Reinforced Concrete Vault Floor
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: 0.5,
       sx: 19, sy: 1, sz: 24,
-      color: '#cfd8f0', tex: 'floor', texTile: 1.0, roughness: 0.22, metallic: 0.35,
+      color: '#8d95a0', tex: 'concrete', texTile: 3.5, roughness: 0.72, metallic: 0.08,
     });
 
-    // Subterranean Reinforced Concrete & Steel Vault Bulkhead Walls + Ceiling Ribs
+    // Reinforced Concrete & Steel Vault Bulkhead Walls + Deposit Box Banks
     for (let s = -1; s <= 1; s += 2) {
       renderer.drawMesh('box', {
         x: s * 9.3, y: 2.6, z: 1.5,
         sx: 0.85, sy: 5.2, sz: 22.5,
-        color: '#1b2032', roughness: 0.65, metallic: 0.35, tex: 'concrete',
+        color: '#5c6470', roughness: 0.78, metallic: 0.15, tex: 'concrete',
       });
       // Vertical structural vault steel buttresses
       for (let bz = -6; bz <= 10; bz += 4) {
         renderer.drawMesh('box', {
           x: s * 8.75, y: 2.6, z: bz,
           sx: 0.5, sy: 5.2, sz: 0.65,
-          color: '#111626', roughness: 0.35, metallic: 0.8, tex: 'metal',
+          color: '#2d3442', roughness: 0.42, metallic: 0.72, tex: 'metal',
         });
       }
     }
-    // Enclosed Armored Steel Ceiling, Overhead Conduits & Recessed Industrial Vault Lights
+    // Industrial Vault Steel Ceiling & Fluorescent Strip Fixtures
     renderer.drawMesh('box', {
       x: 0, y: 5.26, z: 1.5,
       sx: 19.2, sy: 0.24, sz: 23.0,
-      color: '#101522', roughness: 0.45, metallic: 0.72, tex: 'metal',
+      color: '#3a414c', roughness: 0.58, metallic: 0.55, tex: 'metal',
     });
     for (let bz = -6; bz <= 10; bz += 4) {
       renderer.drawMesh('box', {
         x: 0, y: 5.05, z: bz,
         sx: 18.6, sy: 0.42, sz: 0.65,
-        color: '#141a2b', roughness: 0.38, metallic: 0.8, tex: 'metal',
+        color: '#2b323d', roughness: 0.48, metallic: 0.7, tex: 'metal',
       });
       renderer.drawMesh('box', {
         x: 0, y: 4.82, z: bz + 1.8,
         sx: 4.8, sy: 0.08, sz: 0.24,
-        color: '#e0f2fe', emissive: '#bae6fd', emissiveMult: 1.15,
+        color: '#f1f5f9', emissive: '#f8fafc', emissiveMult: 0.45, roughness: 0.2,
       });
     }
-    // Safety deposit box wall banks lining left & right concrete bulkheads + floor laser tracks
+    // Brushed Steel Safety Deposit Box Wall Banks lining concrete bulkheads + floor laser tracks
     for (let s = -1; s <= 1; s += 2) {
       renderer.drawMesh('box', {
         x: s * 7.8, y: 0.03, z: 0.5,
         sx: 0.32, sy: 0.05, sz: 13.5,
-        color: '#1e293b', roughness: 0.3, metallic: 0.85,
+        color: '#334155', roughness: 0.45, metallic: 0.72,
       });
       for (const kz of [-4.0, 0.0, 4.0, 8.0]) {
         renderer.drawMesh('box', {
           x: s * 8.78, y: 1.55, z: kz,
           sx: 0.28, sy: 2.35, sz: 2.6,
-          color: '#232c42', roughness: 0.28, metallic: 0.85, tex: 'metal',
+          color: '#333b48', roughness: 0.38, metallic: 0.78, tex: 'metal',
         });
         renderer.drawMesh('box', {
           x: s * 8.62, y: 1.55, z: kz,
           sx: 0.05, sy: 1.9, sz: 2.2,
-          color: '#94a3b8', roughness: 0.22, metallic: 0.92,
+          color: '#cbd5e1', tex: 'vaultWall', texTile: 1.5, roughness: 0.35, metallic: 0.78,
         });
       }
     }
@@ -303,36 +302,36 @@ export class VaultStage {
     renderer.drawMesh('box', {
       x: -2.4, y: 0.68, z: -6.35,
       sx: 0.48, sy: 1.36, sz: 0.42,
-      color: '#182034', roughness: 0.32, metallic: 0.8, tex: 'metal',
+      color: '#28303d', roughness: 0.4, metallic: 0.7, tex: 'metal',
     });
     renderer.drawMesh('box', {
       x: -2.4, y: 1.38, z: -6.22, rx: -0.45,
       sx: 0.38, sy: 0.24, sz: 0.06,
-      color: this.tumblersLocked >= 3 ? '#2ee59d' : '#00e5c3',
-      emissive: this.tumblersLocked >= 3 ? '#2ee59d' : '#00e5c3', emissiveMult: 1.05,
+      color: this.tumblersLocked >= 3 ? '#16a34a' : '#0284c7',
+      emissive: this.tumblersLocked >= 3 ? '#16a34a' : '#0284c7', emissiveMult: 0.45,
     });
-    // Back bulkhead wall flanking the vault door + inner golden treasury room behind door!
+    // Back bulkhead wall flanking the vault door + inner treasury chamber behind door
     renderer.drawMesh('box', {
       x: -6.1, y: 2.6, z: this.vaultDoor.z,
       sx: 6.2, sy: 5.2, sz: 1.2,
-      color: '#181e30', roughness: 0.6, metallic: 0.45, tex: 'concrete',
+      color: '#5c6470', roughness: 0.76, metallic: 0.16, tex: 'concrete',
     });
     renderer.drawMesh('box', {
       x: 6.1, y: 2.6, z: this.vaultDoor.z,
       sx: 6.2, sy: 5.2, sz: 1.2,
-      color: '#181e30', roughness: 0.6, metallic: 0.45, tex: 'concrete',
+      color: '#5c6470', roughness: 0.76, metallic: 0.16, tex: 'concrete',
     });
     // Gold bullion chamber revealed behind vault door when it swings open
     renderer.drawMesh('box', {
       x: 0, y: 2.5, z: this.vaultDoor.z - 3.6,
       sx: 6.4, sy: 5.0, sz: 0.8,
-      color: '#1e1b2e', roughness: 0.4, metallic: 0.6, tex: 'metal',
+      color: '#475569', roughness: 0.45, metallic: 0.65, tex: 'vaultWall',
     });
     for (let gx = -1; gx <= 1; gx++) {
       renderer.drawMesh('box', {
         x: gx * 1.15, y: 0.55, z: this.vaultDoor.z - 2.1,
         sx: 0.9, sy: 1.1, sz: 0.9,
-        color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.42, roughness: 0.16, metallic: 0.96,
+        color: '#d4af37', roughness: 0.22, metallic: 0.94,
       });
     }
 
@@ -340,27 +339,27 @@ export class VaultStage {
     renderer.drawMesh('box', {
       x: -4.2, y: 0.1, z: -5.8,
       sx: 1.55, sy: 0.2, sz: 1.15,
-      color: '#334155', roughness: 0.65, tex: 'metal',
+      color: '#475569', roughness: 0.7, tex: 'metal',
     });
     for (let py = 0; py < 2; py++) {
       for (let px = -1; px <= 1; px++) {
         renderer.drawMesh('wedge', {
           x: -4.2 + px * 0.4, y: 0.34 + py * 0.22, z: -5.8,
           sx: 0.3, sy: 0.2, sz: 0.72,
-          color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.25, roughness: 0.16, metallic: 0.96,
+          color: '#d4af37', roughness: 0.2, metallic: 0.94,
         });
       }
     }
 
     // Rotating Dual Security Strobe Beacons mounted atop Vault Lintel
     const beaconFlash = Math.sin(this.timeSec * (this.twistTimer > 0 ? 18 : 3)) > 0;
-    const beaconColor = this.twistTimer > 0 ? '#ff2e55' : '#00e5c3';
+    const beaconColor = this.twistTimer > 0 ? '#dc2626' : '#0284c7';
     for (const bx of [-2.4, 2.4]) {
       renderer.drawMesh('sphere', {
         x: bx, y: 4.65, z: this.vaultDoor.z + 0.5,
-        sx: 0.28, sy: 0.28, sz: 0.28,
+        sx: 0.22, sy: 0.22, sz: 0.22,
         color: beaconColor, emissive: beaconColor,
-        emissiveMult: (bx < 0 ? beaconFlash : !beaconFlash) ? 1.6 : 0.25,
+        emissiveMult: (bx < 0 ? beaconFlash : !beaconFlash) ? 0.9 : 0.15,
       });
     }
 
@@ -374,46 +373,51 @@ export class VaultStage {
       alarmActive: this.twistTimer > 0,
     });
 
-    // Glass Display Pedestals holding Gold Bullion Stacks & Diamond Cases
+    // Glass Display Pedestals holding static Gold Bullion Stacks & Velvet Diamond Cases
     for (const rack of this.racks) {
       // Steel plinth base
       renderer.drawMesh('box', {
         x: rack.x, y: 0.58, z: rack.z,
         sx: 1.25, sy: 1.16, sz: 0.92,
-        color: '#1c2236', roughness: 0.35, metallic: 0.72, tex: 'metal',
+        color: '#2b3240', roughness: 0.42, metallic: 0.68, tex: 'metal',
       });
       // Tempered glass vitrine cover
       renderer.drawMesh('box', {
         x: rack.x, y: 1.56, z: rack.z,
         sx: 1.1, sy: 0.82, sz: 0.8,
-        color: '#38bdf8', roughness: 0.06, metallic: 0.85, alpha: 0.24,
+        color: '#cbd5e1', roughness: 0.08, metallic: 0.65, alpha: 0.18,
       });
       if (!rack.taken) {
         if (rack.kind === 'gold') {
-          // Stacked bullion ingots
+          // Static stacked bullion ingots resting on plinth
           for (let b = 0; b < 3; b++) {
             renderer.drawMesh('wedge', {
               x: rack.x + (b - 1) * 0.24,
-              y: 1.32 + Math.sin(this.timeSec * 3.5) * 0.05,
+              y: 1.26,
               z: rack.z,
-              ry: this.timeSec * 0.9,
+              ry: 0.08 * (b - 1),
               sx: 0.22, sy: 0.18, sz: 0.48,
-              color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.45, roughness: 0.16, metallic: 0.96,
+              color: '#d4af37', roughness: 0.2, metallic: 0.94,
             });
           }
         } else {
-          // Floating cut diamond/gemstone prism
+          // Open velvet gem tray + static cut gemstone
+          renderer.drawMesh('box', {
+            x: rack.x, y: 1.22, z: rack.z,
+            sx: 0.52, sy: 0.12, sz: 0.42,
+            color: '#3b1d2e', roughness: 0.85,
+          });
           renderer.drawMesh('sphere', {
-            x: rack.x, y: 1.5 + Math.sin(this.timeSec * 4) * 0.08, z: rack.z,
-            ry: this.timeSec * 1.6,
-            sx: 0.42, sy: 0.5, sz: 0.42,
-            color: rack.color, emissive: rack.color, emissiveMult: 0.75, roughness: 0.08, metallic: 0.9,
+            x: rack.x, y: 1.38, z: rack.z,
+            sx: 0.24, sy: 0.26, sz: 0.24,
+            color: rack.color === '#00e5c3' ? '#bae6fd' : '#fda4af',
+            roughness: 0.08, metallic: 0.85,
           });
         }
       }
     }
 
-    // Stanchion-mounted Volumetric Sweeping Security Lasers
+    // Stanchion-mounted Crisp Red Security Laser Beams (realistic 0.015m beam thickness)
     const laserDim = this.laserPauseTimer > 0 ? 0.15 : 1.0;
     for (const lz of this.lasers) {
       const beamZ = lz.z + Math.sin(lz.phase) * 1.65;
@@ -421,22 +425,17 @@ export class VaultStage {
       for (let side = -1; side <= 1; side += 2) {
         renderer.drawMesh('box', {
           x: side * lz.span, y: 0.72, z: beamZ,
-          sx: 0.28, sy: 1.44, sz: 0.28,
-          color: '#0f172a', roughness: 0.3, metallic: 0.85,
-          emissive: '#ff2e55', emissiveMult: 0.55 * laserDim,
+          sx: 0.24, sy: 1.44, sz: 0.24,
+          color: '#1f2937', roughness: 0.42, metallic: 0.75,
+          emissive: '#ef4444', emissiveMult: 0.28 * laserDim,
         });
       }
-      // Upper & lower dual-core beams (bright white/pink core + wider soft halo)
+      // Crisp 15mm red security laser lines
       for (const ly of [1.08, 0.56]) {
         renderer.drawMesh('cyl', {
           x: 0, y: ly, z: beamZ, rz: Math.PI * 0.5,
-          sx: 0.036, sy: lz.span * 2, sz: 0.036,
-          color: '#ffe4e6', emissive: '#ff2e55', emissiveMult: 1.65 * laserDim, alpha: 0.95 * laserDim,
-        });
-        renderer.drawMesh('cyl', {
-          x: 0, y: ly, z: beamZ, rz: Math.PI * 0.5,
-          sx: 0.13, sy: lz.span * 2, sz: 0.13,
-          color: '#ff2e55', emissive: '#ff2e55', emissiveMult: 1.1 * laserDim, alpha: 0.3 * laserDim,
+          sx: 0.015, sy: lz.span * 2, sz: 0.015,
+          color: '#ef4444', emissive: '#ef4444', emissiveMult: 1.15 * laserDim, alpha: 0.85 * laserDim,
         });
       }
     }
@@ -453,7 +452,7 @@ export class VaultStage {
         yaw: this.player.yaw,
         pitch: this.player.pitch,
         weaponId: distVault < 3.6 ? 'drill' : 'pistol',
-        accentColor: '#00e5c3',
+        accentColor: '#38bdf8',
         skinColor: '#e2b293',
         walkPhase: this.player.walkPhase,
         moveAmt: this.player.moving ? 1 : 0,
@@ -461,13 +460,6 @@ export class VaultStage {
         flashHit: this.player.invuln > 0 ? 0.6 : 0,
       });
     }
-
-    renderer.beginGlowPass();
-    renderer.drawGlowSprite(this.vaultDoor.x, 2.1, this.vaultDoor.z + 0.85, 2.9, this.twistTimer > 0 ? '#ff2e55' : '#00e5c3', 0.55);
-    for (const r of this.racks) {
-      if (!r.taken) renderer.drawGlowSprite(r.x, 1.5, r.z, 1.5, r.color, 0.5);
-    }
-    renderer.endGlowPass();
   }
 
   getHudState() {

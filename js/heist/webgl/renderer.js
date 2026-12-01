@@ -24,15 +24,21 @@ import {
   buildTaperedLimbGeometry,
   buildTorusGeometry,
   buildWedgeGeometry,
+  createAlloyWheelTexture,
+  createArmSkinTexture,
   createAsphaltRoadTexture,
+  createBloodDecalTexture,
+  createBloodMistTexture,
   createBrickFacadeTexture,
   createCobblestoneTexture,
   createConcreteCoverTexture,
   createFacadeTexture,
+  createFaceTexture,
   createFloorCanvasTexture,
   createFoliageTexture,
   createGunmetalTexture,
   createHazardBarrelTexture,
+  createHighwaySignTexture,
   createKevlarTexture,
   createMarbleTexture,
   createMetalCanvasTexture,
@@ -40,8 +46,10 @@ import {
   createPlasterFacadeTexture,
   createPoliceLiveryTexture,
   createSkinTexture,
+  createSmokePuffTexture,
   createTreeBarkTexture,
   createUniformTexture,
+  createVaultWallTexture,
   createWaterTexture,
   createWoodTexture,
 } from './meshes.js';
@@ -270,7 +278,7 @@ const LIT_FRAG = `
         lit += (depth - bias <= sd) ? 1.0 : 0.0;
       }
     }
-    return mix(0.24, 1.0, lit / 9.0);
+    return mix(0.18, 1.0, lit / 9.0);
   }
 
   float puddleHash(vec2 p) {
@@ -320,16 +328,23 @@ const LIT_FRAG = `
     float rough = clamp(uRoughness, 0.035, 0.96);
 
     vec3 albedo = uColor;
+    float effAlpha = uAlpha;
     if (uUseTex > 0.5) {
-      vec3 texSample = texture2D(uTex, uv).rgb;
+      vec4 texel = texture2D(uTex, uv);
+      vec3 texSample = texel.rgb;
       albedo *= texSample;
+      effAlpha *= texel.a;
+      if (effAlpha < 0.015) discard;
 
-      // Micro-bump surface detail
+      // Full 3D orthonormal tangent-space micro-bump detail across all vertical & angled surfaces
       float hC = dot(texSample, vec3(0.3, 0.59, 0.11));
       float hX = dot(texture2D(uTex, uv + vec2(0.004, 0.0)).rgb, vec3(0.3, 0.59, 0.11));
       float hY = dot(texture2D(uTex, uv + vec2(0.0, 0.004)).rgb, vec3(0.3, 0.59, 0.11));
-      vec3 bump = vec3((hC - hX) * 2.4, 0.0, (hC - hY) * 2.4) * (1.0 - rough * 0.45);
-      N = normalize(N + bump * 0.48);
+      vec3 upRef = abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+      vec3 T = normalize(cross(upRef, N));
+      vec3 B = cross(N, T);
+      float bumpAmt = (1.0 - rough * 0.45) * 0.62;
+      N = normalize(N + (T * (hC - hX) + B * (hC - hY)) * 2.2 * bumpAmt);
 
       // Subtle damp sheen breakup on road surfaces (toned down cleanly in daylight)
       if (vNorm.y > 0.88 && rough < 0.42) {
@@ -400,7 +415,7 @@ const LIT_FRAG = `
 
     // Subtle rim silhouette separation (much gentler in daylight to prevent plastic glow)
     vec3 rimCol = mix(vec3(0.95, 0.72, 0.55), vec3(0.55, 0.72, 0.95), clamp(N.x * 0.5 + 0.5, 0.0, 1.0));
-    lit += rimCol * pow(1.0 - ndotv, 4.0) * (0.09 + (1.0 - rough) * 0.12) * (1.0 - dayFactor * 0.65);
+    lit += rimCol * pow(1.0 - ndotv, 4.0) * (0.06 + (1.0 - rough) * 0.09) * (1.0 - dayFactor * 0.78);
     lit += uEmissive;
 
     // Distance atmospheric fog
@@ -410,7 +425,7 @@ const LIT_FRAG = `
 
     // ACES filmic tone mapping
     finalCol = acesFilm(finalCol);
-    gl_FragColor = vec4(finalCol, uAlpha);
+    gl_FragColor = vec4(finalCol, effAlpha);
   }
 `;
 
@@ -709,6 +724,14 @@ export class HeistWebGLRenderer {
         gunmetal: this._uploadTexture(createGunmetalTexture(), true),
         bark: this._uploadTexture(createTreeBarkTexture(), true),
         foliage: this._uploadTexture(createFoliageTexture(), true),
+        face: this._uploadTexture(createFaceTexture(), false),
+        armSkin: this._uploadTexture(createArmSkinTexture(), true),
+        bloodDecal: this._uploadTexture(createBloodDecalTexture(), false),
+        bloodMist: this._uploadTexture(createBloodMistTexture(), false),
+        smokePuff: this._uploadTexture(createSmokePuffTexture(), false),
+        alloyWheel: this._uploadTexture(createAlloyWheelTexture(), false),
+        highwaySign: this._uploadTexture(createHighwaySignTexture(), false),
+        vaultWall: this._uploadTexture(createVaultWallTexture(), true),
       };
       this.floorTex = this.texMap.floor;
       this.metalTex = this.texMap.metal;
@@ -779,8 +802,17 @@ export class HeistWebGLRenderer {
     const gl = this.gl;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvasOrImg);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    const w = canvasOrImg.width || 0;
+    const h = canvasOrImg.height || 0;
+    const isPot = w > 0 && h > 0 && (w & (w - 1)) === 0 && (h & (h - 1)) === 0;
+    if (isPot) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
@@ -987,6 +1019,7 @@ export class HeistWebGLRenderer {
       reflective = 0,
       roughness = null,
       metallic = 0,
+      billboard = false,
     }
   ) {
     const gl = this.gl;
@@ -994,7 +1027,19 @@ export class HeistWebGLRenderer {
     if (!gl || !mesh) return;
 
     this._bindMesh(mesh, this.litLoc);
-    const m = model || mat4Compose(this.modelMat, x, y, z, rx, ry, rz, sx, sy, sz);
+    let m = model;
+    if (!m) {
+      if (billboard) {
+        const mm = this.modelMat;
+        mm[0] = this.camRight[0] * sx; mm[1] = this.camRight[1] * sx; mm[2] = this.camRight[2] * sx; mm[3] = 0;
+        mm[4] = -this.camFwd[0]; mm[5] = -this.camFwd[1]; mm[6] = -this.camFwd[2]; mm[7] = 0;
+        mm[8] = -this.camUp[0] * sz; mm[9] = -this.camUp[1] * sz; mm[10] = -this.camUp[2] * sz; mm[11] = 0;
+        mm[12] = x; mm[13] = y; mm[14] = z; mm[15] = 1;
+        m = mm;
+      } else {
+        m = mat4Compose(this.modelMat, x, y, z, rx, ry, rz, sx, sy, sz);
+      }
+    }
     gl.uniformMatrix4fv(this.litLoc.uModel, false, m);
 
     hexToRgbNorm(color, this.colorScratch);
@@ -1030,7 +1075,8 @@ export class HeistWebGLRenderer {
       gl.uniform1f(this.litLoc.uUseTex, 0);
     }
 
-    if (alpha < 0.99) {
+    const useAlphaBlend = alpha < 0.99 || tex === 'bloodDecal' || tex === 'bloodMist' || tex === 'smokePuff';
+    if (useAlphaBlend) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);

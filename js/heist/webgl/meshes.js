@@ -1604,4 +1604,415 @@ export function createFoliageTexture() {
   return c;
 }
 
+/**
+ * UV-aligned realistic adult human face texture for buildHumanHeadGeometry
+ * (canvas mapped with UNPACK_FLIP_Y_WEBGL=true: front face at u=0.75 / x=192, eyes at v=0.5 / y=128).
+ */
+export function createFaceTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  // Base neutral skin tone (multiplied by character's skinColor uniform)
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  baseGrad.addColorStop(0, '#f3e5dc');
+  baseGrad.addColorStop(0.55, '#ffffff');
+  baseGrad.addColorStop(1, '#dfc9bc');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle jaw/neck stubble & cheekbone contour around front center (cx = 192)
+  const cx = 192;
+  const beardGrad = ctx.createRadialGradient(cx, 222, 12, cx, 214, 52);
+  beardGrad.addColorStop(0, 'rgba(38, 28, 22, 0.24)');
+  beardGrad.addColorStop(1, 'rgba(38, 28, 22, 0)');
+  ctx.fillStyle = beardGrad;
+  ctx.fillRect(130, 165, 124, 91);
+
+  // Soft side-cheekbone shading & temple shadow
+  for (const s of [-1, 1]) {
+    const ch = ctx.createRadialGradient(cx + s * 28, 152, 4, cx + s * 28, 152, 26);
+    ch.addColorStop(0, 'rgba(130, 88, 72, 0.14)');
+    ch.addColorStop(1, 'rgba(130, 88, 72, 0)');
+    ctx.fillStyle = ch;
+    ctx.fillRect(cx + s * 28 - 28, 124, 56, 56);
+  }
+
+  // Hairline / scalp shading on back & top (u=0.05..0.48 is back of head)
+  ctx.fillStyle = 'rgba(28, 22, 18, 0.35)';
+  ctx.fillRect(16, 0, 118, 165);
+  ctx.fillRect(0, 0, 256, 76);
+
+  // Recessed orbital eye sockets + natural sclera + dark iris + eyebrows at y=126..134
+  for (const s of [-1, 1]) {
+    const ex = cx + s * 16;
+    const ey = 132;
+    const sock = ctx.createRadialGradient(ex, ey, 2, ex, ey, 14);
+    sock.addColorStop(0, 'rgba(72, 46, 36, 0.34)');
+    sock.addColorStop(1, 'rgba(72, 46, 36, 0)');
+    ctx.fillStyle = sock;
+    ctx.fillRect(ex - 16, ey - 14, 32, 28);
+
+    // Eyebrow
+    ctx.fillStyle = 'rgba(32, 24, 18, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey - 9, 9, 2.2, s * -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Almond eye opening (subtle, non-cartoon)
+    ctx.fillStyle = '#e8e5e0';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, 6.2, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2b241d';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Upper eyelid crease
+    ctx.strokeStyle = 'rgba(40, 26, 20, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(ex, ey + 1, 6.4, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+  }
+
+  // Nose bridge highlight & under-nose nostril shadow (y=136..170)
+  const noseShadow = ctx.createRadialGradient(cx, 170, 2, cx, 170, 12);
+  noseShadow.addColorStop(0, 'rgba(74, 46, 36, 0.32)');
+  noseShadow.addColorStop(1, 'rgba(74, 46, 36, 0)');
+  ctx.fillStyle = noseShadow;
+  ctx.fillRect(cx - 14, 158, 28, 24);
+  ctx.fillStyle = 'rgba(255, 250, 246, 0.22)';
+  ctx.fillRect(cx - 2, 134, 4, 30);
+
+  // Natural muted lips & mouth crease (y=194)
+  ctx.fillStyle = 'rgba(138, 76, 68, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(cx, 195, 11, 3.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(65, 32, 28, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 10, 195);
+  ctx.lineTo(cx + 10, 195);
+  ctx.stroke();
+
+  addSurfaceNoise(ctx, 256, 256, 4912, 7);
+  return c;
+}
+
+/**
+ * Forearm skin texture with subtle wrist tendon & micro-hair shading.
+ */
+export function createArmSkinTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const g = ctx.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0, '#ebd3c3');
+  g.addColorStop(0.5, '#ffffff');
+  g.addColorStop(1, '#e6ccba');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Subtle forearm hair/pore streaks
+  ctx.fillStyle = 'rgba(64, 46, 36, 0.08)';
+  for (let i = 0; i < 90; i++) {
+    const x = (i * 47) % 124;
+    const y = (i * 83) % 124;
+    ctx.fillRect(x, y, 1, 4);
+  }
+  addSurfaceNoise(ctx, 128, 128, 3011, 9);
+  return c;
+}
+
+/**
+ * Transparent organic dark-crimson arterial blood splatter decal (zero hard geometric edge).
+ */
+export function createBloodDecalTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Irregular coagulated core blobs
+  const blobs = [
+    [128, 128, 52, 42, 0.2, 0.94],
+    [108, 114, 34, 28, -0.4, 0.88],
+    [146, 138, 38, 26, 0.5, 0.9],
+    [118, 152, 28, 22, 0.1, 0.84],
+    [150, 108, 24, 30, -0.2, 0.82],
+  ];
+  for (const [bx, by, rx, ry, rot, alpha] of blobs) {
+    const g = ctx.createRadialGradient(bx, by, rx * 0.15, bx, by, Math.max(rx, ry));
+    g.addColorStop(0, `rgba(68, 4, 8, ${alpha})`);
+    g.addColorStop(0.65, `rgba(110, 10, 14, ${alpha * 0.88})`);
+    g.addColorStop(1, 'rgba(90, 6, 10, 0)');
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(rot);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Radial arterial spray streaks & peripheral satellite drops
+  let s = 918273;
+  for (let i = 0; i < 42; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const ang = ((s >>> 16) / 65535) * Math.PI * 2;
+    const dist = 36 + ((s >>> 8) & 63) * 1.35;
+    const x = 128 + Math.cos(ang) * dist;
+    const y = 128 + Math.sin(ang) * dist;
+    const r = 3 + ((s >>> 24) & 7);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(65, 4, 8, 0.88)' : 'rgba(118, 12, 18, 0.78)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 1.6, r * 0.7, ang, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+/**
+ * Soft volumetric crimson blood aerosol mist sprite.
+ */
+export function createBloodMistTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.clearRect(0, 0, 128, 128);
+  const puffs = [
+    [64, 64, 48, 0.72],
+    [52, 56, 34, 0.55],
+    [76, 68, 32, 0.52],
+    [62, 78, 28, 0.45],
+  ];
+  for (const [px, py, rad, a] of puffs) {
+    const g = ctx.createRadialGradient(px, py, 2, px, py, rad);
+    g.addColorStop(0, `rgba(118, 14, 18, ${a})`);
+    g.addColorStop(0.55, `rgba(88, 10, 14, ${a * 0.5})`);
+    g.addColorStop(1, 'rgba(60, 6, 8, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+/**
+ * Organic layered soot/smoke/dust puff alpha billboard texture.
+ */
+export function createSmokePuffTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.clearRect(0, 0, 128, 128);
+  const blobs = [
+    [64, 64, 52, 0.78],
+    [48, 58, 36, 0.58],
+    [80, 58, 34, 0.55],
+    [58, 78, 34, 0.52],
+    [72, 46, 30, 0.48],
+  ];
+  for (const [bx, by, rad, a] of blobs) {
+    const g = ctx.createRadialGradient(bx, by, 3, bx, by, rad);
+    g.addColorStop(0, `rgba(235, 238, 242, ${a})`);
+    g.addColorStop(0.55, `rgba(195, 200, 208, ${a * 0.48})`);
+    g.addColorStop(1, 'rgba(150, 155, 165, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+/**
+ * High-detail multi-spoke alloy rim & rubber tire face texture for vehicle wheels.
+ */
+export function createAlloyWheelTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#14171d';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Outer rubber tire sidewall
+  const tireGrad = ctx.createRadialGradient(128, 128, 76, 128, 128, 126);
+  tireGrad.addColorStop(0, '#101318');
+  tireGrad.addColorStop(0.5, '#1d222b');
+  tireGrad.addColorStop(1, '#0e1116');
+  ctx.fillStyle = tireGrad;
+  ctx.beginPath();
+  ctx.arc(128, 128, 126, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dark brake rotor background behind wheel spokes
+  ctx.fillStyle = '#2b323d';
+  ctx.beginPath();
+  ctx.arc(128, 128, 86, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Red brake caliper accent on left side
+  ctx.fillStyle = '#991b1b';
+  ctx.beginPath();
+  ctx.arc(128, 128, 76, Math.PI * 0.78, Math.PI * 1.22);
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = '#991b1b';
+  ctx.stroke();
+
+  // Brushed silver/gunmetal outer rim lip
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(128, 128, 86, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 5 Y-Split Twin Alloy Spokes
+  ctx.strokeStyle = '#d1d5db';
+  ctx.lineWidth = 8;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const sx = 128 + Math.cos(a) * 24;
+    const sy = 128 + Math.sin(a) * 24;
+    for (const off of [-0.14, 0.14]) {
+      const ex = 128 + Math.cos(a + off) * 84;
+      const ey = 128 + Math.sin(a + off) * 84;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+    }
+  }
+
+  // Center Hub & 5 Lug Nuts
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.arc(128, 128, 25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.3;
+    ctx.beginPath();
+    ctx.arc(128 + Math.cos(a) * 14, 128 + Math.sin(a) * 14, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+/**
+ * Interstate directional overhead highway gantry sign texture ("I-95 SOUTH / DOWNTOWN / BAYSIDE").
+ */
+export function createHighwaySignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#0d6e43';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(6, 6, 500, 116);
+
+  // Interstate shield badge
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(24, 22, 64, 50);
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(24, 22, 64, 14);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(24, 22, 64, 50);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('95', 56, 54);
+
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.fillText('DOWNTOWN', 108, 46);
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('VICE BAYSIDE · EXIT 2 MI', 108, 86);
+
+  // Downward lane arrows
+  ctx.fillStyle = '#f8fafc';
+  for (const ax of [436, 474]) {
+    ctx.fillRect(ax - 3, 28, 6, 48);
+    ctx.beginPath();
+    ctx.moveTo(ax, 92);
+    ctx.lineTo(ax - 12, 72);
+    ctx.lineTo(ax + 12, 72);
+    ctx.closePath();
+    ctx.fill();
+  }
+  return c;
+}
+
+/**
+ * Brushed stainless-steel bank safe-deposit lockbox grid wall texture.
+ */
+export function createVaultWallTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#646d7a';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const cols = 4;
+  const rows = 8;
+  const cw = 256 / cols;
+  const rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const x = col * cw + 3;
+      const y = r * rh + 3;
+      const w = cw - 6;
+      const h = rh - 6;
+      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      g.addColorStop(0, '#9aa3b0');
+      g.addColorStop(0.5, '#7c8594');
+      g.addColorStop(1, '#636c7a');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = '#2c323c';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, w, h);
+      // Keyholes + small plate label
+      ctx.fillStyle = '#1e242c';
+      ctx.fillRect(x + w - 14, y + h * 0.5 - 3, 6, 6);
+      ctx.fillStyle = '#d1d5db';
+      ctx.fillRect(x + 8, y + 7, 14, 4);
+    }
+  }
+  addSurfaceNoise(ctx, 256, 256, 8080, 9);
+  return c;
+}
+
+
 
