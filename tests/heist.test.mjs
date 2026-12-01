@@ -723,6 +723,7 @@ test('H11: AAA FPS spring recoil, ADS zoom, grounded ragdoll travel, and continu
   assert.equal(cam.fov < (55 * Math.PI) / 180, true, 'ADS zooms camera FOV below 55 degrees');
 
   // 3. Lethal hit spawns grounded ragdoll that settles within < 3.5m of spawn origin
+  shoot.ragdolls.reset();
   const enemy = shoot.enemies.find((e) => e.alive && !ENEMY_ARCHETYPES[e.archetypeId]?.isBoss);
   const spawnX = enemy.x;
   const spawnZ = enemy.z;
