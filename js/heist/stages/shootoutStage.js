@@ -24,11 +24,11 @@ import {
   drawHelicopter3D,
   drawHelicopterShadow,
   drawMedkit3D,
-  drawNeonSkylineRing,
   drawRagdoll3D,
   drawRagdollShadow,
   drawStreetLamp3D,
-  drawTargetReticle3D,
+  drawStreetTree3D,
+  drawUrbanBuilding3D,
   drawVehicle3D,
   drawVehicleShadow,
 } from '../webgl/sceneHelpers.js';
@@ -1049,8 +1049,7 @@ export class ShootoutStage {
   }
 
   render(renderer) {
-    const pal = this.contract.palette;
-    renderer.setAtmosphere(pal.fog, 0.014);
+    renderer.setAtmosphere('#b8cde0', 0.011);
 
     // Overhead VCPD Chopper orbit + searchlight aim point
     const heliX = Math.sin(this.timeSec * 0.45) * 9.5;
@@ -1058,14 +1057,13 @@ export class ShootoutStage {
     const spotX = this.player.x * 0.4 + Math.sin(this.timeSec * 1.1) * 4.5;
     const spotZ = this.player.z * 0.35 - 3.0 + Math.cos(this.timeSec * 0.85) * 3.5;
 
-    // Dynamic Point Lights: Chopper Searchlight, Streetlamps, Sirens, Muzzle Flashes, Explosions
+    // Daylight Point Lights: Police Sirens, Muzzle Flashes, Explosions
     const sirenFlash = Math.sin(this.timeSec * 15) > 0;
-    renderer.addPointLight(spotX, 4.2, spotZ, '#e0f2fe', 2.1, 14.0);
-    renderer.addPointLight(-10.5, 3.0, -17.5, sirenFlash ? '#ff2e55' : '#38bdf8', 2.4, 15.0);
-    renderer.addPointLight(10.5, 3.0, -17.5, sirenFlash ? '#38bdf8' : '#ff2e55', 2.4, 15.0);
-    renderer.addPointLight(0, 4.8, 12.0, '#fde68a', 0.95, 16.0);
+    renderer.addPointLight(-10.5, 2.8, -17.5, sirenFlash ? '#ef4444' : '#3b82f6', 1.1, 13.0);
+    renderer.addPointLight(10.5, 2.8, -17.5, sirenFlash ? '#3b82f6' : '#ef4444', 1.1, 13.0);
+    renderer.addPointLight(0, 4.8, 12.0, '#fff7ed', 0.55, 16.0);
     if (this.muzzleFlashTimer > 0) {
-      renderer.addPointLight(this.muzzlePos.x, this.muzzlePos.y + 0.3, this.muzzlePos.z, '#ffedd5', 2.8, 9.0);
+      renderer.addPointLight(this.muzzlePos.x, this.muzzlePos.y + 0.3, this.muzzlePos.z, '#ffedd5', 2.4, 8.5);
     }
     for (let i = 0; i < this.blastLights.length; i++) {
       const bl = this.blastLights[i];
@@ -1073,30 +1071,44 @@ export class ShootoutStage {
       renderer.addPointLight(bl.x, bl.y, bl.z, '#ff8a4c', 4.5 * f, 15.0);
     }
 
-    // Wet Bank Plaza Asphalt Courtyard & Concrete Curbs
+    // Weathered Cobblestone Urban Courtyard Plaza
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: 0,
-      sx: 34, sy: 1, sz: 38,
-      color: '#cfd6e6', tex: 'asphalt', texTile: 1.4, roughness: 0.3, metallic: 0.14,
+      sx: 38, sy: 1, sz: 44,
+      color: '#e5e0d8', tex: 'cobble', texTile: 6.5, roughness: 0.82, metallic: 0.03,
     });
-    drawNeonSkylineRing(renderer, pal, 35);
+
+    // Multi-story Brick & Plaster Townhouses framing the courtyard
+    drawUrbanBuilding3D(renderer, { x: 0, z: -26, w: 12.6, h: 11.4, d: 7.5, ry: 0, style: 'brick', color: '#e4d8ce' });
+    drawUrbanBuilding3D(renderer, { x: -13.8, z: -25.5, w: 13.2, h: 10.6, d: 7.5, ry: 0, style: 'plaster', color: '#e8eaee' });
+    drawUrbanBuilding3D(renderer, { x: 13.8, z: -25.5, w: 13.2, h: 12.0, d: 7.5, ry: 0, style: 'plaster', color: '#e2ebe6' });
+    for (const [bz, col, st] of [[-12, '#e2d7cc', 'brick'], [0, '#e5e7eb', 'plaster'], [11, '#dfd4c9', 'brick']]) {
+      drawUrbanBuilding3D(renderer, { x: -21.5, z: bz, w: 10.5, h: 10.8, d: 6.5, ry: Math.PI * 0.5, style: st, color: col });
+      drawUrbanBuilding3D(renderer, { x: 21.5, z: bz, w: 10.5, h: 10.8, d: 6.5, ry: -Math.PI * 0.5, style: st === 'brick' ? 'plaster' : 'brick', color: col });
+    }
+
+    // Courtyard Deciduous Street Trees
+    drawStreetTree3D(renderer, -12.5, -10.5, 1.05);
+    drawStreetTree3D(renderer, 12.5, -10.5, 1.05);
+    drawStreetTree3D(renderer, -13.2, 4.5, 1.0);
+    drawStreetTree3D(renderer, 13.2, 4.5, 1.0);
 
     // Realistic Travertine Bank Portico Steps behind player (z = +16.8) + Architectural Columns + Bollards
     renderer.drawMesh('box', {
       x: 0, y: 0.3, z: 17.6,
       sx: 28, sy: 0.6, sz: 3.2,
-      color: '#d4cab8', roughness: 0.68, tex: 'marble',
+      color: '#d4cab8', roughness: 0.72, tex: 'marble',
     });
     renderer.drawMesh('box', {
       x: 0, y: 3.8, z: 18.4,
       sx: 26, sy: 7.0, sz: 1.4,
-      color: '#252933', roughness: 0.5, metallic: 0.25, tex: 'concrete',
+      color: '#cfd4dc', roughness: 0.78, metallic: 0.06, tex: 'concrete',
     });
     for (const cx of [-8.5, -3.5, 3.5, 8.5]) {
       renderer.drawMesh('cyl', {
         x: cx, y: 2.8, z: 16.9,
         sx: 0.85, sy: 5.2, sz: 0.85,
-        color: '#dfd8ca', roughness: 0.32, metallic: 0.12, tex: 'marble',
+        color: '#dfd8ca', roughness: 0.42, metallic: 0.08, tex: 'marble',
       });
       // Steel sidewalk security bollards along bank curb
       renderer.drawMesh('cyl', {
@@ -1105,77 +1117,77 @@ export class ShootoutStage {
         color: '#334155', roughness: 0.35, metallic: 0.82,
       });
     }
-    // Warm architectural cornice + Bank Double Glass Entrance Doors + Brushed Bronze Marquee
+    // Limestone architectural cornice + Bank Double Glass Entrance Doors + Bronze Marquee
     renderer.drawMesh('box', {
       x: 0, y: 5.65, z: 17.55,
-      sx: 22.5, sy: 0.22, sz: 0.3,
-      color: '#fde68a', emissive: '#fde68a', emissiveMult: 0.55,
+      sx: 22.5, sy: 0.28, sz: 0.42,
+      color: '#b8aa96', roughness: 0.68,
     });
     renderer.drawMesh('box', {
       x: 0, y: 2.15, z: 17.55,
       sx: 4.8, sy: 3.1, sz: 0.16,
-      color: '#94a3b8', roughness: 0.08, metallic: 0.85, alpha: 0.32,
+      color: '#94a3b8', roughness: 0.08, metallic: 0.85, alpha: 0.38,
     });
     for (const dh of [-0.35, 0.35]) {
       renderer.drawMesh('cyl', {
         x: dh, y: 1.65, z: 17.44,
         sx: 0.05, sy: 0.72, sz: 0.05,
-        color: '#fbbf24', roughness: 0.16, metallic: 0.95,
+        color: '#b45309', roughness: 0.22, metallic: 0.88,
       });
     }
     renderer.drawMesh('box', {
       x: 0, y: 4.15, z: 17.35,
       sx: 6.4, sy: 0.56, sz: 0.32,
-      color: '#111622', emissive: '#fde68a', emissiveMult: 0.36, roughness: 0.25, metallic: 0.8,
+      color: '#2c313b', roughness: 0.35, metallic: 0.65,
     });
 
-    // Pedestrian Crosswalk Markings & Street Centerline across Plaza Avenue
+    // Stone Courtyard Edge Strip & Sidewalk Curbs
     for (let sx = -9; sx <= 9; sx += 2.2) {
       renderer.drawMesh('box', {
         x: sx, y: 0.015, z: -12.6,
         sx: 1.0, sy: 0.01, sz: 2.5,
-        color: '#cbd5e1', roughness: 0.75,
+        color: '#d6d3cd', roughness: 0.85,
       });
     }
     for (const dx of [-5, 5]) {
       renderer.drawMesh('box', {
         x: dx, y: 0.015, z: -16.8,
         sx: 4.0, sy: 0.01, sz: 0.16,
-        color: '#eab308', roughness: 0.7,
+        color: '#cbd5e1', roughness: 0.8,
       });
     }
 
-    // Perimeter Plaza Curbs, Streetlamps, & VCPD Steel Barricades + Road Flares
+    // Perimeter Granite Curbs, Cast-Iron Streetlamps, & VCPD Steel Barricades + Road Flares
     for (let s = -1; s <= 1; s += 2) {
       renderer.drawMesh('box', {
-        x: s * 14.8, y: 0.28, z: 0,
-        sx: 1.6, sy: 0.56, sz: 35,
-        color: '#475569', roughness: 0.85, tex: 'concrete',
+        x: s * 14.8, y: 0.24, z: 0,
+        sx: 1.8, sy: 0.48, sz: 38,
+        color: '#b8bec7', roughness: 0.86, tex: 'concrete',
       });
-      drawStreetLamp3D(renderer, s * 14.4, -7.0, -s, 5.4, '#fde68a');
-      drawStreetLamp3D(renderer, s * 14.4, 7.0, -s, 5.4, '#fde68a');
+      drawStreetLamp3D(renderer, s * 14.4, -7.0, -s, 5.4, '#e5e7eb');
+      drawStreetLamp3D(renderer, s * 14.4, 7.0, -s, 5.4, '#e5e7eb');
       for (const bz of [-14.2, -10.0]) {
         renderer.drawMesh('box', {
           x: s * 12.2, y: 0.62, z: bz, ry: s * 0.28,
           sx: 2.4, sy: 0.88, sz: 0.2,
-          color: '#e2e8f0', emissive: '#ff8a4c', emissiveMult: 0.16, roughness: 0.45,
+          color: '#cbd5e1', roughness: 0.55, metallic: 0.35,
         });
       }
       renderer.drawMesh('cyl', {
         x: s * 6.5, y: 0.08, z: -15.4, rz: Math.PI * 0.5,
         sx: 0.12, sy: 0.42, sz: 0.12,
-        color: '#ff2e55', emissive: '#ff2e55', emissiveMult: 1.6 + Math.sin(this.timeSec * 22 + s) * 0.4,
+        color: '#dc2626', emissive: '#ef4444', emissiveMult: 1.1 + Math.sin(this.timeSec * 22 + s) * 0.3,
       });
     }
 
-    // Angled VCPD Police Blockade Cruisers framing the perimeter (doors swung open for tactical realism)
+    // Angled VCPD Police SUV Blockade framing the perimeter (doors swung open for tactical realism)
     drawVehicle3D(renderer, {
       x: -10.2, z: -17.8, yaw: 0.52,
-      isPolice: true, openDoors: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
+      isPolice: true, isSuv: true, openDoors: true, sirenPhase: this.timeSec, glowColor: '#000000',
     });
     drawVehicle3D(renderer, {
       x: 10.2, z: -17.8, yaw: -0.52,
-      isPolice: true, openDoors: true, sirenPhase: this.timeSec + 0.25, glowColor: '#ff2e55',
+      isPolice: true, isSuv: true, openDoors: true, sirenPhase: this.timeSec + 0.25, glowColor: '#000000',
     });
 
     // Destructible Concrete Jersey Barriers (visually crack/chip lower) & Framed Armored Glass Panels
@@ -1280,9 +1292,6 @@ export class ShootoutStage {
           drawEnemyHpBar3D(renderer, en.x, 2.15 * arch.scale, en.z, en.hp / en.maxHp, 1.05, arch.accent);
         }
       }
-      if (this.lockedEnemy && this.lockedEnemy.id === en.id) {
-        drawTargetReticle3D(renderer, en.x, en.z, arch.isBoss ? 2.15 : 0.92, this.timeSec, '#00e5c3');
-      }
     }
 
     // Sheltering Plaza Bystanders cowering near portico columns
@@ -1353,19 +1362,13 @@ export class ShootoutStage {
       });
     }
 
-    // Additive Muzzle Flash, Medkit, Road Flares & Hazard Glows
+    // Additive Muzzle Flash, Road Flares & Hazard Glows (zero arcade medkit halo)
     renderer.beginGlowPass();
     if (this.muzzleFlashTimer > 0) {
-      renderer.drawGlowSprite(this.muzzlePos.x, this.muzzlePos.y, this.muzzlePos.z, 1.35, '#ffedd5', 0.9);
+      renderer.drawGlowSprite(this.muzzlePos.x, this.muzzlePos.y, this.muzzlePos.z, 1.15, '#ffedd5', 0.8);
     }
-    renderer.drawGlowSprite(-6.5, 0.22, -15.4, 1.4, '#ff2e55', 0.55);
-    renderer.drawGlowSprite(6.5, 0.22, -15.4, 1.4, '#ff2e55', 0.55);
-    for (const b of this.barrels) {
-      if (!b.exploded) renderer.drawGlowSprite(b.x, 1.0, b.z, 1.0, '#ff8a4c', 0.35);
-    }
-    for (const mk of this.medkits) {
-      if (mk.active) renderer.drawGlowSprite(mk.x, 0.55, mk.z, 1.35, '#2ee59d', 0.55);
-    }
+    renderer.drawGlowSprite(-6.5, 0.22, -15.4, 1.05, '#ef4444', 0.4);
+    renderer.drawGlowSprite(6.5, 0.22, -15.4, 1.05, '#ef4444', 0.4);
     renderer.endGlowPass();
   }
 

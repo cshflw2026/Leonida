@@ -501,25 +501,35 @@ test('H8: shootout rebalance grants fair armor, strong cover mitigation, medkits
   assert.equal(stage.medkits[0].active, true);
 });
 import {
+  buildBootGeometry,
   buildCarBodyGeometry,
   buildCarCabinGeometry,
+  buildFoliageClusterGeometry,
   buildHumanTorsoGeometry,
   buildHumanHeadGeometry,
   buildHelicopterBodyGeometry,
   buildPalmFrondGeometry,
+  buildPistolSlideGeometry,
   buildJerseyBarrierGeometry,
+  buildSuvBodyGeometry,
+  buildSuvCabinGeometry,
 } from '../js/heist/webgl/meshes.js';
 import { InfiltrationStage } from '../js/heist/stages/infiltrationStage.js';
 
 test('H9: sculpted 3D geometry builders, arterial blood FX, and living civilians/tellers/bystanders work cleanly', () => {
   const builders = [
+    buildBootGeometry,
     buildCarBodyGeometry,
     buildCarCabinGeometry,
+    buildFoliageClusterGeometry,
     buildHumanTorsoGeometry,
     buildHumanHeadGeometry,
     buildHelicopterBodyGeometry,
     buildPalmFrondGeometry,
+    buildPistolSlideGeometry,
     buildJerseyBarrierGeometry,
+    buildSuvBodyGeometry,
+    buildSuvCabinGeometry,
   ];
   for (const fn of builders) {
     const buf = fn();
@@ -766,6 +776,133 @@ test('H11: AAA FPS spring recoil, ADS zoom, grounded ragdoll travel, and continu
   assert.equal(esc.carYaw < Math.PI, true, 'Right steer angles car chassis right');
   assert.equal(esc.getHudState().showSteerBtns, true);
   assert.equal(esc.getHudState().hideMoveStick, true);
+});
+
+import fs from 'node:fs';
+import { HeistInputController } from '../js/heist/input.js';
+import { drawStreetTree3D, drawUrbanBuilding3D, drawVehicle3D } from '../js/heist/webgl/sceneHelpers.js';
+
+function createMockDomElement() {
+  const listeners = new Map();
+  return {
+    style: {},
+    classList: {
+      set: new Set(),
+      add(...cls) { for (const c of cls) this.set.add(c); },
+      remove(...cls) { for (const c of cls) this.set.delete(c); },
+      toggle(cls, force) {
+        if (force === undefined) {
+          if (this.set.has(cls)) this.set.delete(cls);
+          else this.set.add(cls);
+        } else if (force) this.set.add(cls);
+        else this.set.delete(cls);
+      },
+      contains(cls) { return this.set.has(cls); },
+    },
+    addEventListener(ev, fn) {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    removeEventListener(ev, fn) {
+      const arr = listeners.get(ev);
+      if (!arr) return;
+      const idx = arr.indexOf(fn);
+      if (idx >= 0) arr.splice(idx, 1);
+    },
+    setPointerCapture() {},
+    getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; },
+    dispatch(ev, payload = {}) {
+      const event = { preventDefault() {}, stopPropagation() {}, pointerId: 1, clientX: 50, clientY: 50, ...payload };
+      for (const fn of listeners.get(ev) || []) fn(event);
+    },
+  };
+}
+
+test('H12: mobile fire latch, ADS button toggle, CSS pointer-events, and realistic courtyard/highway stage renders work cleanly', () => {
+  const fireBtnEl = createMockDomElement();
+  const adsBtnEl = createMockDomElement();
+  const stageEl = createMockDomElement();
+  const actions = [];
+
+  const ctrl = new HeistInputController({
+    stageEl,
+    fireBtnEl,
+    adsBtnEl,
+    onAction: (act) => actions.push(act),
+  });
+
+  // Quick touch tap: pointerdown + immediate pointerup within the same frame still latches 1 shot
+  fireBtnEl.dispatch('pointerdown', { pointerId: 7, clientX: 20, clientY: 20 });
+  fireBtnEl.dispatch('pointerup', { pointerId: 7, clientX: 20, clientY: 20 });
+  assert.equal(ctrl.isFiring(), true, 'Quick mobile tap on fire button must latch isFiring() for the frame');
+  ctrl.clearFrameLatches();
+  assert.equal(ctrl.isFiring(), false, 'clearFrameLatches() clears buffered tap latch after frame update');
+
+  // ADS button tap toggles ADS cleanly
+  assert.equal(ctrl.isAds(), false);
+  adsBtnEl.dispatch('pointerdown', { pointerId: 8 });
+  assert.equal(ctrl.isAds(), true);
+  assert.equal(actions.includes('ads_toggle'), true);
+  adsBtnEl.dispatch('pointerdown', { pointerId: 9 });
+  assert.equal(ctrl.isAds(), false);
+  ctrl.dispose();
+
+  // CSS contract check: mobile fire/ADS/action buttons must explicitly accept pointer-events
+  const appsCss = fs.readFileSync(new URL('../css/apps.css', import.meta.url), 'utf8');
+  assert.match(appsCss, /\.heist-ads-btn[\s\S]*?pointer-events:\s*auto;/);
+  assert.match(appsCss, /\.heist-fire-btn[\s\S]*?pointer-events:\s*auto;/);
+  assert.match(appsCss, /\.heist-act-btn[\s\S]*?pointer-events:\s*auto;/);
+
+  // Full render smoke check across ShootoutStage, EscapeStage, Police SUV, Street Tree, and Townhouse
+  const rendered = [];
+  const mockRenderer = {
+    atmosphere: null,
+    setAtmosphere(fog, density) { this.atmosphere = { fog, density }; },
+    addPointLight() {},
+    drawShadowBlob() {},
+    drawMesh(key, opts) { rendered.push({ key, opts }); },
+    beginGlowPass() {},
+    drawGlowSprite() {},
+    endGlowPass() {},
+  };
+
+  drawVehicle3D(mockRenderer, { x: 0, z: 0, yaw: Math.PI, isPolice: true, isSuv: true, openDoors: true });
+  assert.equal(rendered.some((d) => d.key === 'suvBody'), true);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'policeLivery'), true);
+
+  rendered.length = 0;
+  drawStreetTree3D(mockRenderer, 0, 0, 1.0);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'bark'), true);
+  assert.equal(rendered.some((d) => d.key === 'foliage' && d.opts?.tex === 'foliage'), true);
+
+  rendered.length = 0;
+  drawUrbanBuilding3D(mockRenderer, { x: 0, z: 0, w: 12, h: 10, d: 8, style: 'brick' });
+  assert.equal(rendered.some((d) => d.opts?.tex === 'brick'), true);
+
+  const cam = new HeistCamera();
+  const fx = new ParticlePool(64);
+  const run = createHeistRunState({
+    contract: HEIST_CONTRACTS[0],
+    difficulty: 'standard',
+    approach: 'tactical',
+    crewIds: [],
+    weaponId: 'pistol',
+  });
+  const shoot = new ShootoutStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
+  cam.cutsceneTimer = 0;
+  rendered.length = 0;
+  shoot.render(mockRenderer);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'cobble'), true);
+  assert.equal(rendered.some((d) => d.key === 'pistolSlide'), true);
+  assert.equal(mockRenderer.atmosphere.fog, '#b8cde0');
+
+  const esc = new EscapeStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
+  esc.entities.push({ kind: 'cop', lane: 1, z: -12 });
+  rendered.length = 0;
+  esc.render(mockRenderer);
+  assert.equal(rendered.some((d) => d.key === 'suvBody'), true);
+  assert.equal(rendered.some((d) => d.opts?.tex === 'plaster'), true);
+  assert.equal(mockRenderer.atmosphere.fog, '#bfd2e2');
 });
 
 

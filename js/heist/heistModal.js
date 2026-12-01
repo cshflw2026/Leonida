@@ -332,6 +332,7 @@ export class HeistModal {
 
         if (dt > 0) {
           const outcome = this.activeStage.update(dt, this.input);
+          this.input?.clearFrameLatches?.();
           this.particles.step(dt);
           if (outcome && outcome.done) {
             this._handleStageOutcome(outcome);

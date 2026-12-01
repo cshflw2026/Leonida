@@ -413,28 +413,30 @@ export function buildCarCabinGeometry() {
 }
 
 /**
- * Anatomical V-taper human torso mesh (waist -> ribcage -> broad chest -> shoulders -> neck collar).
+ * Anatomical V-taper human torso mesh (hips -> waist -> ribcage -> broad chest -> traps/shoulders -> collar).
  */
 export function buildHumanTorsoGeometry() {
   // Vertical stations [y, rx, rz, zBias]
   const stations = [
-    [-0.50, 0.31, 0.26, 0.0],
-    [-0.28, 0.33, 0.28, 0.01],
-    [-0.04, 0.39, 0.34, 0.03],
-    [0.20, 0.46, 0.37, 0.04],
-    [0.38, 0.48, 0.31, 0.01],
-    [0.50, 0.22, 0.21, 0.0],
+    [-0.50, 0.34, 0.25, 0.0],
+    [-0.30, 0.33, 0.26, 0.01],
+    [-0.06, 0.39, 0.31, 0.025],
+    [0.18, 0.46, 0.34, 0.03],
+    [0.36, 0.50, 0.29, 0.01],
+    [0.46, 0.34, 0.22, 0.0],
+    [0.50, 0.20, 0.19, 0.0],
   ];
-  const segs = 14;
+  const segs = 16;
   const rings = stations.map(([y, rx, rz, zBias]) => {
     const pts = [];
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
       const ca = Math.cos(a);
-      const sa = -Math.sin(a); // CCW looking down from +Y so cross((-Z), (+Y)) = +X outward
-      // Subtle pectoral/shoulder squaring
-      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 0.82) * rx;
-      const z = sa * rz + (sa > 0 ? zBias : 0);
+      const sa = -Math.sin(a); // CCW looking down from +Y
+      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 0.78) * rx;
+      // Subtle sternum/pec definition on front + shoulder blade flatness on back
+      const chestShape = sa > 0 ? Math.pow(sa, 0.85) : -Math.pow(-sa, 0.72);
+      const z = chestShape * rz + (sa > 0 ? zBias : 0);
       pts.push([x, y, z]);
     }
     return pts;
@@ -443,33 +445,200 @@ export function buildHumanTorsoGeometry() {
 }
 
 /**
- * Sculpted anatomical human head mesh with jawline, chin, cheekbones, nose ridge, and rounded cranium.
+ * Sculpted anatomical human head mesh with jawline, chin, cheekbones, brow ridge, nose bridge, and cranium.
  */
 export function buildHumanHeadGeometry() {
-  // Vertical stations [y, rx, rz, zOffset, chinSharpen]
+  // Vertical stations [y, rx, rz, zOffset, noseBoost, browBoost]
   const stations = [
-    [-0.50, 0.22, 0.24, 0.04, 0.2],
-    [-0.30, 0.34, 0.39, 0.06, 0.35],
-    [-0.08, 0.42, 0.44, 0.04, 0.22],
-    [0.12, 0.45, 0.47, 0.02, 0.14],
-    [0.32, 0.42, 0.45, -0.01, 0.0],
-    [0.46, 0.26, 0.29, -0.02, 0.0],
-    [0.50, 0.10, 0.12, -0.02, 0.0],
+    [-0.50, 0.23, 0.24, 0.01, 0.05, 0.0],
+    [-0.36, 0.32, 0.36, 0.04, 0.24, 0.0],
+    [-0.18, 0.39, 0.42, 0.05, 0.28, 0.0],
+    [-0.02, 0.43, 0.45, 0.04, 0.32, 0.0],
+    [0.12, 0.45, 0.47, 0.02, 0.14, 0.12],
+    [0.26, 0.44, 0.47, 0.0, 0.02, 0.04],
+    [0.40, 0.36, 0.40, -0.02, 0.0, 0.0],
+    [0.48, 0.20, 0.23, -0.02, 0.0, 0.0],
+    [0.50, 0.08, 0.10, -0.02, 0.0, 0.0],
   ];
-  const segs = 14;
-  const rings = stations.map(([y, rx, rz, zOff, noseBoost]) => {
+  const segs = 16;
+  const rings = stations.map(([y, rx, rz, zOff, noseBoost, browBoost]) => {
     const pts = [];
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
       const ca = Math.cos(a);
       const sa = -Math.sin(a);
-      // Forward facial projection around +Z center (sa > 0.75)
-      const faceCenter = sa > 0.75 ? (sa - 0.75) * noseBoost : 0;
-      pts.push([ca * rx, y, sa * rz + zOff + faceCenter]);
+      const noseRidge = sa > 0.82 ? Math.pow((sa - 0.82) / 0.18, 1.3) * noseBoost : 0;
+      const brow = sa > 0.55 ? (sa - 0.55) * browBoost : 0;
+      pts.push([ca * rx, y, sa * rz + zOff + noseRidge + brow]);
     }
     return pts;
   });
   return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Chamfered realistic tactical pistol slide/upper silhouette (beveled top edges, flat flanks).
+ */
+export function buildPistolSlideGeometry() {
+  const stations = [
+    [-0.50, 0.50, -0.50, 0.30],
+    [-0.48, 0.50, -0.50, 0.32],
+    [0.42, 0.50, -0.50, 0.32],
+    [0.48, 0.44, -0.46, 0.26],
+    [0.50, 0.38, -0.42, 0.18],
+  ];
+  const profile = [
+    [1.0, -0.50],
+    [1.0, 0.24],
+    [0.72, 0.50],
+    [-0.72, 0.50],
+    [-1.0, 0.24],
+    [-1.0, -0.50],
+  ];
+  const rings = stations.map(([z, w, yB, yT]) => {
+    const yMid = (yB + yT) * 0.5;
+    const ySpan = (yT - yB);
+    return profile.map(([px, py]) => [px * w, yMid + py * ySpan, z]);
+  });
+  return buildLoftedMesh(rings, false);
+}
+
+/**
+ * Sculpted realistic SUV / Police Interceptor body (high beltline, flared wheel arches, tailgate).
+ */
+export function buildSuvBodyGeometry() {
+  // Stations: [z, halfW, yBot, yTop]
+  const stations = [
+    [-0.50, 0.45, -0.34, 0.30],
+    [-0.46, 0.49, -0.44, 0.36],
+    [-0.22, 0.50, -0.46, 0.40],
+    [0.12, 0.50, -0.46, 0.40],
+    [0.26, 0.49, -0.46, 0.34],
+    [0.45, 0.47, -0.42, 0.22],
+    [0.50, 0.42, -0.36, 0.04],
+  ];
+  const segs = 12;
+  const rings = stations.map(([z, w, yB, yT]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.52);
+      const yMid = (yB + yT) * 0.5;
+      const ySpan = (yT - yB) * 0.5;
+      const sy = sa > 0 ? Math.pow(sa, 0.62) : -Math.pow(-sa, 0.42);
+      const topNarrow = sa > 0.25 ? (1 - (sa - 0.25) * 0.1) : 1;
+      pts.push([sx * w * topNarrow, yMid + sy * ySpan, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Full-length SUV greenhouse cabin with sloped windshield & raked rear hatch.
+ */
+export function buildSuvCabinGeometry() {
+  // Stations: [z, halfW, yBot, yTop]
+  const stations = [
+    [-0.44, 0.39, -0.46, -0.18],
+    [-0.36, 0.42, -0.44, 0.46],
+    [-0.08, 0.42, -0.44, 0.48],
+    [0.16, 0.41, -0.44, 0.46],
+    [0.35, 0.38, -0.44, -0.22],
+    [0.42, 0.35, -0.44, -0.38],
+  ];
+  const segs = 12;
+  const rings = stations.map(([z, w, yB, yT]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const taper = sa > 0 ? 1 - sa * 0.16 : 1;
+      const yMid = (yB + yT) * 0.5;
+      const ySpan = (yT - yB) * 0.5;
+      const sy = sa > 0 ? Math.pow(sa, 0.72) : -Math.pow(-sa, 0.45);
+      pts.push([Math.sign(ca) * Math.pow(Math.abs(ca), 0.65) * w * taper, yMid + sy * ySpan, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Realistic sculpted tactical boot / leather shoe (heel counter -> arch -> rounded toe box).
+ */
+export function buildBootGeometry() {
+  const stations = [
+    [-0.50, 0.42, -0.50, 0.46],
+    [-0.22, 0.46, -0.50, 0.44],
+    [0.06, 0.47, -0.50, 0.24],
+    [0.34, 0.46, -0.50, 0.10],
+    [0.50, 0.32, -0.46, -0.14],
+  ];
+  const segs = 10;
+  const rings = stations.map(([z, w, yB, yT]) => {
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.68);
+      const yMid = (yB + yT) * 0.5;
+      const ySpan = (yT - yB) * 0.5;
+      const sy = sa > 0 ? Math.pow(sa, 0.75) : -Math.pow(-sa, 0.35);
+      pts.push([sx * w, yMid + sy * ySpan, z]);
+    }
+    return pts;
+  });
+  return buildLoftedMesh(rings, true);
+}
+
+/**
+ * Multi-lobed organic leafy canopy cluster for realistic urban street trees.
+ */
+export function buildFoliageClusterGeometry() {
+  const v = [];
+  const rings = 7;
+  const segs = 12;
+  for (let r = 0; r < rings; r++) {
+    const phi0 = (r / rings) * Math.PI;
+    const phi1 = ((r + 1) / rings) * Math.PI;
+    const y0 = Math.cos(phi0), sr0 = Math.sin(phi0);
+    const y1 = Math.cos(phi1), sr1 = Math.sin(phi1);
+    for (let s = 0; s < segs; s++) {
+      const th0 = (s / segs) * Math.PI * 2;
+      const th1 = ((s + 1) / segs) * Math.PI * 2;
+      const disp = (phi, th) => {
+        const lobe = 1.0 + 0.16 * Math.sin(th * 3.0 + phi * 2.0) + 0.1 * Math.cos(th * 5.0 - phi * 3.0);
+        return 0.5 * lobe;
+      };
+      const pt = (y, sr, th, phi) => {
+        const rad = disp(phi, th);
+        const c = Math.cos(th), sn = Math.sin(th);
+        return [sr * c * rad, y * rad * 0.88, sr * sn * rad];
+      };
+      const nm = (y, sr, th) => {
+        const c = Math.cos(th), sn = Math.sin(th);
+        return [sr * c, y, sr * sn];
+      };
+      const p00 = pt(y0, sr0, th0, phi0);
+      const p10 = pt(y0, sr0, th1, phi0);
+      const p01 = pt(y1, sr1, th0, phi1);
+      const p11 = pt(y1, sr1, th1, phi1);
+      const n00 = nm(y0, sr0, th0);
+      const n10 = nm(y0, sr0, th1);
+      const n01 = nm(y1, sr1, th0);
+      const n11 = nm(y1, sr1, th1);
+      const u0 = s / segs, u1 = (s + 1) / segs;
+      const v0 = r / rings, v1 = (r + 1) / rings;
+      if (r > 0) pushTri(v, p00, p10, p11, n00, n10, n11, [[u0, v0], [u1, v0], [u1, v1]]);
+      if (r < rings - 1) pushTri(v, p00, p11, p01, n00, n11, n01, [[u0, v0], [u1, v1], [u0, v1]]);
+    }
+  }
+  return new Float32Array(v);
 }
 
 /**
@@ -1058,4 +1227,381 @@ export function createKevlarTexture() {
   addSurfaceNoise(ctx, 128, 128, 8282, 8);
   return c;
 }
+
+/**
+ * Weathered cobblestone & granite plaza pavers matching realistic European/urban courtyards.
+ */
+export function createCobblestoneTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#5c5852';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 16;
+  const cols = 10;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
+  let s = 4421;
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (cw * 0.5);
+    for (let col = -1; col <= cols; col++) {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      const shade = 128 + (((s >>> 24) & 31) - 16);
+      const warm = ((s >>> 18) & 7) - 3;
+      const x = col * cw + offset + 2;
+      const y = r * rh + 2;
+      const w = cw - 4;
+      const h = rh - 4;
+      ctx.fillStyle = `rgb(${shade + warm + 8}, ${shade + 4}, ${shade - warm - 2})`;
+      ctx.fillRect(x, y, w, h);
+      // Top bevel light & bottom mortar shadow
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x, y, w, 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(x, y + h - 2, w, 2);
+    }
+  }
+  addSurfaceNoise(ctx, 512, 512, 3311, 14);
+  return c;
+}
+
+/**
+ * Multi-story terracotta brick urban townhouse facade with tall arched dark windows, mullions, white sills & stone trim.
+ */
+export function createBrickFacadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#8b5e4b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle brick courses
+  let s = 7171;
+  const brickH = 8;
+  const brickW = 24;
+  for (let y = 0; y < 512; y += brickH) {
+    const off = ((y / brickH) % 2) * 12;
+    ctx.fillStyle = 'rgba(42, 26, 20, 0.25)';
+    ctx.fillRect(0, y, 512, 1);
+    for (let x = -12; x < 512; x += brickW) {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      const v = (((s >>> 24) & 31) - 16);
+      ctx.fillStyle = `rgb(${144 + v}, ${95 + Math.round(v * 0.7)}, ${74 + Math.round(v * 0.5)})`;
+      ctx.fillRect(x + off + 1, y + 1, brickW - 2, brickH - 1);
+    }
+  }
+
+  // Stone cornice bands between floors
+  for (const cy of [0, 128, 344]) {
+    ctx.fillStyle = '#cfc7bc';
+    ctx.fillRect(0, cy, 512, 14);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(0, cy + 14, 512, 4);
+  }
+
+  // Ground stone plinth
+  ctx.fillStyle = '#8e887f';
+  ctx.fillRect(0, 348, 512, 164);
+
+  // 3 stories x 4 tall recessed arched windows with mullions & white stone sills
+  const cols = 4;
+  const winRows = [
+    { y: 26, h: 78 },
+    { y: 164, h: 122 },
+    { y: 374, h: 108 },
+  ];
+  for (const row of winRows) {
+    for (let i = 0; i < cols; i++) {
+      const wx = 34 + i * 124;
+      const ww = 66;
+      // Dark stone arch/lintel surround
+      ctx.fillStyle = '#6f655c';
+      ctx.fillRect(wx - 6, row.y - 8, ww + 12, row.h + 10);
+      // Glass reflection gradient
+      const g = ctx.createLinearGradient(wx, row.y, wx, row.y + row.h);
+      g.addColorStop(0, '#1e2833');
+      g.addColorStop(0.55, '#2b3847');
+      g.addColorStop(1, '#141c24');
+      ctx.fillStyle = g;
+      ctx.fillRect(wx, row.y, ww, row.h);
+      // Window frame mullions
+      ctx.fillStyle = '#d4cec4';
+      ctx.fillRect(wx + ww * 0.5 - 2, row.y, 4, row.h);
+      ctx.fillRect(wx, row.y + row.h * 0.45, ww, 4);
+      // White stone sill
+      ctx.fillStyle = '#e7e2d8';
+      ctx.fillRect(wx - 8, row.y + row.h, ww + 16, 8);
+    }
+  }
+  addSurfaceNoise(ctx, 512, 512, 9123, 9);
+  return c;
+}
+
+/**
+ * Pale mint/cream urban multi-story building facade with dark window bays & storefront ground floor.
+ */
+export function createPlasterFacadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#cfe0d8';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Horizontal slab trim lines
+  for (const y of [12, 128, 246, 366]) {
+    ctx.fillStyle = '#9bb0a7';
+    ctx.fillRect(0, y, 512, 8);
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillRect(0, y + 8, 512, 3);
+  }
+
+  // 3 Upper floors of dark glass office/apartment windows
+  for (const fy of [34, 152, 270]) {
+    for (let i = 0; i < 4; i++) {
+      const wx = 26 + i * 122;
+      const ww = 76;
+      const wh = 68;
+      ctx.fillStyle = '#53625d';
+      ctx.fillRect(wx - 4, fy - 4, ww + 8, wh + 8);
+      const g = ctx.createLinearGradient(wx, fy, wx, fy + wh);
+      g.addColorStop(0, '#202c36');
+      g.addColorStop(0.5, '#334452');
+      g.addColorStop(1, '#19222a');
+      ctx.fillStyle = g;
+      ctx.fillRect(wx, fy, ww, wh);
+      ctx.fillStyle = '#a3b3ad';
+      ctx.fillRect(wx + ww * 0.5 - 2, fy, 4, wh);
+      ctx.fillStyle = '#dbe6e1';
+      ctx.fillRect(wx - 6, fy + wh, ww + 12, 6);
+    }
+  }
+
+  // Ground-floor dark commercial storefront bays
+  ctx.fillStyle = '#333b39';
+  ctx.fillRect(0, 377, 512, 135);
+  for (let i = 0; i < 3; i++) {
+    const sx = 24 + i * 164;
+    ctx.fillStyle = '#192128';
+    ctx.fillRect(sx, 395, 136, 102);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(sx + 66, 395, 4, 102);
+    ctx.fillRect(sx, 393, 136, 5);
+  }
+  addSurfaceNoise(ctx, 512, 512, 7456, 8);
+  return c;
+}
+
+/**
+ * Crisp black-and-white Police Interceptor door/roof livery texture ("POLICE 729" + yellow/black chevron trim).
+ */
+export function createPoliceLiveryTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  // White cruiser door panel base
+  ctx.fillStyle = '#f4f6f8';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Upper & lower jet-black rocker border
+  ctx.fillStyle = '#111419';
+  ctx.fillRect(0, 0, 512, 26);
+  ctx.fillRect(0, 210, 512, 46);
+
+  // Diagonal yellow/black high-visibility police striping along lower edge
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 178, 512, 32);
+  ctx.fillStyle = '#111419';
+  for (let x = -40; x < 540; x += 40) {
+    ctx.beginPath();
+    ctx.moveTo(x, 210);
+    ctx.lineTo(x + 20, 210);
+    ctx.lineTo(x + 36, 178);
+    ctx.lineTo(x + 16, 178);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Bold "POLICE" door lettering + unit number
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 64px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('POLICE', 256, 102);
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('729', 64, 152);
+  ctx.fillText('729', 448, 152);
+
+  // Subtle door handle & panel seam
+  ctx.strokeStyle = 'rgba(15,23,42,0.35)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(256, 26); ctx.lineTo(256, 210);
+  ctx.stroke();
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(190, 48, 36, 12);
+  ctx.fillRect(420, 48, 36, 12);
+  return c;
+}
+
+/**
+ * Woven uniform / tactical shirt fabric with collar seam, buttons, breast pockets & woven texture.
+ */
+export function createUniformTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle cloth twill lines
+  ctx.fillStyle = 'rgba(0,0,0,0.05)';
+  for (let y = 0; y < 256; y += 4) {
+    ctx.fillRect(0, y, 256, 1);
+  }
+  // Center shirt placket & pocket outlines
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(122, 0, 12, 256);
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(42, 72, 54, 62);
+  ctx.strokeRect(160, 72, 54, 62);
+  for (let by = 24; by < 230; by += 36) {
+    ctx.fillStyle = '#1f2937';
+    ctx.beginPath(); ctx.arc(128, by, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  addSurfaceNoise(ctx, 256, 256, 2109, 9);
+  return c;
+}
+
+/**
+ * Woven denim / BDU tactical trouser fabric with vertical side seam & knee reinforcement grain.
+ */
+export function createPantsTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(0,0,0,0.06)';
+  for (let i = -128; i < 256; i += 6) {
+    ctx.fillRect(i, 0, 2, 128);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.fillRect(62, 0, 4, 128);
+  addSurfaceNoise(ctx, 128, 128, 6021, 10);
+  return c;
+}
+
+/**
+ * Subtle natural human skin subsurface & micro-pore texture (eliminates plastic toy sheen).
+ */
+export function createSkinTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, '#fff7f2');
+  g.addColorStop(0.5, '#fae9df');
+  g.addColorStop(1, '#ecd3c5');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  addSurfaceNoise(ctx, 128, 128, 1984, 7);
+  return c;
+}
+
+/**
+ * Parkerized anodized gunmetal with crisp slide serrations & brushed metallic grain.
+ */
+export function createGunmetalTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const g = ctx.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, '#4b5563');
+  g.addColorStop(0.5, '#374151');
+  g.addColorStop(1, '#1f2937');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Slide serration grooves on rear section
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  for (let x = 16; x < 84; x += 8) {
+    ctx.fillRect(x, 0, 3, 256);
+  }
+  addSurfaceNoise(ctx, 256, 256, 5502, 10);
+  return c;
+}
+
+/**
+ * Furrowed oak/plane street tree bark texture.
+ */
+export function createTreeBarkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#5c4636';
+  ctx.fillRect(0, 0, 128, 256);
+  for (let x = 0; x < 128; x += 6) {
+    ctx.fillStyle = x % 12 === 0 ? 'rgba(30, 20, 12, 0.45)' : 'rgba(130, 104, 82, 0.25)';
+    ctx.fillRect(x, 0, 3, 256);
+  }
+  addSurfaceNoise(ctx, 128, 256, 3090, 18);
+  return c;
+}
+
+/**
+ * Dense mottled green deciduous leaf canopy texture.
+ */
+export function createFoliageTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#2d5a27';
+  ctx.fillRect(0, 0, 256, 256);
+  let s = 4812;
+  for (let i = 0; i < 650; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const x = (s >>> 16) & 255;
+    const y = (s >>> 7) & 255;
+    const roll = (s >>> 24) & 3;
+    ctx.fillStyle = roll === 0 ? '#4d8c3a' : roll === 1 ? '#1e421b' : roll === 2 ? '#3c732e' : '#65a347';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 7, 4, (i % 6) * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  addSurfaceNoise(ctx, 256, 256, 7771, 10);
+  return c;
+}
+
 

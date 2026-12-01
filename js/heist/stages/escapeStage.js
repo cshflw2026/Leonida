@@ -4,12 +4,13 @@
 
 import { HEIST_SPECIALIST_MAP } from '../contracts.js';
 import { getVehicleRaceProfile } from '../../engine/economy.js';
-import { clamp, mat4Create, mat4FromSegment } from '../webgl/math.js';
+import { clamp } from '../webgl/math.js';
 import {
   drawHelicopter3D,
-  drawNeonSkylineRing,
   drawPalmTree3D,
   drawStreetLamp3D,
+  drawStreetTree3D,
+  drawUrbanBuilding3D,
   drawVehicle3D,
   drawVehicleShadow,
 } from '../webgl/sceneHelpers.js';
@@ -19,7 +20,6 @@ import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 import { t } from '../../data/i18n.js';
 
 const LANES = [-3.2, 0, 3.2];
-const cableMat = mat4Create();
 
 export class EscapeStage {
   constructor({ contract, run, vehicleItem, tuning, lang, camera, particles, music }) {
@@ -120,7 +120,7 @@ export class EscapeStage {
 
     const speedMult = this.nitroTimer > 0 ? 1.48 : (this.brakeTimer > 0 ? 0.65 : 1.0);
     const speed = this.baseSpeed * speedMult;
-    this.roadOffset = (this.roadOffset + speed * dt) % 16;
+    this.roadOffset = (this.roadOffset + speed * dt) % 96;
     this.roadTexScroll = (this.roadTexScroll + speed * dt * 0.12) % 1;
     this.waterScroll = (this.waterScroll + speed * dt * 0.03) % 1;
     this.wheelSpin += speed * dt * 1.8;
@@ -271,203 +271,189 @@ export class EscapeStage {
   }
 
   render(renderer) {
-    const pal = this.contract.palette;
-    renderer.setAtmosphere(pal.fog, 0.012);
+    renderer.setAtmosphere('#bfd2e2', 0.010);
 
-    // Sweeping Helicopter Searchlight + Headlights + Nitro Glow + Nearest Cop Siren Lights
+    // Sweeping Helicopter + Headlights + Nitro + Nearest Police SUV Siren Lights
     const heliX = Math.sin(this.timeSec * 1.8) * 4.2;
     const heliZ = -13 + Math.cos(this.timeSec * 1.1) * 5;
-    renderer.addPointLight(heliX, 6.5, heliZ, '#e0f2fe', 2.4, 15.0);
-    renderer.addPointLight(this.carX, 0.9, -4.2, '#e0f2fe', 1.8, 12.0);
+    renderer.addPointLight(this.carX, 0.9, -4.2, '#ffffff', 0.9, 12.0);
     if (this.nitroTimer > 0) {
-      renderer.addPointLight(this.carX, 0.7, 2.2, '#00e5c3', 2.8, 9.0);
+      renderer.addPointLight(this.carX, 0.7, 2.2, '#38bdf8', 2.2, 8.5);
     }
-    // Nearest police cruiser dynamic red/blue light
     let copLightCount = 0;
     const sirenFlip = Math.sin(this.timeSec * 15) > 0;
     for (const e of this.entities) {
       if (e.kind === 'cop' && e.z > -30 && e.z < 6 && copLightCount < 2) {
-        renderer.addPointLight(LANES[e.lane], 1.8, e.z, sirenFlip ? '#ff2e55' : '#38bdf8', 2.6, 13.0);
+        renderer.addPointLight(LANES[e.lane], 1.8, e.z, sirenFlip ? '#ef4444' : '#3b82f6', 1.35, 11.0);
         copLightCount++;
       }
     }
 
-    // Reflective Coastal Ocean Water below Vice Causeway Bridge
+    // Lush Roadside Grass & Foliage Verges flanking urban highway
     renderer.drawMesh('floor', {
-      x: 0, y: -3.2, z: -34,
+      x: 0, y: -0.06, z: -34,
       sx: 140, sy: 1, sz: 130,
-      color: '#1e3a5f', tex: 'water', texTile: 8.0, scrollV: this.waterScroll,
-      roughness: 0.08, metallic: 0.8,
+      color: '#5f7848', roughness: 0.92, metallic: 0.01,
     });
 
-    // Distant Skyline on horizon & coastal palm islands
-    drawNeonSkylineRing(renderer, pal, 52);
-
-    // Elevated Highway Bridge Deck (scrolling asphalt grain!)
+    // Multi-lane Urban Asphalt Highway (clean matte gray tarmac with subtle surface grain)
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: -28,
       sx: 11.4, sy: 1, sz: 90,
-      color: '#cfd6e6', tex: 'asphalt', texTile: 4.0, scrollV: -this.roadTexScroll,
-      roughness: 0.28, metallic: 0.14,
-    });
-    // Bridge concrete under-deck slab
-    renderer.drawMesh('box', {
-      x: 0, y: -0.42, z: -28,
-      sx: 12.6, sy: 0.8, sz: 90,
-      color: '#252b3b', roughness: 0.85, tex: 'concrete',
+      color: '#d4d8de', tex: 'asphalt', texTile: 4.0, scrollV: -this.roadTexScroll,
+      roughness: 0.65, metallic: 0.04,
     });
 
-    // Concrete Highway Side Parapets + Galvanized Steel Guardrails
+    // Raised Concrete Sidewalks & Curbs flanking both sides of highway
     for (let side = -1; side <= 1; side += 2) {
       renderer.drawMesh('box', {
-        x: side * 5.95, y: 0.45, z: -28,
-        sx: 0.55, sy: 0.9, sz: 90,
-        color: '#475569', roughness: 0.85, tex: 'concrete',
+        x: side * 8.4, y: 0.14, z: -28,
+        sx: 5.4, sy: 0.28, sz: 90,
+        color: '#c7ccd1', roughness: 0.85, tex: 'concrete',
       });
       renderer.drawMesh('box', {
-        x: side * 5.7, y: 0.88, z: -28,
-        sx: 0.14, sy: 0.14, sz: 90,
-        color: '#64748b', emissive: '#fbbf24', emissiveMult: 0.14,
-        roughness: 0.3, metallic: 0.82,
+        x: side * 5.75, y: 0.17, z: -28,
+        sx: 0.28, sy: 0.34, sz: 90,
+        color: '#9ca3af', roughness: 0.88, tex: 'concrete',
       });
     }
 
-    // Scrolling Highway Lane Markings, Steel Bridge Arches, Piers & Streetlamps
+    // Scrolling Highway White Lane Dashes, Urban Mint/Cream Apartment Blocks, Trees & Overhead Gantries
     for (let i = 0; i < 6; i++) {
       const z = -76 + ((i * 16 + this.roadOffset) % 96);
-      // Dashed lane dividers
+      // Crisp daylight white painted lane dividers
       renderer.drawMesh('box', {
-        x: -1.6, y: 0.025, z,
-        sx: 0.14, sy: 0.02, sz: 4.8,
-        color: '#facc15', emissive: '#facc15', emissiveMult: 0.25,
+        x: -1.6, y: 0.018, z,
+        sx: 0.14, sy: 0.015, sz: 4.4,
+        color: '#f1f5f9', roughness: 0.72,
       });
       renderer.drawMesh('box', {
-        x: 1.6, y: 0.025, z,
-        sx: 0.14, sy: 0.02, sz: 4.8,
-        color: '#facc15', emissive: '#facc15', emissiveMult: 0.25,
-      });
-
-      // Bridge concrete support piers dropping into ocean water
-      renderer.drawMesh('box', {
-        x: -5.2, y: -2.0, z,
-        sx: 1.1, sy: 3.2, sz: 1.4,
-        color: '#1e2433', roughness: 0.88, tex: 'concrete',
-      });
-      renderer.drawMesh('box', {
-        x: 5.2, y: -2.0, z,
-        sx: 1.1, sy: 3.2, sz: 1.4,
-        color: '#1e2433', roughness: 0.88, tex: 'concrete',
+        x: 1.6, y: 0.018, z,
+        sx: 0.14, sy: 0.015, sz: 4.4,
+        color: '#f1f5f9', roughness: 0.72,
       });
 
-      // Steel Bridge Overhead Arch Gantry + Diagonal Suspension Stay Cables every 32m
+      // Left-side multi-story mint-green & cream urban buildings + street trees
+      drawUrbanBuilding3D(renderer, {
+        x: -15.8,
+        z,
+        w: 11.2,
+        h: i % 2 === 0 ? 10.8 : 13.0,
+        d: 9.2,
+        ry: Math.PI * 0.5,
+        style: 'plaster',
+        color: i % 2 === 0 ? '#dcebe3' : '#e8e2d5',
+      });
+
+      // Right-side dense woodland treeline & occasional palm/commercial block
+      drawStreetTree3D(renderer, 11.2, z, 1.12);
+      drawStreetTree3D(renderer, 15.8, z - 4.5, 1.25);
+
+      // Overhead Galvanized Steel Highway Gantry & Green Directional Sign on every 2nd segment
       if (i % 2 === 0) {
         renderer.drawMesh('box', {
-          x: -6.0, y: 3.6, z,
-          sx: 0.45, sy: 7.2, sz: 0.55,
-          color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
+          x: -6.1, y: 3.4, z,
+          sx: 0.28, sy: 6.8, sz: 0.28,
+          color: '#94a3b8', roughness: 0.35, metallic: 0.8, tex: 'metal',
         });
         renderer.drawMesh('box', {
-          x: 6.0, y: 3.6, z,
-          sx: 0.45, sy: 7.2, sz: 0.55,
-          color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
+          x: 6.1, y: 3.4, z,
+          sx: 0.28, sy: 6.8, sz: 0.28,
+          color: '#94a3b8', roughness: 0.35, metallic: 0.8, tex: 'metal',
         });
         renderer.drawMesh('box', {
-          x: 0, y: 7.05, z,
-          sx: 12.6, sy: 0.48, sz: 0.65,
-          color: '#1e293b', roughness: 0.35, metallic: 0.85, tex: 'metal',
-          emissive: pal.secondary, emissiveMult: 0.2,
+          x: 0, y: 6.55, z,
+          sx: 12.6, sy: 0.26, sz: 0.32,
+          color: '#94a3b8', roughness: 0.35, metallic: 0.8, tex: 'metal',
         });
-        // Diagonal bridge stay cables anchoring crown down to deck parapets
-        for (const side of [-1, 1]) {
-          for (const dzOff of [-5.2, 5.2]) {
-            mat4FromSegment(cableMat, side * 5.8, 0.88, z + dzOff, side * 5.95, 7.0, z, 0.075);
-            renderer.drawMesh('cyl', {
-              model: cableMat,
-              color: '#94a3b8', roughness: 0.25, metallic: 0.88,
-            });
-          }
-        }
+        // Green Highway Directional Sign Board with white outer frame
+        renderer.drawMesh('box', {
+          x: -1.8, y: 5.95, z: z + 0.18,
+          sx: 4.8, sy: 1.55, sz: 0.12,
+          color: '#f1f5f9', roughness: 0.5,
+        });
+        renderer.drawMesh('box', {
+          x: -1.8, y: 5.95, z: z + 0.21,
+          sx: 4.6, sy: 1.38, sz: 0.1,
+          color: '#15803d', roughness: 0.45,
+        });
+        renderer.drawMesh('box', {
+          x: 2.8, y: 5.95, z: z + 0.18,
+          sx: 3.4, sy: 1.35, sz: 0.12,
+          color: '#f1f5f9', roughness: 0.5,
+        });
+        renderer.drawMesh('box', {
+          x: 2.8, y: 5.95, z: z + 0.21,
+          sx: 3.2, sy: 1.18, sz: 0.1,
+          color: '#15803d', roughness: 0.45,
+        });
       } else {
-        drawStreetLamp3D(renderer, -5.8, z, 1, 5.2, '#fde68a');
-        drawStreetLamp3D(renderer, 5.8, z, -1, 5.2, '#fde68a');
-        // Coastal palm islands & shimmering ocean channel buoys alongside bridge
-        drawPalmTree3D(renderer, -13.5, z, 1.35, this.timeSec + i);
-        drawPalmTree3D(renderer, 13.5, z, 1.35, this.timeSec + i + 2);
-        const buoyPulse = 0.7 + 0.5 * Math.sin(this.timeSec * 4 + i);
-        for (const bx of [-22, 22]) {
-          renderer.drawMesh('sphere', {
-            x: bx, y: -2.6, z: z - 4,
-            sx: 0.48, sy: 0.48, sz: 0.48,
-            color: bx < 0 ? '#00e5c3' : '#ff4d8d',
-            emissive: bx < 0 ? '#00e5c3' : '#ff4d8d',
-            emissiveMult: buoyPulse * 1.4,
-          });
-        }
+        drawStreetLamp3D(renderer, -6.2, z, 1, 5.4, '#e5e7eb');
+        drawStreetLamp3D(renderer, 6.2, z, -1, 5.4, '#e5e7eb');
+        drawPalmTree3D(renderer, -9.6, z + 3.5, 1.05, this.timeSec + i);
       }
     }
 
-    // VCPD Pursuit Helicopter pacing the bridge with volumetric searchlight cone
+    // VCPD Pursuit Helicopter overhead
     const chaseHeliX = heliX * 1.15;
     const chaseHeliZ = heliZ - 5.0;
     drawHelicopter3D(renderer, {
-      x: chaseHeliX, y: 8.2, z: chaseHeliZ,
+      x: chaseHeliX, y: 8.6, z: chaseHeliZ,
       yaw: Math.atan2(heliX - chaseHeliX, heliZ - chaseHeliZ),
       pitch: 0.16,
       roll: Math.cos(this.timeSec * 1.8) * 0.14,
       rotorPhase: this.timeSec * 25,
-      searchlightX: heliX,
-      searchlightZ: heliZ,
+      searchlightX: 0,
+      searchlightZ: 0,
       sirenPhase: this.timeSec,
       scale: 0.95,
     });
 
-    // Traffic & Obstacles
+    // Traffic & Obstacles ("POLICE 729" SUVs, civilian traffic, Jersey barriers, cash bags)
     for (const e of this.entities) {
       const ex = LANES[e.lane];
       if (e.kind === 'cop') {
         drawVehicle3D(renderer, {
           x: ex, z: e.z, yaw: Math.PI,
           wheelSpin: this.wheelSpin * 0.7,
-          isPolice: true, sirenPhase: this.timeSec, glowColor: '#38bdf8',
+          isPolice: true, isSuv: true, sirenPhase: this.timeSec, glowColor: '#000000',
         });
       } else if (e.kind === 'civilian') {
         drawVehicle3D(renderer, {
           x: ex, z: e.z, yaw: Math.PI,
           wheelSpin: this.wheelSpin * 0.6,
-          bodyColor: e.civColor || '#e2e8f0',
+          bodyColor: e.civColor || '#facc15',
           glowColor: '#000000',
           isPolice: false,
           isCivilian: true,
         });
       } else if (e.kind === 'barrier') {
-        // Sculpted concrete Jersey roadblock barrier + amber warning beacons
         renderer.drawMesh('jersey', {
           x: ex, y: 0.52, z: e.z,
           sx: 2.25, sy: 1.04, sz: 0.72,
-          color: '#e2e8f0', tex: 'concrete', roughness: 0.85,
+          color: '#d1d5db', tex: 'concrete', roughness: 0.85,
         });
         renderer.drawMesh('sphere', {
           x: ex - 0.85, y: 1.15, z: e.z,
-          sx: 0.22, sy: 0.22, sz: 0.22,
-          color: '#fbbf24', emissive: '#ff8a4c', emissiveMult: Math.sin(this.timeSec * 14) > 0 ? 1.4 : 0.2,
+          sx: 0.20, sy: 0.20, sz: 0.20,
+          color: '#f59e0b', emissive: '#f97316', emissiveMult: Math.sin(this.timeSec * 14) > 0 ? 1.1 : 0.15,
         });
         renderer.drawMesh('sphere', {
           x: ex + 0.85, y: 1.15, z: e.z,
-          sx: 0.22, sy: 0.22, sz: 0.22,
-          color: '#fbbf24', emissive: '#ff8a4c', emissiveMult: Math.sin(this.timeSec * 14) > 0 ? 0.2 : 1.4,
+          sx: 0.20, sy: 0.20, sz: 0.20,
+          color: '#f59e0b', emissive: '#f97316', emissiveMult: Math.sin(this.timeSec * 14) > 0 ? 0.15 : 1.1,
         });
       } else {
-        // Vault Cash Duffel Bag
         renderer.drawMesh('box', {
           x: ex, y: 0.55 + Math.sin(this.timeSec * 6) * 0.12, z: e.z,
           ry: this.timeSec * 2.5,
           sx: 0.88, sy: 0.52, sz: 0.62,
-          color: '#15803d', emissive: '#2ee59d', emissiveMult: 0.5, roughness: 0.45,
+          color: '#15803d', roughness: 0.55,
         });
       }
     }
 
-    // Player Getaway Sports Car (rotated PI + steer yaw to face forward -Z highway direction!)
+    // Player Getaway Sports Car
     const blink = this.invulnTimer > 0 && Math.floor(this.timeSec * 16) % 2 === 0;
     if (!blink) {
       drawVehicle3D(renderer, {
@@ -475,7 +461,7 @@ export class EscapeStage {
         roll: this.carRoll, pitch: this.carPitch,
         wheelSpin: -this.wheelSpin, steerAngle: this.steerAngle,
         bodyColor: this.carColor,
-        glowColor: this.nitroTimer > 0 ? '#00e5c3' : this.underglow,
+        glowColor: '#000000',
       });
 
       // Dual Nitro Afterburner Flame Cones when boosting

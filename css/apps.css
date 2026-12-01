@@ -1415,7 +1415,7 @@
   left: 12px;
   right: 12px;
   bottom: calc(var(--safe-bottom) + 14px);
-  z-index: 6;
+  z-index: 8;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -1496,6 +1496,7 @@
 }
 
 .heist-ads-btn {
+  pointer-events: auto;
   min-width: 72px;
   min-height: 36px;
   padding: 0 12px;
@@ -1519,6 +1520,7 @@
 }
 
 .heist-fire-btn {
+  pointer-events: auto;
   width: 82px;
   min-height: 82px;
   padding: 0;
@@ -1549,6 +1551,7 @@
 }
 
 .heist-act-btn {
+  pointer-events: auto;
   min-width: 92px;
   min-height: 42px;
   font-size: 12px;
@@ -1633,13 +1636,14 @@
   z-index: 6;
   pointer-events: none;
   --ch-gap: 0px;
-  --ch-col: rgba(248, 250, 252, 0.9);
+  --ch-col: rgba(248, 250, 252, 0.94);
   transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out);
 }
 
 .heist-crosshair.is-ads {
-  transform: scale(0.68);
-  opacity: 0.55;
+  transform: scale(0.62);
+  opacity: 0.95;
+  --ch-col: #fde047;
 }
 
 .heist-crosshair.is-locked {
@@ -1654,7 +1658,7 @@
   height: 3px;
   border-radius: 50%;
   background: var(--ch-col);
-  box-shadow: 0 0 6px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
 }
 
 .heist-ch-tick {

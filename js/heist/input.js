@@ -35,6 +35,7 @@ export class HeistInputController {
     this.aimZ = 0;
     this.firing = false;
     this.fireHeld = false;
+    this.fireLatch = false;
     this.ads = false;
     this.steerLeft = false;
     this.steerRight = false;
@@ -150,7 +151,7 @@ export class HeistInputController {
     this._bindStick(this.moveStickEl, this.moveKnobEl, false);
     this._bindStick(this.aimStickEl, this.aimKnobEl, true);
 
-    // Ergonomic Hold-to-Fire button with simultaneous thumb drag-to-aim tracking
+    // Ergonomic Hold/Tap-to-Fire button with buffered tap latch + simultaneous thumb drag-to-aim tracking
     if (this.fireBtnEl) {
       this._listen(this.fireBtnEl, 'pointerdown', (e) => {
         e.preventDefault();
@@ -160,6 +161,7 @@ export class HeistInputController {
         this._fireLastX = e.clientX;
         this._fireLastY = e.clientY;
         this.fireHeld = true;
+        this.fireLatch = true;
         this.fireBtnEl.classList.add('is-pressed');
       });
       this._listen(this.fireBtnEl, 'pointermove', (e) => {
@@ -179,6 +181,7 @@ export class HeistInputController {
       };
       this._listen(this.fireBtnEl, 'pointerup', endFire);
       this._listen(this.fireBtnEl, 'pointercancel', endFire);
+      this._listen(this.fireBtnEl, 'lostpointercapture', endFire);
     }
 
     // ADS (Aim Down Sights) toggle button
@@ -221,6 +224,7 @@ export class HeistInputController {
       };
       this._listen(btnEl, 'pointerup', endSteer);
       this._listen(btnEl, 'pointercancel', endSteer);
+      this._listen(btnEl, 'lostpointercapture', endSteer);
     };
     bindSteer(this.steerLeftBtnEl, true);
     bindSteer(this.steerRightBtnEl, false);
@@ -251,17 +255,6 @@ export class HeistInputController {
       this._lookStartNy = ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1;
     });
 
-    this._listen(window, 'pointermove', (e) => {
-      if (this._lookPointerId !== e.pointerId) return;
-      const dx = e.clientX - this._lookLastX;
-      const dy = e.clientY - this._lookLastY;
-      this._lookLastX = e.clientX;
-      this._lookLastY = e.clientY;
-      this._lookMovedDist += Math.hypot(dx, dy);
-      this.lookDeltaX += dx;
-      this.lookDeltaY += dy;
-    });
-
     const endLook = (e) => {
       if (this._lookPointerId !== e.pointerId) return;
       const wasTap = this._lookMovedDist < 12;
@@ -270,41 +263,55 @@ export class HeistInputController {
         this.onTapAim(this._lookStartNx, this._lookStartNy);
       }
     };
-    this._listen(window, 'pointerup', endLook);
-    this._listen(window, 'pointercancel', endLook);
+    if (typeof window !== 'undefined') {
+      this._listen(window, 'pointermove', (e) => {
+        if (this._lookPointerId !== e.pointerId) return;
+        const dx = e.clientX - this._lookLastX;
+        const dy = e.clientY - this._lookLastY;
+        this._lookLastX = e.clientX;
+        this._lookLastY = e.clientY;
+        this._lookMovedDist += Math.hypot(dx, dy);
+        this.lookDeltaX += dx;
+        this.lookDeltaY += dy;
+      });
+      this._listen(window, 'pointerup', endLook);
+      this._listen(window, 'pointercancel', endLook);
 
-    this._listen(window, 'keydown', (e) => {
-      if (this.disposed) return;
-      const k = e.key.toLowerCase();
-      const firstPress = !this._keys.has(k);
-      this._keys.add(k);
-      if (k === 'escape') {
-        if (this.onPause) this.onPause('escape');
-      } else if (k === 'r') {
-        if (this.onAction) this.onAction('reload');
-      } else if (k === 'c' || k === ' ') {
-        if (this.onAction) this.onAction('primary');
-      } else if (k === 'g' || k === 'e') {
-        if (this.onAction) this.onAction('special');
-      } else if (k === 'q') {
-        if (this.onAction) this.onAction('cover');
-      } else if ((k === 'shift' || k === 'v') && firstPress) {
-        this.ads = !this.ads;
-        if (this.onAction) this.onAction('ads_toggle');
-      } else if (k === '1' || k === '2' || k === '3' || k === '4') {
-        if (this.onAction) this.onAction('weapon_' + k);
-      }
-    });
+      this._listen(window, 'keydown', (e) => {
+        if (this.disposed) return;
+        const k = e.key.toLowerCase();
+        const firstPress = !this._keys.has(k);
+        this._keys.add(k);
+        if (k === 'escape') {
+          if (this.onPause) this.onPause('escape');
+        } else if (k === 'r') {
+          if (this.onAction) this.onAction('reload');
+        } else if (k === 'c' || k === ' ') {
+          if (this.onAction) this.onAction('primary');
+        } else if (k === 'g' || k === 'e') {
+          if (this.onAction) this.onAction('special');
+        } else if (k === 'q') {
+          if (this.onAction) this.onAction('cover');
+        } else if ((k === 'shift' || k === 'v') && firstPress) {
+          this.ads = !this.ads;
+          if (this.onAction) this.onAction('ads_toggle');
+        } else if (k === '1' || k === '2' || k === '3' || k === '4') {
+          if (this.onAction) this.onAction('weapon_' + k);
+        }
+      });
 
-    this._listen(window, 'keyup', (e) => {
-      this._keys.delete(e.key.toLowerCase());
-    });
+      this._listen(window, 'keyup', (e) => {
+        this._keys.delete(e.key.toLowerCase());
+      });
+    }
 
-    this._listen(document, 'visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && this.onPause) {
-        this.onPause('visibility');
-      }
-    });
+    if (typeof document !== 'undefined') {
+      this._listen(document, 'visibilitychange', () => {
+        if (document.visibilityState === 'hidden' && this.onPause) {
+          this.onPause('visibility');
+        }
+      });
+    }
   }
 
   getMoveVector() {
@@ -331,7 +338,11 @@ export class HeistInputController {
   }
 
   isFiring() {
-    return this.firing || this.aimPressed || this.fireHeld || this._keys.has('f') || this._keys.has('j');
+    return this.firing || this.aimPressed || this.fireHeld || this.fireLatch || this._keys.has('f') || this._keys.has('j');
+  }
+
+  clearFrameLatches() {
+    this.fireLatch = false;
   }
 
   isAds() {
@@ -361,6 +372,7 @@ export class HeistInputController {
     this.aimZ = 0;
     this.firing = false;
     this.fireHeld = false;
+    this.fireLatch = false;
     this.ads = false;
     this.steerLeft = false;
     this.steerRight = false;
