@@ -26,9 +26,18 @@ export class HeistInputController {
     this.aimZ = 0;
     this.firing = false;
     this.aimActive = false;
+    this.aimPressed = false;
+    this.lookDeltaX = 0;
+    this.lookDeltaY = 0;
 
     this._movePointerId = null;
     this._aimPointerId = null;
+    this._lookPointerId = null;
+    this._lookLastX = 0;
+    this._lookLastY = 0;
+    this._lookMovedDist = 0;
+    this._lookStartNx = 0;
+    this._lookStartNy = 0;
     this._keys = new Set();
     this._listeners = [];
     this.disposed = false;
@@ -75,10 +84,12 @@ export class HeistInputController {
     const resetStick = () => {
       if (knobEl) knobEl.style.transform = 'translate3d(0px, 0px, 0)';
       if (isAim) {
-        this.aimPointerId = null;
         this._aimPointerId = null;
         this.aimActive = false;
+        this.aimPressed = false;
         this.firing = false;
+        this.aimX = 0;
+        this.aimZ = 0;
       } else {
         this._movePointerId = null;
         this.moveX = 0;
@@ -90,8 +101,12 @@ export class HeistInputController {
       e.preventDefault();
       e.stopPropagation();
       try { stickEl.setPointerCapture(e.pointerId); } catch {}
-      if (isAim) this._aimPointerId = e.pointerId;
-      else this._movePointerId = e.pointerId;
+      if (isAim) {
+        this._aimPointerId = e.pointerId;
+        this.aimPressed = true;
+      } else {
+        this._movePointerId = e.pointerId;
+      }
       updateStick(e.clientX, e.clientY);
     });
 
@@ -116,15 +131,41 @@ export class HeistInputController {
     this._bindStick(this.moveStickEl, this.moveKnobEl, false);
     this._bindStick(this.aimStickEl, this.aimKnobEl, true);
 
-    // Tap-to-aim / tap-to-fire directly on the 3D stage
+    // Drag-to-look + tap-to-aim/fire directly on the 3D stage
     this._listen(this.stageEl, 'pointerdown', (e) => {
-      if (e.target.closest('.heist-controls') || e.target.closest('.heist-hud')) return;
+      if (e.target.closest('.heist-controls') || e.target.closest('.heist-hud') || e.target.closest('.heist-overlay-panel')) return;
       if (!this.stageEl) return;
+      try { this.stageEl.setPointerCapture(e.pointerId); } catch {}
       const r = this.stageEl.getBoundingClientRect();
-      const nx = ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
-      const ny = ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1;
-      if (this.onTapAim) this.onTapAim(nx, ny);
+      this._lookPointerId = e.pointerId;
+      this._lookLastX = e.clientX;
+      this._lookLastY = e.clientY;
+      this._lookMovedDist = 0;
+      this._lookStartNx = ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
+      this._lookStartNy = ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1;
     });
+
+    this._listen(window, 'pointermove', (e) => {
+      if (this._lookPointerId !== e.pointerId) return;
+      const dx = e.clientX - this._lookLastX;
+      const dy = e.clientY - this._lookLastY;
+      this._lookLastX = e.clientX;
+      this._lookLastY = e.clientY;
+      this._lookMovedDist += Math.hypot(dx, dy);
+      this.lookDeltaX += dx;
+      this.lookDeltaY += dy;
+    });
+
+    const endLook = (e) => {
+      if (this._lookPointerId !== e.pointerId) return;
+      const wasTap = this._lookMovedDist < 12;
+      this._lookPointerId = null;
+      if (wasTap && this.onTapAim) {
+        this.onTapAim(this._lookStartNx, this._lookStartNy);
+      }
+    };
+    this._listen(window, 'pointerup', endLook);
+    this._listen(window, 'pointercancel', endLook);
 
     this._listen(window, 'keydown', (e) => {
       if (this.disposed) return;
@@ -171,8 +212,16 @@ export class HeistInputController {
     return { x, z };
   }
 
+  consumeLookDelta() {
+    const dx = this.lookDeltaX;
+    const dy = this.lookDeltaY;
+    this.lookDeltaX = 0;
+    this.lookDeltaY = 0;
+    return { dx, dy };
+  }
+
   isFiring() {
-    return this.firing || this._keys.has('f') || this._keys.has('j');
+    return this.firing || this.aimPressed || this._keys.has('f') || this._keys.has('j');
   }
 
   dispose() {

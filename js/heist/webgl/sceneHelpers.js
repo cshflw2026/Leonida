@@ -1332,3 +1332,395 @@ export function drawEnemyHpBar3D(renderer, x, y, z, hpRatio, width = 1.15, accen
   });
 }
 
+/**
+ * Draws a highly detailed, zero-allocation first-person viewmodel (forearms, tactical sleeves,
+ * wristwatch, skin/gloved hands, and detailed firearm, cyber-deck tablet, or thermal vault drill)
+ * positioned cleanly for both portrait mobile (9:16) and widescreen viewports.
+ */
+export function drawFirstPersonViewmodel3D(
+  renderer,
+  {
+    eyeX, eyeY, eyeZ,
+    yaw = 0,
+    pitch = 0,
+    weaponId = 'carbine',
+    weaponColor = '#334155',
+    accentColor = '#00e5c3',
+    skinColor = '#d69e7e',
+    walkPhase = 0,
+    moveAmt = 0,
+    recoil = 0,
+    reloadFrac = 0,
+    timeSec = 0,
+    flashHit = 0,
+  }
+) {
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const sy = Math.sin(yaw);
+  const cy = Math.cos(yaw);
+
+  // Camera view basis (Forward F, Screen-Right R = F x WorldUp, View-Up U = R x F)
+  const fx = sy * cp;
+  const fy = sp;
+  const fz = cy * cp;
+  const rx = -cy;
+  const rz = sy;
+  const ux = -sy * sp;
+  const uy = cp;
+  const uz = -cy * sp;
+
+  // Motion bob, idle breathing sway, recoil kick, and reload tilt
+  const idleSwayX = Math.sin(timeSec * 1.9) * 0.004;
+  const idleSwayY = Math.cos(timeSec * 2.5) * 0.004;
+  const walkBobX = Math.cos(walkPhase) * 0.013 * moveAmt;
+  const walkBobY = Math.abs(Math.sin(walkPhase)) * -0.014 * moveAmt;
+  const reloadWave = reloadFrac > 0 ? Math.sin(reloadFrac * Math.PI) : 0;
+  const recBack = recoil * 0.065;
+  const recUp = recoil * 0.022;
+  const tiltUp = recoil * 0.24 - reloadWave * 0.52;
+  const dropY = -reloadWave * 0.14;
+
+  const anchorR = 0.108 + idleSwayX + walkBobX;
+  const anchorU = -0.155 + idleSwayY + walkBobY + recUp + dropY;
+  const anchorF = 0.44 - recBack;
+
+  const cosT = Math.cos(tiltUp);
+  const sinT = Math.sin(tiltUp);
+
+  // Helper placing weapon-local (lr, lu, lf) into world coordinates with tilt around anchor
+  const wpX = (lr, lu, lf) => {
+    const tu = lu * cosT + lf * sinT;
+    const tf = -lu * sinT + lf * cosT;
+    const rr = anchorR + lr;
+    const uu = anchorU + tu;
+    const ff = anchorF + tf;
+    return eyeX + rr * rx + uu * ux + ff * fx;
+  };
+  const wpY = (lr, lu, lf) => {
+    const tu = lu * cosT + lf * sinT;
+    const tf = -lu * sinT + lf * cosT;
+    const uu = anchorU + tu;
+    const ff = anchorF + tf;
+    return eyeY + uu * uy + ff * fy;
+  };
+  const wpZ = (lr, lu, lf) => {
+    const tu = lu * cosT + lf * sinT;
+    const tf = -lu * sinT + lf * cosT;
+    const rr = anchorR + lr;
+    const uu = anchorU + tu;
+    const ff = anchorF + tf;
+    return eyeZ + rr * rz + uu * uz + ff * fz;
+  };
+
+  // View-space absolute placement (for shoulders/elbows outside weapon recoil tilt)
+  const vpX = (vr, vu, vf) => eyeX + vr * rx + vu * ux + vf * fx;
+  const vpY = (vr, vu, vf) => eyeY + vu * uy + vf * fy;
+  const vpZ = (vr, vu, vf) => eyeZ + vr * rz + vu * uz + vf * fz;
+
+  const boxRx = -pitch - tiltUp;
+  const cylRx = Math.PI * 0.5 - pitch - tiltUp;
+  const hitGlow = flashHit > 0 ? '#ff2e55' : '#000000';
+  const hitMult = flashHit > 0 ? 0.35 * flashHit : 0;
+
+  if (weaponId === 'hacking') {
+    // Left hand raises glowing Cyber-Deck tablet, right hand holds suppressed pistol low-ready
+    const tabX = vpX(-0.045, -0.095 + idleSwayY * 0.6, 0.41);
+    const tabY = vpY(-0.045, -0.095 + idleSwayY * 0.6, 0.41);
+    const tabZ = vpZ(-0.045, -0.095 + idleSwayY * 0.6, 0.41);
+    renderer.drawMesh('box', {
+      x: tabX, y: tabY, z: tabZ,
+      rx: -pitch + 0.58, ry: yaw - 0.14,
+      sx: 0.17, sy: 0.125, sz: 0.016,
+      color: '#1e293b', roughness: 0.25, metallic: 0.85, tex: 'metal',
+    });
+    renderer.drawMesh('box', {
+      x: vpX(-0.045, -0.092 + idleSwayY * 0.6, 0.398),
+      y: vpY(-0.045, -0.092 + idleSwayY * 0.6, 0.398),
+      z: vpZ(-0.045, -0.092 + idleSwayY * 0.6, 0.398),
+      rx: -pitch + 0.58, ry: yaw - 0.14,
+      sx: 0.145, sy: 0.098, sz: 0.008,
+      color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 1.05 + Math.sin(timeSec * 14) * 0.18,
+    });
+    // Left forearm holding cyber-deck + wristwatch
+    mat4FromSegment(
+      segMat,
+      vpX(-0.22, -0.34, 0.12), vpY(-0.22, -0.34, 0.12), vpZ(-0.22, -0.34, 0.12),
+      vpX(-0.095, -0.14, 0.38), vpY(-0.095, -0.14, 0.38), vpZ(-0.095, -0.14, 0.38),
+      0.068
+    );
+    renderer.drawMesh('limb', { model: segMat, color: '#1b2236', roughness: 0.62, metallic: 0.12 });
+    renderer.drawMesh('sphere', {
+      x: vpX(-0.095, -0.135, 0.385), y: vpY(-0.095, -0.135, 0.385), z: vpZ(-0.095, -0.135, 0.385),
+      sx: 0.056, sy: 0.048, sz: 0.064, color: skinColor, roughness: 0.54,
+    });
+    renderer.drawMesh('cyl', {
+      x: vpX(-0.125, -0.185, 0.31), y: vpY(-0.125, -0.185, 0.31), z: vpZ(-0.125, -0.185, 0.31),
+      rx: Math.PI * 0.4 - pitch, ry: yaw,
+      sx: 0.062, sy: 0.025, sz: 0.062,
+      color: '#0f172a', emissive: accentColor, emissiveMult: 0.75, metallic: 0.85,
+    });
+  }
+
+  if (weaponId === 'drill') {
+    // Heavy Industrial Thermal Vault Drill with spinning tungsten bit & torque LEDs
+    const spin = timeSec * 28;
+    // Main drill chassis
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.02, 0.04), y: wpY(0, 0.02, 0.04), z: wpZ(0, 0.02, 0.04),
+      rx: boxRx, ry: yaw,
+      sx: 0.088, sy: 0.096, sz: 0.24,
+      color: '#f59e0b', roughness: 0.32, metallic: 0.65, tex: 'metal',
+    });
+    // Dark polymer vent shroud & rear battery pack
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.025, -0.05), y: wpY(0, 0.025, -0.05), z: wpZ(0, 0.025, -0.05),
+      rx: boxRx, ry: yaw,
+      sx: 0.094, sy: 0.072, sz: 0.11,
+      color: '#1e293b', roughness: 0.5, metallic: 0.45,
+    });
+    // Glowing cyan torque gauge strip
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.072, 0.03), y: wpY(0, 0.072, 0.03), z: wpZ(0, 0.072, 0.03),
+      rx: boxRx, ry: yaw,
+      sx: 0.046, sy: 0.012, sz: 0.1,
+      color: accentColor, emissive: accentColor, emissiveMult: 1.15,
+    });
+    // Chuck & rapidly spinning steel drill bit
+    renderer.drawMesh('cyl', {
+      x: wpX(0, 0.02, 0.18), y: wpY(0, 0.02, 0.18), z: wpZ(0, 0.02, 0.18),
+      rx: cylRx, ry: yaw, rz: spin,
+      sx: 0.052, sy: 0.065, sz: 0.052,
+      color: '#475569', roughness: 0.22, metallic: 0.94,
+    });
+    renderer.drawMesh('cyl', {
+      x: wpX(0, 0.02, 0.31), y: wpY(0, 0.02, 0.31), z: wpZ(0, 0.02, 0.31),
+      rx: cylRx, ry: yaw, rz: spin * 1.4,
+      sx: 0.024, sy: 0.22, sz: 0.024,
+      color: '#cbd5e1', emissive: '#ff8a4c', emissiveMult: 0.4, roughness: 0.15, metallic: 0.96,
+    });
+    // Pistol grip + left side stabilizer handle
+    renderer.drawMesh('box', {
+      x: wpX(0, -0.055, -0.02), y: wpY(0, -0.055, -0.02), z: wpZ(0, -0.055, -0.02),
+      rx: boxRx + 0.2, ry: yaw,
+      sx: 0.044, sy: 0.11, sz: 0.052, color: '#0f172a', roughness: 0.65,
+    });
+    renderer.drawMesh('cyl', {
+      x: wpX(-0.075, -0.01, 0.11), y: wpY(-0.075, -0.01, 0.11), z: wpZ(-0.075, -0.01, 0.11),
+      rx: boxRx, ry: yaw, rz: Math.PI * 0.5,
+      sx: 0.028, sy: 0.1, sz: 0.028, color: '#0f172a', roughness: 0.6,
+    });
+  } else if (weaponId === 'pistol' || weaponId === 'hacking') {
+    // Detailed Tactical Suppressed 9mm Pistol with blowback slide & tritium 3-dot iron sights
+    const slideBack = recoil * 0.045;
+    // Polymer frame & grip
+    renderer.drawMesh('box', {
+      x: wpX(0, -0.052, -0.02), y: wpY(0, -0.052, -0.02), z: wpZ(0, -0.052, -0.02),
+      rx: boxRx + 0.22, ry: yaw,
+      sx: 0.036, sy: 0.095, sz: 0.048,
+      color: '#181c28', roughness: 0.62, metallic: 0.18,
+    });
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.005, 0.045), y: wpY(0, 0.005, 0.045), z: wpZ(0, 0.005, 0.045),
+      rx: boxRx, ry: yaw,
+      sx: 0.036, sy: 0.028, sz: 0.185,
+      color: '#1e2436', roughness: 0.55, metallic: 0.35,
+    });
+    // Reciprocating Brushed Steel Slide
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.03, 0.045 - slideBack), y: wpY(0, 0.03, 0.045 - slideBack), z: wpZ(0, 0.03, 0.045 - slideBack),
+      rx: boxRx, ry: yaw,
+      sx: 0.038, sy: 0.034, sz: 0.195,
+      color: '#475569', roughness: 0.22, metallic: 0.9, tex: 'metal',
+      emissive: hitGlow, emissiveMult: hitMult,
+    });
+    // Tritium Night Sights (rear twin dots + front glowing dot)
+    for (let sd = -1; sd <= 1; sd += 2) {
+      renderer.drawMesh('box', {
+        x: wpX(sd * 0.009, 0.05, -0.04 - slideBack),
+        y: wpY(sd * 0.009, 0.05, -0.04 - slideBack),
+        z: wpZ(sd * 0.009, 0.05, -0.04 - slideBack),
+        rx: boxRx, ry: yaw, sx: 0.006, sy: 0.009, sz: 0.012,
+        color: '#2ee59d', emissive: '#2ee59d', emissiveMult: 1.4,
+      });
+    }
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.051, 0.125 - slideBack), y: wpY(0, 0.051, 0.125 - slideBack), z: wpZ(0, 0.051, 0.125 - slideBack),
+      rx: boxRx, ry: yaw, sx: 0.007, sy: 0.01, sz: 0.012,
+      color: '#2ee59d', emissive: '#2ee59d', emissiveMult: 1.6,
+    });
+    // Cylindrical Matte Titanium Suppressor
+    renderer.drawMesh('cyl', {
+      x: wpX(0, 0.025, 0.215), y: wpY(0, 0.025, 0.215), z: wpZ(0, 0.025, 0.215),
+      rx: cylRx, ry: yaw,
+      sx: 0.038, sy: 0.165, sz: 0.038,
+      color: '#0f172a', roughness: 0.24, metallic: 0.88, tex: 'metal',
+    });
+  } else if (weaponId === 'shotgun') {
+    // Tactical Pump-Action Combat Shotgun with underbarrel tube, ribbed pump & side shell saddle
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.016, 0.02), y: wpY(0, 0.016, 0.02), z: wpZ(0, 0.016, 0.02),
+      rx: boxRx, ry: yaw,
+      sx: 0.052, sy: 0.068, sz: 0.24,
+      color: weaponColor, roughness: 0.34, metallic: 0.78, tex: 'metal',
+      emissive: hitGlow, emissiveMult: hitMult,
+    });
+    // Stock & pistol grip
+    renderer.drawMesh('box', {
+      x: wpX(0, -0.01, -0.14), y: wpY(0, -0.01, -0.14), z: wpZ(0, -0.01, -0.14),
+      rx: boxRx + 0.1, ry: yaw,
+      sx: 0.044, sy: 0.072, sz: 0.15, color: '#0f172a', roughness: 0.65,
+    });
+    // Heavy steel barrel + lower shell tube
+    renderer.drawMesh('cyl', {
+      x: wpX(0, 0.032, 0.27), y: wpY(0, 0.032, 0.27), z: wpZ(0, 0.032, 0.27),
+      rx: cylRx, ry: yaw, sx: 0.032, sy: 0.34, sz: 0.032,
+      color: '#475569', roughness: 0.22, metallic: 0.92,
+    });
+    renderer.drawMesh('cyl', {
+      x: wpX(0, 0.002, 0.25), y: wpY(0, 0.002, 0.25), z: wpZ(0, 0.002, 0.25),
+      rx: cylRx, ry: yaw, sx: 0.028, sy: 0.3, sz: 0.028,
+      color: '#1e293b', roughness: 0.3, metallic: 0.85,
+    });
+    // Ribbed polymer pump slide
+    renderer.drawMesh('box', {
+      x: wpX(0, -0.002, 0.21 - recoil * 0.04), y: wpY(0, -0.002, 0.21 - recoil * 0.04), z: wpZ(0, -0.002, 0.21 - recoil * 0.04),
+      rx: boxRx, ry: yaw,
+      sx: 0.058, sy: 0.048, sz: 0.14, color: '#111622', roughness: 0.68,
+    });
+    // 4 Crimson spare shells on left side saddle
+    for (let sh = 0; sh < 4; sh++) {
+      renderer.drawMesh('cyl', {
+        x: wpX(-0.03, 0.015, -0.02 + sh * 0.024),
+        y: wpY(-0.03, 0.015, -0.02 + sh * 0.024),
+        z: wpZ(-0.03, 0.015, -0.02 + sh * 0.024),
+        rx: boxRx, ry: yaw,
+        sx: 0.016, sy: 0.042, sz: 0.016,
+        color: '#e11d48', roughness: 0.35, metallic: 0.35,
+      });
+    }
+    // Fiber-optic front bead sight
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.052, 0.42), y: wpY(0, 0.052, 0.42), z: wpZ(0, 0.052, 0.42),
+      rx: boxRx, ry: yaw, sx: 0.008, sy: 0.012, sz: 0.014,
+      color: '#ff4d8d', emissive: '#ff4d8d', emissiveMult: 1.5,
+    });
+  } else {
+    // Detailed SMG / Assault Carbine / Precision Sniper Rifle with quad-rail, magazine & illuminated optic
+    const isSniper = weaponId === 'sniper';
+    const isSmg = weaponId === 'smg';
+    const bodyLen = isSniper ? 0.34 : isSmg ? 0.22 : 0.28;
+    const bblLen = isSniper ? 0.38 : isSmg ? 0.14 : 0.24;
+
+    // Upper/Lower Receiver
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.015, 0.02), y: wpY(0, 0.015, 0.02), z: wpZ(0, 0.015, 0.02),
+      rx: boxRx, ry: yaw,
+      sx: 0.048, sy: 0.068, sz: bodyLen,
+      color: weaponColor, roughness: 0.28, metallic: 0.84, tex: 'metal',
+      emissive: hitGlow, emissiveMult: hitMult,
+    });
+    // Perforated M-LOK / Quad-Rail Handguard
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.022, bodyLen * 0.55), y: wpY(0, 0.022, bodyLen * 0.55), z: wpZ(0, 0.022, bodyLen * 0.55),
+      rx: boxRx, ry: yaw,
+      sx: 0.044, sy: 0.052, sz: bodyLen * 0.65,
+      color: '#1e293b', roughness: 0.36, metallic: 0.78, tex: 'metal',
+    });
+    // Precision Fluted Barrel + Muzzle Brake
+    const bblCenter = bodyLen * 0.85 + bblLen * 0.45;
+    renderer.drawMesh('cyl', {
+      x: wpX(0, 0.024, bblCenter), y: wpY(0, 0.024, bblCenter), z: wpZ(0, 0.024, bblCenter),
+      rx: cylRx, ry: yaw,
+      sx: 0.026, sy: bblLen, sz: 0.026,
+      color: '#64748b', roughness: 0.2, metallic: 0.94,
+    });
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.024, bblCenter + bblLen * 0.5), y: wpY(0, 0.024, bblCenter + bblLen * 0.5), z: wpZ(0, 0.024, bblCenter + bblLen * 0.5),
+      rx: boxRx, ry: yaw,
+      sx: 0.036, sy: 0.036, sz: 0.048,
+      color: '#0f172a', roughness: 0.25, metallic: 0.9,
+    });
+    // Pistol Grip & Curved Magazine
+    renderer.drawMesh('box', {
+      x: wpX(0, -0.055, -0.06), y: wpY(0, -0.055, -0.06), z: wpZ(0, -0.055, -0.06),
+      rx: boxRx + 0.24, ry: yaw,
+      sx: 0.034, sy: 0.09, sz: 0.044, color: '#0f172a', roughness: 0.65,
+    });
+    renderer.drawMesh('box', {
+      x: wpX(0, -0.075, 0.04), y: wpY(0, -0.075, 0.04), z: wpZ(0, -0.075, 0.04),
+      rx: boxRx - 0.16, ry: yaw,
+      sx: 0.032, sy: isSmg ? 0.14 : 0.115, sz: 0.052,
+      color: '#111622', roughness: 0.42, metallic: 0.6,
+    });
+    // Holographic Reflex Sight or Sniper Scope + Illuminated Reticle Dot
+    renderer.drawMesh('box', {
+      x: wpX(0, 0.064, 0.01), y: wpY(0, 0.064, 0.01), z: wpZ(0, 0.064, 0.01),
+      rx: boxRx, ry: yaw,
+      sx: isSniper ? 0.042 : 0.044, sy: 0.036, sz: isSniper ? 0.16 : 0.065,
+      color: '#0f172a', roughness: 0.2, metallic: 0.9,
+    });
+    renderer.drawMesh('sphere', {
+      x: wpX(0, 0.065, 0.025), y: wpY(0, 0.065, 0.025), z: wpZ(0, 0.065, 0.025),
+      sx: 0.012, sy: 0.012, sz: 0.012,
+      color: accentColor, emissive: accentColor, emissiveMult: 1.7,
+    });
+  }
+
+  // First-person Muzzle Flash Starburst during shot spike
+  if (recoil > 0.62 && weaponId !== 'drill') {
+    const tipFwd = weaponId === 'sniper' ? 0.66 : weaponId === 'shotgun' ? 0.48 : weaponId === 'pistol' ? 0.33 : weaponId === 'smg' ? 0.28 : 0.45;
+    const fS = 0.06 + (recoil - 0.62) * 0.14;
+    renderer.drawMesh('sphere', {
+      x: wpX(0, 0.024, tipFwd), y: wpY(0, 0.024, tipFwd), z: wpZ(0, 0.024, tipFwd),
+      sx: fS, sy: fS, sz: fS * 1.9, rx: boxRx, ry: yaw,
+      color: '#fef3c7', emissive: '#ffedd5', emissiveMult: 2.0, alpha: 0.86,
+    });
+  }
+
+  // Right Forearm & Hand gripping receiver/pistol grip (seamlessly anchored via mat4FromSegment)
+  const rElbX = vpX(0.24, -0.34, 0.11);
+  const rElbY = vpY(0.24, -0.34, 0.11);
+  const rElbZ = vpZ(0.24, -0.34, 0.11);
+  const rGripX = wpX(0.015, -0.055, -0.045);
+  const rGripY = wpY(0.015, -0.055, -0.045);
+  const rGripZ = wpZ(0.015, -0.055, -0.045);
+  mat4FromSegment(segMat, rElbX, rElbY, rElbZ, rGripX, rGripY, rGripZ, 0.072);
+  renderer.drawMesh('limb', { model: segMat, color: '#1b2236', roughness: 0.62, metallic: 0.12 });
+  renderer.drawMesh('sphere', {
+    x: rGripX, y: rGripY, z: rGripZ,
+    sx: 0.058, sy: 0.052, sz: 0.068,
+    color: skinColor, roughness: 0.54,
+  });
+
+  // Left Support Forearm & Hand (for two-handed firearms & drill; hacking already draws left hand on tablet)
+  if (weaponId !== 'hacking') {
+    const lTargetR = weaponId === 'pistol' ? -0.008 : weaponId === 'drill' ? -0.085 : -0.014;
+    const lTargetU = weaponId === 'pistol' ? -0.062 : weaponId === 'drill' ? -0.018 : -0.015;
+    const lTargetF = weaponId === 'pistol' ? -0.025 : weaponId === 'drill' ? 0.11 : 0.16;
+    const lElbX = vpX(-0.21, -0.34, 0.12);
+    const lElbY = vpY(-0.21, -0.34, 0.12);
+    const lElbZ = vpZ(-0.21, -0.34, 0.12);
+    const lGripX = wpX(lTargetR, lTargetU, lTargetF);
+    const lGripY = wpY(lTargetR, lTargetU, lTargetF);
+    const lGripZ = wpZ(lTargetR, lTargetU, lTargetF);
+    mat4FromSegment(segMat, lElbX, lElbY, lElbZ, lGripX, lGripY, lGripZ, 0.068);
+    renderer.drawMesh('limb', { model: segMat, color: '#1b2236', roughness: 0.62, metallic: 0.12 });
+    // Glowing tactical wristwatch on left forearm
+    const watchX = lElbX + (lGripX - lElbX) * 0.76;
+    const watchY = lElbY + (lGripY - lElbY) * 0.76;
+    const watchZ = lElbZ + (lGripZ - lElbZ) * 0.76;
+    renderer.drawMesh('cyl', {
+      x: watchX, y: watchY, z: watchZ, rx: boxRx + 0.5, ry: yaw,
+      sx: 0.064, sy: 0.026, sz: 0.064,
+      color: '#0f172a', emissive: accentColor, emissiveMult: 0.72, metallic: 0.85,
+    });
+    renderer.drawMesh('sphere', {
+      x: lGripX, y: lGripY, z: lGripZ,
+      sx: 0.056, sy: 0.05, sz: 0.066,
+      color: skinColor, roughness: 0.54,
+    });
+  }
+}
+
+

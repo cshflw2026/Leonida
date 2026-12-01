@@ -576,3 +576,101 @@ test('H9: sculpted 3D geometry builders, arterial blood FX, and living civilians
   shootStage._damageEnemy(firstCop, 999, { x: firstCop.x, y: 1.2, z: firstCop.z }, 0, 1, -8, false);
   assert.equal(fx.items.some((p) => p.active && p.kind === 7), true);
 });
+
+import { VaultStage } from '../js/heist/stages/vaultStage.js';
+import { HeistCamera } from '../js/heist/webgl/camera.js';
+import { drawFirstPersonViewmodel3D } from '../js/heist/webgl/sceneHelpers.js';
+
+test('H10: on-foot heist stages run in first-person with look deltas, camera-relative movement, 3D pitch shooting, and viewmodels', () => {
+  const cam = new HeistCamera();
+  cam.setReducedMotion(true);
+  cam.followFirstPerson(1.0, 1.66, 2.0, Math.PI, 0.1, 0.5, 68, 30);
+  assert.equal(Math.abs(cam.y - 1.66) < 0.05, true);
+  assert.equal(cam.ty > cam.y, true);
+  assert.equal(cam.tz < cam.z, true);
+
+  const fx = new ParticlePool(64);
+  const run = createHeistRunState({
+    contract: HEIST_CONTRACTS[0],
+    difficulty: 'standard',
+    approach: 'tactical',
+    crewIds: [],
+    weaponId: 'carbine',
+  });
+
+  let dx = 100;
+  let dy = -40;
+  const fpsInput = {
+    getMoveVector: () => ({ x: 0, z: -1 }), // forward along camera yaw
+    consumeLookDelta: () => {
+      const out = { dx, dy };
+      dx = 0;
+      dy = 0;
+      return out;
+    },
+    aimActive: false,
+    isFiring: () => false,
+  };
+
+  // Infiltration FPS
+  const inf = new InfiltrationStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
+  const infStartZ = inf.player.z;
+  inf.update(0.1, fpsInput);
+  assert.notEqual(inf.player.yaw, Math.PI);
+  assert.equal(inf.player.pitch > 0, true);
+  assert.equal(inf.player.z < infStartZ, true);
+  assert.equal(inf.getHudState().showCrosshair, true);
+  assert.equal(inf.getHudState().showLookStick, true);
+
+  // Vault FPS
+  const vault = new VaultStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null });
+  dx = 50;
+  dy = -20;
+  const vaultStartZ = vault.player.z;
+  vault.update(0.1, fpsInput);
+  assert.notEqual(vault.player.yaw, Math.PI);
+  assert.equal(vault.player.pitch > 0, true);
+  assert.equal(vault.player.z < vaultStartZ, true);
+  assert.equal(vault.getHudState().showCrosshair, true);
+  assert.equal(vault.getHudState().showLookStick, true);
+
+  // Shootout FPS 3D over-cover shooting & hit-marker
+  const shoot = new ShootoutStage({ contract: HEIST_CONTRACTS[0], run, lang: 'hr', camera: cam, particles: fx, music: null, aimAssist: false });
+  const target = shoot.enemies.find((e) => e.alive);
+  const barrier = shoot.covers[2]; // center barrier at x=0, z=2.2, height=1.2
+  shoot.player.x = 0;
+  shoot.player.z = 5.0;
+  target.x = 0;
+  target.z = -1.5;
+  const hpBefore = target.hp;
+  // Aim over the 1.2m concrete barrier from eye height 1.66m straight at enemy chest (y ~ 1.3m)
+  shoot.player.yaw = Math.atan2(target.x - shoot.player.x, target.z - shoot.player.z);
+  shoot.player.pitch = Math.atan2(1.35 - 1.66, Math.hypot(target.x - shoot.player.x, target.z - shoot.player.z));
+  const barrierHpBefore = barrier.hp;
+  shoot._tryFire(false);
+  assert.equal(target.hp < hpBefore, true, 'Standing FPS shot aimed at enemy chest should clear 1.2m cover and hit enemy');
+  assert.equal(barrier.hp, barrierHpBefore, 'Barrier below sightline should not block over-cover FPS shot');
+  assert.equal(shoot.getHudState().hitMarker, true);
+  assert.equal(shoot.getHudState().showCrosshair, true);
+
+  // Viewmodel renderer exercises all weapon types cleanly without throwing
+  const draws = [];
+  const mockRenderer = {
+    drawMesh(key, opts) {
+      draws.push({ key, opts });
+    },
+  };
+  for (const wId of ['pistol', 'smg', 'shotgun', 'carbine', 'sniper', 'drill', 'hacking']) {
+    draws.length = 0;
+    drawFirstPersonViewmodel3D(mockRenderer, {
+      eyeX: 0, eyeY: 1.66, eyeZ: 5,
+      yaw: Math.PI, pitch: 0.05,
+      weaponId: wId, recoil: 0.8, reloadFrac: 0.2, moveAmt: 1, walkPhase: 1.5, timeSec: 2.0,
+    });
+    assert.equal(draws.length >= 6, true, `Viewmodel ${wId} must emit composite weapon & arm meshes`);
+    for (const d of draws) {
+      if (d.opts.x !== undefined) assert.equal(Number.isFinite(d.opts.x), true);
+    }
+  }
+});
+

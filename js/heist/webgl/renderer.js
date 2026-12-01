@@ -838,7 +838,7 @@ export class HeistWebGLRenderer {
     this.timeSec = timeSec;
 
     const eye = camera.getShakenEye(this.eyeScratch);
-    mat4Perspective(this.projMat, camera.fov, this.aspect, 0.3, 140);
+    mat4Perspective(this.projMat, camera.fov, this.aspect, 0.08, 140);
     mat4LookAt(this.viewMat, eye[0], eye[1], eye[2], camera.tx, camera.ty, camera.tz);
     mat4Multiply(this.vpMat, this.projMat, this.viewMat);
 

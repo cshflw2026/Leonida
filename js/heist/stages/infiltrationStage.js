@@ -8,6 +8,7 @@ import { writeOccludedVisionFan } from '../webgl/meshes.js';
 import {
   drawCharacter3D,
   drawCharacterShadow,
+  drawFirstPersonViewmodel3D,
   drawNeonSkylineRing,
   drawPalmTree3D,
   drawSecurityCamera3D,
@@ -40,7 +41,7 @@ export class InfiltrationStage {
     this.visionRange = 8.6 * visionMult;
     this.alertRateMult = modAlertMult;
 
-    this.player = { x: 0, z: 12, yaw: Math.PI, speed: 6.2, walkPhase: 0, moving: false };
+    this.player = { x: 0, z: 12, yaw: Math.PI, pitch: 0, speed: 6.2, walkPhase: 0, moving: false };
     this.suspicion = 0;
     this.alarmTriggered = false;
     this.ghost = true;
@@ -96,9 +97,9 @@ export class InfiltrationStage {
 
     this.music?.setIntensity(0);
     this.camera.startSweep(
-      { x: -5, y: 14, z: 22, tx: 0, ty: 1.2, tz: -3 },
-      { x: 0, y: 11.2, z: 19.8, tx: 0, ty: 0.7, tz: 6 },
-      1.3
+      { x: -1.8, y: 2.35, z: 13.8, tx: 0, ty: 1.5, tz: 2 },
+      { x: 0, y: 1.66, z: 12, tx: 0, ty: 1.58, tz: 6, fovDeg: 68 },
+      0.8
     );
   }
 
@@ -193,13 +194,31 @@ export class InfiltrationStage {
     if (this.completed) return null;
     this.timeSec += dt;
 
+    // First-person look from touch/mouse drag or right look stick
+    const look = input.consumeLookDelta ? input.consumeLookDelta() : { dx: 0, dy: 0 };
+    this.player.yaw -= look.dx * 0.0052;
+    this.player.pitch = clamp(this.player.pitch - look.dy * 0.0042, -0.52, 0.52);
+    if (input.aimActive) {
+      this.player.yaw -= (input.aimX || 0) * 2.4 * dt;
+      this.player.pitch = clamp(this.player.pitch - (input.aimZ || 0) * 1.6 * dt, -0.52, 0.52);
+    }
+
+    // Camera-relative first-person movement
     const mv = input.getMoveVector();
     const mag = Math.hypot(mv.x, mv.z);
     if (mag > 0.08) {
-      this.player.x += mv.x * this.player.speed * dt;
-      this.player.z += mv.z * this.player.speed * dt;
-      const targetYaw = Math.atan2(mv.x, mv.z);
-      this.player.yaw = dampAngle(this.player.yaw, targetYaw, 14, dt);
+      const sy = Math.sin(this.player.yaw);
+      const cy = Math.cos(this.player.yaw);
+      const fwdAmt = -mv.z;
+      const strafeAmt = mv.x;
+      let wx = sy * fwdAmt - cy * strafeAmt;
+      let wz = cy * fwdAmt + sy * strafeAmt;
+      const wLen = Math.hypot(wx, wz) || 1;
+      const mScale = Math.min(1, mag);
+      wx = (wx / wLen) * mScale;
+      wz = (wz / wLen) * mScale;
+      this.player.x += wx * this.player.speed * dt;
+      this.player.z += wz * this.player.speed * dt;
       this.player.walkPhase += dt * 11;
       this.player.moving = true;
     } else {
@@ -338,7 +357,13 @@ export class InfiltrationStage {
       this._resolvePillars(c, 0.42);
     }
 
-    this.camera.follow(this.player.x, 0.85, this.player.z, 0, 10.0, 10.2, dt, 7.5);
+    const bob = this.player.moving ? Math.abs(Math.sin(this.player.walkPhase)) * 0.045 : 0;
+    const eyeY = 1.66 + bob;
+    if (this.camera.followFirstPerson) {
+      this.camera.followFirstPerson(this.player.x, eyeY, this.player.z, this.player.yaw, this.player.pitch, dt, 68, 30);
+    } else {
+      this.camera.follow(this.player.x, 0.85, this.player.z, 0, 10.0, 10.2, dt, 7.5);
+    }
     return null;
   }
 
@@ -363,7 +388,6 @@ export class InfiltrationStage {
     for (const c of this.civilians) {
       drawCharacterShadow(renderer, { x: c.x, z: c.z, crouching: this.alarmTriggered });
     }
-    drawCharacterShadow(renderer, { x: this.player.x, z: this.player.z });
   }
 
   render(renderer) {
@@ -417,7 +441,12 @@ export class InfiltrationStage {
         color: '#38bdf8', roughness: 0.08, metallic: 0.8, alpha: 0.2,
       });
     }
-    // Overhead architectural skylight ceiling ribs + suspended warm linear atrium light bars
+    // Enclosed Coffered Bank Atrium Ceiling + Skylight Glass Bays + Warm Linear Light Bars
+    renderer.drawMesh('box', {
+      x: 0, y: 4.74, z: 0.5,
+      sx: 24.6, sy: 0.24, sz: 26.8,
+      color: '#111626', roughness: 0.48, metallic: 0.55, tex: 'metal',
+    });
     for (const cz of [-8, -2, 4, 10]) {
       renderer.drawMesh('box', {
         x: 0, y: 4.55, z: cz,
@@ -428,6 +457,38 @@ export class InfiltrationStage {
         x: 0, y: 4.22, z: cz,
         sx: 7.4, sy: 0.08, sz: 0.14,
         color: '#fef3c7', emissive: '#fde68a', emissiveMult: 1.25,
+      });
+    }
+    // Golden Leonida Reserve Emblem & Wall Kiosks (ATMs + Leather Lobby Benches)
+    renderer.drawMesh('cyl', {
+      x: 0, y: 3.35, z: -12.42,
+      rx: Math.PI * 0.5,
+      sx: 1.35, sy: 0.12, sz: 1.35,
+      color: '#fbbf24', emissive: '#fbbf24', emissiveMult: 0.35, roughness: 0.18, metallic: 0.94,
+    });
+    for (const side of [-1, 1]) {
+      for (const kz of [-2.2, 2.2]) {
+        renderer.drawMesh('box', {
+          x: side * 11.7, y: 1.15, z: kz,
+          sx: 0.52, sy: 2.1, sz: 1.15,
+          color: '#161e30', roughness: 0.32, metallic: 0.8, tex: 'metal',
+        });
+        renderer.drawMesh('box', {
+          x: side * 11.42, y: 1.38, z: kz,
+          sx: 0.06, sy: 0.54, sz: 0.72,
+          color: '#00e5c3', emissive: '#00e5c3', emissiveMult: 0.95,
+        });
+      }
+      // Leather lobby waiting bench
+      renderer.drawMesh('box', {
+        x: side * 10.6, y: 0.44, z: 7.2,
+        sx: 0.95, sy: 0.22, sz: 2.8,
+        color: '#1e1b2e', roughness: 0.45, metallic: 0.15,
+      });
+      renderer.drawMesh('box', {
+        x: side * 10.95, y: 0.78, z: 7.2,
+        sx: 0.18, sy: 0.55, sz: 2.8,
+        color: '#171524', roughness: 0.5,
       });
     }
 
@@ -478,7 +539,7 @@ export class InfiltrationStage {
           color: '#1e2436', roughness: 0.35, metallic: 0.6,
         });
       } else {
-        // Marble Bank Reception Counter
+        // Marble Bank Reception Counter + Bulletproof Teller Glass, Brass Grilles & Desk Monitors
         renderer.drawMesh('box', {
           x: p.x, y: 0.56, z: p.z,
           sx: p.halfW * 2, sy: 1.12, sz: p.halfD * 2,
@@ -494,6 +555,27 @@ export class InfiltrationStage {
           sx: p.halfW * 1.6, sy: 0.08, sz: 0.04,
           color: pal.secondary, emissive: pal.secondary, emissiveMult: 0.75,
         });
+        // Teller security glass partition & brass dividers
+        renderer.drawMesh('box', {
+          x: p.x, y: 1.62, z: p.z + 0.18,
+          sx: p.halfW * 1.95, sy: 0.82, sz: 0.06,
+          color: '#7dd3fc', roughness: 0.05, metallic: 0.85, alpha: 0.28,
+        });
+        for (const bx of [-1.45, 0, 1.45]) {
+          renderer.drawMesh('cyl', {
+            x: p.x + bx, y: 1.62, z: p.z + 0.18,
+            sx: 0.07, sy: 0.84, sz: 0.07,
+            color: '#fbbf24', roughness: 0.2, metallic: 0.94,
+          });
+        }
+        // Two glowing teller terminal monitors & cash trays behind glass
+        for (const tx of [-0.85, 0.85]) {
+          renderer.drawMesh('box', {
+            x: p.x + tx, y: 1.36, z: p.z - 0.25, rx: -0.25,
+            sx: 0.48, sy: 0.32, sz: 0.05,
+            color: '#0f172a', emissive: '#38bdf8', emissiveMult: 0.65,
+          });
+        }
       }
     }
 
@@ -611,16 +693,25 @@ export class InfiltrationStage {
       });
     }
 
-    // Player infiltrator with suppressed pistol
-    drawCharacter3D(renderer, {
-      x: this.player.x, z: this.player.z, yaw: this.player.yaw,
-      role: 'player',
-      bodyColor: '#1e293b', accentColor: '#00e5c3',
-      skinColor: '#e2b293', hairColor: '#1c1917',
-      hasGlasses: true,
-      walkPhase: this.player.walkPhase, moving: this.player.moving,
-      weaponId: 'pistol',
-    });
+    // First-person viewmodel (Cyber-Deck tablet when hacking terminal, otherwise suppressed tactical pistol)
+    if ((this.camera.cutsceneTimer || 0) <= 0.05) {
+      const nearTerm = Math.hypot(this.player.x - this.terminal.x, this.player.z - this.terminal.z) < 2.25;
+      const bob = this.player.moving ? Math.abs(Math.sin(this.player.walkPhase)) * 0.045 : 0;
+      const ex = this.camera.x !== undefined ? this.camera.x : this.player.x;
+      const ey = this.camera.y !== undefined ? this.camera.y : 1.66 + bob;
+      const ez = this.camera.z !== undefined ? this.camera.z : this.player.z;
+      drawFirstPersonViewmodel3D(renderer, {
+        eyeX: ex, eyeY: ey, eyeZ: ez,
+        yaw: this.player.yaw,
+        pitch: this.player.pitch,
+        weaponId: nearTerm ? 'hacking' : 'pistol',
+        accentColor: '#00e5c3',
+        skinColor: '#e2b293',
+        walkPhase: this.player.walkPhase,
+        moveAmt: this.player.moving ? 1 : 0,
+        timeSec: this.timeSec,
+      });
+    }
 
     // Additive glow accents
     renderer.beginGlowPass();
@@ -650,6 +741,9 @@ export class InfiltrationStage {
       specialLabel: `${t(this.lang, 'heists.hud.empBtn')} (${this.decoysLeft})`,
       specialDisabled: this.decoysLeft <= 0,
       showAimStick: false,
+      showLookStick: true,
+      showCrosshair: true,
+      crosshairLocked: nearGuard || nearTerm,
       showWeaponBar: false,
       alertDanger: this.alarmTriggered || this.suspicion >= 65,
     };

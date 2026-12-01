@@ -81,6 +81,40 @@ export class HeistCamera {
     this.tz = damp(this.tz, targetZ, sharpness * 1.4, dt);
   }
 
+  followFirstPerson(eyeX, eyeY, eyeZ, yaw, pitch, dt, fovDeg = 68, sharpness = 28) {
+    const targetFov = fovDeg * (Math.PI / 180);
+    this.fov = damp(this.fov, targetFov, 10, dt);
+
+    const cp = Math.cos(pitch);
+    const fwdX = Math.sin(yaw) * cp;
+    const fwdY = Math.sin(pitch);
+    const fwdZ = Math.cos(yaw) * cp;
+    const lookDist = 6.0;
+
+    if (this.cutsceneTimer > 0 && this.cutsceneFrom && this.cutsceneTo) {
+      this.cutsceneTimer = Math.max(0, this.cutsceneTimer - dt);
+      const u = 1 - this.cutsceneTimer / this.cutsceneDuration;
+      const smooth = u * u * (3 - 2 * u);
+      const txGoal = eyeX + fwdX * lookDist;
+      const tyGoal = eyeY + fwdY * lookDist;
+      const tzGoal = eyeZ + fwdZ * lookDist;
+      this.x = this.cutsceneFrom.x + (eyeX - this.cutsceneFrom.x) * smooth;
+      this.y = this.cutsceneFrom.y + (eyeY - this.cutsceneFrom.y) * smooth;
+      this.z = this.cutsceneFrom.z + (eyeZ - this.cutsceneFrom.z) * smooth;
+      this.tx = this.cutsceneFrom.tx + (txGoal - this.cutsceneFrom.tx) * smooth;
+      this.ty = this.cutsceneFrom.ty + (tyGoal - this.cutsceneFrom.ty) * smooth;
+      this.tz = this.cutsceneFrom.tz + (tzGoal - this.cutsceneFrom.tz) * smooth;
+      return;
+    }
+
+    this.x = damp(this.x, eyeX, sharpness, dt);
+    this.y = damp(this.y, eyeY, sharpness, dt);
+    this.z = damp(this.z, eyeZ, sharpness, dt);
+    this.tx = this.x + fwdX * lookDist;
+    this.ty = this.y + fwdY * lookDist;
+    this.tz = this.z + fwdZ * lookDist;
+  }
+
   stepEffects(realDt) {
     this.trauma = Math.max(0, this.trauma - realDt * 2.1);
     this.shakePhase += realDt * 58;
@@ -99,7 +133,7 @@ export class HeistCamera {
   }
 
   getShakenEye(out) {
-    const mag = this.trauma * this.trauma * (this.reducedMotion ? 0.08 : 0.45);
+    const mag = this.trauma * this.trauma * (this.reducedMotion ? 0.06 : 0.28);
     out[0] = this.x + Math.sin(this.shakePhase * 1.1) * mag;
     out[1] = this.y + Math.cos(this.shakePhase * 1.7) * mag * 0.7;
     out[2] = this.z + Math.sin(this.shakePhase * 0.9) * mag * 0.6;

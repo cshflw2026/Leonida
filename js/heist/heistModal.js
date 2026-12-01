@@ -96,6 +96,14 @@ export class HeistModal {
         <div class="heist-hurt-vignette is-hidden" id="heist-hurt-vignette">
           <div class="heist-dmg-arrow" id="heist-dmg-arrow">▲</div>
         </div>
+        <div class="heist-crosshair is-hidden" id="heist-crosshair" aria-hidden="true">
+          <span class="heist-ch-tick is-t"></span>
+          <span class="heist-ch-tick is-b"></span>
+          <span class="heist-ch-tick is-l"></span>
+          <span class="heist-ch-tick is-r"></span>
+          <span class="heist-ch-dot"></span>
+          <span class="heist-ch-hit is-hidden" id="heist-ch-hit">×</span>
+        </div>
 
         <div class="heist-hud" id="heist-hud">
           <div class="heist-hud-top">
@@ -157,6 +165,8 @@ export class HeistModal {
       lbBot: this.rootEl.querySelector('#heist-lb-bot'),
       hurtVignette: this.rootEl.querySelector('#heist-hurt-vignette'),
       dmgArrow: this.rootEl.querySelector('#heist-dmg-arrow'),
+      crosshair: this.rootEl.querySelector('#heist-crosshair'),
+      chHit: this.rootEl.querySelector('#heist-ch-hit'),
       stagePill: this.rootEl.querySelector('#heist-stage-pill'),
       objective: this.rootEl.querySelector('#heist-objective'),
       metricLabel: this.rootEl.querySelector('#heist-metric-label'),
@@ -471,7 +481,19 @@ export class HeistModal {
       this.dom.specialBtn.textContent = h.specialLabel;
       this.dom.specialBtn.disabled = Boolean(h.specialDisabled);
     }
-    this.dom.aimStick?.classList.toggle('is-hidden', !h.showAimStick);
+    if (this.dom.aimStick) {
+      this.dom.aimStick.classList.toggle('is-hidden', !(h.showAimStick || h.showLookStick));
+      this.dom.aimStick.classList.toggle('is-aim', Boolean(h.showAimStick));
+    }
+    if (this.dom.crosshair) {
+      this.dom.crosshair.classList.toggle('is-hidden', !h.showCrosshair);
+      this.dom.crosshair.classList.toggle('is-locked', Boolean(h.crosshairLocked));
+      const gap = Math.round((h.crosshairSpread || 0) * 10);
+      this.dom.crosshair.style.setProperty('--ch-gap', `${gap}px`);
+    }
+    if (this.dom.chHit) {
+      this.dom.chHit.classList.toggle('is-hidden', !h.hitMarker);
+    }
     this.dom.weaponBar?.classList.toggle('is-hidden', !h.showWeaponBar);
     if (h.showWeaponBar && this.dom.weaponBtn && this.dom.ammoPill) {
       this.dom.weaponBtn.textContent = t(this.lang, `heists.weapons.${h.weaponId}`);

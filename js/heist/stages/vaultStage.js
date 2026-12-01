@@ -3,10 +3,9 @@
 // armored vault ribs, glass bullion/diamond display vitrines, stanchion-mounted sweeping lasers, & real shadows.
 
 import { HEIST_SPECIALIST_MAP } from '../contracts.js';
-import { clamp, dampAngle } from '../webgl/math.js';
+import { clamp } from '../webgl/math.js';
 import {
-  drawCharacter3D,
-  drawCharacterShadow,
+  drawFirstPersonViewmodel3D,
   drawVaultDoor3D,
 } from '../webgl/sceneHelpers.js';
 import { playAlarmKlaxon, playSafeClick } from '../audio.js';
@@ -33,7 +32,7 @@ export class VaultStage {
     this.sweetTolerance = 0.22 * zoneMult;
     this.laserSpeedMult = laserSpeedMult;
 
-    this.player = { x: 0, z: 9.5, yaw: Math.PI, speed: 6.4, walkPhase: 0, moving: false, invuln: 0 };
+    this.player = { x: 0, z: 9.5, yaw: Math.PI, pitch: 0, speed: 6.4, walkPhase: 0, moving: false, invuln: 0 };
     this.vaultDoor = { x: 0, z: -7.4 };
 
     this.tumblersLocked = 0;
@@ -62,9 +61,9 @@ export class VaultStage {
 
     this.music?.setIntensity(1);
     this.camera.startSweep(
-      { x: -6, y: 10.5, z: 15, tx: 0, ty: 1.8, tz: -6 },
-      { x: 0, y: 9.2, z: 15.2, tx: 0, ty: 1.0, tz: 0 },
-      1.2
+      { x: 1.4, y: 2.25, z: 10.6, tx: 0, ty: 1.75, tz: -4 },
+      { x: 0, y: 1.66, z: 9.5, tx: 0, ty: 1.66, tz: 3.5, fovDeg: 68 },
+      0.8
     );
   }
 
@@ -114,7 +113,12 @@ export class VaultStage {
 
     if (this.twistTimer > 0) {
       this.twistTimer -= dt;
-      this.camera.follow(this.vaultDoor.x, 2.0, this.vaultDoor.z + 1.0, 0, 5.2, 8.8, dt, 6);
+      const doorYaw = Math.atan2(this.vaultDoor.x - this.player.x, this.vaultDoor.z - this.player.z);
+      if (this.camera.followFirstPerson) {
+        this.camera.followFirstPerson(this.player.x, 1.66, this.player.z, doorYaw, 0.04, dt, 66, 8);
+      } else {
+        this.camera.follow(this.vaultDoor.x, 2.0, this.vaultDoor.z + 1.0, 0, 5.2, 8.8, dt, 6);
+      }
       if (this.twistTimer <= 0) {
         this.completed = true;
         return {
@@ -140,13 +144,31 @@ export class VaultStage {
 
     this.dialPhase += dt * (2.6 + this.tumblersLocked * 0.55) / (this.sweetTolerance / 0.22);
 
+    // First-person look
+    const look = input.consumeLookDelta ? input.consumeLookDelta() : { dx: 0, dy: 0 };
+    this.player.yaw -= look.dx * 0.0052;
+    this.player.pitch = clamp(this.player.pitch - look.dy * 0.0042, -0.52, 0.52);
+    if (input.aimActive) {
+      this.player.yaw -= (input.aimX || 0) * 2.4 * dt;
+      this.player.pitch = clamp(this.player.pitch - (input.aimZ || 0) * 1.6 * dt, -0.52, 0.52);
+    }
+
+    // Camera-relative movement
     const mv = input.getMoveVector();
     const mag = Math.hypot(mv.x, mv.z);
     if (mag > 0.08) {
-      this.player.x = clamp(this.player.x + mv.x * this.player.speed * dt, -8.1, 8.1);
-      this.player.z = clamp(this.player.z + mv.z * this.player.speed * dt, -5.6, 10.5);
-      const targetYaw = Math.atan2(mv.x, mv.z);
-      this.player.yaw = dampAngle(this.player.yaw, targetYaw, 14, dt);
+      const sy = Math.sin(this.player.yaw);
+      const cy = Math.cos(this.player.yaw);
+      const fwdAmt = -mv.z;
+      const strafeAmt = mv.x;
+      let wx = sy * fwdAmt - cy * strafeAmt;
+      let wz = cy * fwdAmt + sy * strafeAmt;
+      const wLen = Math.hypot(wx, wz) || 1;
+      const mScale = Math.min(1, mag);
+      wx = (wx / wLen) * mScale;
+      wz = (wz / wLen) * mScale;
+      this.player.x = clamp(this.player.x + wx * this.player.speed * dt, -8.1, 8.1);
+      this.player.z = clamp(this.player.z + wz * this.player.speed * dt, -5.6, 10.5);
       this.player.walkPhase += dt * 11;
       this.player.moving = true;
     } else {
@@ -179,7 +201,13 @@ export class VaultStage {
       }
     }
 
-    this.camera.follow(this.player.x, 0.9, this.player.z, 0, 8.6, 9.4, dt, 8);
+    const bob = this.player.moving ? Math.abs(Math.sin(this.player.walkPhase)) * 0.045 : 0;
+    const eyeY = 1.66 + bob;
+    if (this.camera.followFirstPerson) {
+      this.camera.followFirstPerson(this.player.x, eyeY, this.player.z, this.player.yaw, this.player.pitch, dt, 68, 30);
+    } else {
+      this.camera.follow(this.player.x, 0.9, this.player.z, 0, 8.6, 9.4, dt, 8);
+    }
     return null;
   }
 
@@ -192,7 +220,6 @@ export class VaultStage {
     for (const r of this.racks) {
       renderer.drawShadowMesh('box', { x: r.x, y: 0.75, z: r.z, sx: 1.25, sy: 1.5, sz: 0.95 });
     }
-    drawCharacterShadow(renderer, { x: this.player.x, z: this.player.z });
   }
 
   render(renderer) {
@@ -232,14 +259,56 @@ export class VaultStage {
         });
       }
     }
-    // Overhead steel vault ceiling beams
+    // Enclosed Armored Steel Ceiling, Overhead Conduits & Recessed Industrial Vault Lights
+    renderer.drawMesh('box', {
+      x: 0, y: 5.26, z: 1.5,
+      sx: 19.2, sy: 0.24, sz: 23.0,
+      color: '#101522', roughness: 0.45, metallic: 0.72, tex: 'metal',
+    });
     for (let bz = -6; bz <= 10; bz += 4) {
       renderer.drawMesh('box', {
         x: 0, y: 5.05, z: bz,
         sx: 18.6, sy: 0.42, sz: 0.65,
         color: '#141a2b', roughness: 0.38, metallic: 0.8, tex: 'metal',
       });
+      renderer.drawMesh('box', {
+        x: 0, y: 4.82, z: bz + 1.8,
+        sx: 4.8, sy: 0.08, sz: 0.24,
+        color: '#e0f2fe', emissive: '#bae6fd', emissiveMult: 1.15,
+      });
     }
+    // Safety deposit box wall banks lining left & right concrete bulkheads + floor laser tracks
+    for (let s = -1; s <= 1; s += 2) {
+      renderer.drawMesh('box', {
+        x: s * 7.8, y: 0.03, z: 0.5,
+        sx: 0.32, sy: 0.05, sz: 13.5,
+        color: '#1e293b', roughness: 0.3, metallic: 0.85,
+      });
+      for (const kz of [-4.0, 0.0, 4.0, 8.0]) {
+        renderer.drawMesh('box', {
+          x: s * 8.78, y: 1.55, z: kz,
+          sx: 0.28, sy: 2.35, sz: 2.6,
+          color: '#232c42', roughness: 0.28, metallic: 0.85, tex: 'metal',
+        });
+        renderer.drawMesh('box', {
+          x: s * 8.62, y: 1.55, z: kz,
+          sx: 0.05, sy: 1.9, sz: 2.2,
+          color: '#94a3b8', roughness: 0.22, metallic: 0.92,
+        });
+      }
+    }
+    // Vault door electronic combination keypad pedestal
+    renderer.drawMesh('box', {
+      x: -2.4, y: 0.68, z: -6.35,
+      sx: 0.48, sy: 1.36, sz: 0.42,
+      color: '#182034', roughness: 0.32, metallic: 0.8, tex: 'metal',
+    });
+    renderer.drawMesh('box', {
+      x: -2.4, y: 1.38, z: -6.22, rx: -0.45,
+      sx: 0.38, sy: 0.24, sz: 0.06,
+      color: this.tumblersLocked >= 3 ? '#2ee59d' : '#00e5c3',
+      emissive: this.tumblersLocked >= 3 ? '#2ee59d' : '#00e5c3', emissiveMult: 1.05,
+    });
     // Back bulkhead wall flanking the vault door + inner golden treasury room behind door!
     renderer.drawMesh('box', {
       x: -6.1, y: 2.6, z: this.vaultDoor.z,
@@ -370,13 +439,26 @@ export class VaultStage {
       }
     }
 
-    drawCharacter3D(renderer, {
-      x: this.player.x, z: this.player.z, yaw: this.player.yaw,
-      bodyColor: '#ff4d8d', accentColor: '#00e5c3',
-      walkPhase: this.player.walkPhase, moving: this.player.moving,
-      flashHit: this.player.invuln > 0 ? 0.5 : 0,
-      weaponId: 'pistol',
-    });
+    // First-person viewmodel (Thermal Safe-Drill near vault door, otherwise suppressed tactical pistol)
+    if ((this.camera.cutsceneTimer || 0) <= 0.05 && this.twistTimer <= 0) {
+      const distVault = Math.hypot(this.player.x - this.vaultDoor.x, this.player.z - this.vaultDoor.z);
+      const bob = this.player.moving ? Math.abs(Math.sin(this.player.walkPhase)) * 0.045 : 0;
+      const ex = this.camera.x !== undefined ? this.camera.x : this.player.x;
+      const ey = this.camera.y !== undefined ? this.camera.y : 1.66 + bob;
+      const ez = this.camera.z !== undefined ? this.camera.z : this.player.z;
+      drawFirstPersonViewmodel3D(renderer, {
+        eyeX: ex, eyeY: ey, eyeZ: ez,
+        yaw: this.player.yaw,
+        pitch: this.player.pitch,
+        weaponId: distVault < 3.6 ? 'drill' : 'pistol',
+        accentColor: '#00e5c3',
+        skinColor: '#e2b293',
+        walkPhase: this.player.walkPhase,
+        moveAmt: this.player.moving ? 1 : 0,
+        timeSec: this.timeSec,
+        flashHit: this.player.invuln > 0 ? 0.6 : 0,
+      });
+    }
 
     renderer.beginGlowPass();
     renderer.drawGlowSprite(this.vaultDoor.x, 2.1, this.vaultDoor.z + 0.85, 2.9, this.twistTimer > 0 ? '#ff2e55' : '#00e5c3', 0.55);
@@ -409,6 +491,9 @@ export class VaultStage {
       specialLabel: this.laserPauseTimer > 0 ? `${this.laserPauseTimer.toFixed(1)}s` : t(this.lang, 'heists.hud.jamLasersBtn'),
       specialDisabled: this.laserPauseTimer > 0,
       showAimStick: false,
+      showLookStick: true,
+      showCrosshair: true,
+      crosshairLocked: distVault < 3.5,
       showWeaponBar: false,
       alertDanger: this.twistTimer > 0,
     };

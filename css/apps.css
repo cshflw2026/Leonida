@@ -1533,3 +1533,77 @@
 [data-effects="reduced"] .heist-letterbox {
   transition: none !important;
 }
+
+.heist-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 6;
+  pointer-events: none;
+  --ch-gap: 0px;
+  --ch-col: rgba(248, 250, 252, 0.9);
+}
+
+.heist-crosshair.is-locked {
+  --ch-col: #2ee59d;
+}
+
+.heist-ch-dot {
+  position: absolute;
+  left: -1.5px;
+  top: -1.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--ch-col);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.85);
+}
+
+.heist-ch-tick {
+  position: absolute;
+  background: var(--ch-col);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+}
+
+.heist-ch-tick.is-t {
+  left: -1px;
+  top: calc(-14px - var(--ch-gap));
+  width: 2px;
+  height: 7px;
+}
+
+.heist-ch-tick.is-b {
+  left: -1px;
+  top: calc(7px + var(--ch-gap));
+  width: 2px;
+  height: 7px;
+}
+
+.heist-ch-tick.is-l {
+  top: -1px;
+  left: calc(-14px - var(--ch-gap));
+  width: 7px;
+  height: 2px;
+}
+
+.heist-ch-tick.is-r {
+  top: -1px;
+  left: calc(7px + var(--ch-gap));
+  width: 7px;
+  height: 2px;
+}
+
+.heist-ch-hit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate3d(-50%, -52%, 0);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  color: #ff2e55;
+  text-shadow: 0 0 8px rgba(255, 46, 85, 0.85);
+}
+
