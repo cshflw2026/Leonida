@@ -115,6 +115,8 @@ export function createInitialState(seed, nowMs = Date.now()) {
       haptics: false,
       aimAssist: true,
       visualEffects: 'full', // 'full' | 'reduced'
+      graphicsTier: 'auto', // 'auto' | 'low' | 'medium' | 'high'
+      bloodMode: 'full', // 'off' | 'reduced' | 'full'
       theme: 'neon-sunset',
       wallpaper: 'default',
       ringtone: 'default',
@@ -365,12 +367,16 @@ export function migrateSaveState(raw) {
     totalRagdolls: Math.max(0, Math.round(Number(rawH3.totalRagdolls ?? 0))),
   };
 
+  const rawTier = state.settings?.graphicsTier;
+  const rawBlood = state.settings?.bloodMode;
   state.settings = {
     lang: state.settings?.lang === 'en' ? 'en' : 'hr',
     sound: Boolean(state.settings?.sound),
     haptics: Boolean(state.settings?.haptics),
     aimAssist: state.settings?.aimAssist === undefined ? true : Boolean(state.settings.aimAssist),
     visualEffects: state.settings?.visualEffects === 'reduced' ? 'reduced' : 'full',
+    graphicsTier: rawTier === 'low' || rawTier === 'medium' || rawTier === 'high' ? rawTier : 'auto',
+    bloodMode: rawBlood === 'off' || rawBlood === 'reduced' ? rawBlood : 'full',
     theme: typeof state.settings?.theme === 'string' ? state.settings.theme : 'neon-sunset',
     wallpaper: typeof state.settings?.wallpaper === 'string' ? state.settings.wallpaper : 'default',
     ringtone: typeof state.settings?.ringtone === 'string' ? state.settings.ringtone : 'default',

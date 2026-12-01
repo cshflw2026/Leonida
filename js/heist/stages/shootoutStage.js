@@ -33,8 +33,11 @@ import {
   drawVehicleShadow,
 } from '../webgl/sceneHelpers.js';
 import {
+  playBulletWhizz,
+  playCasingClink,
   playDopplerSiren,
   playExplosion,
+  playFootstep,
   playGlassShatter,
   playRicochet,
   playWeaponShot,
@@ -43,7 +46,7 @@ import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 import { t } from '../../data/i18n.js';
 
 export class ShootoutStage {
-  constructor({ contract, run, lang, camera, particles, music, aimAssist = true, reducedMotion = false }) {
+  constructor({ contract, run, lang, camera, particles, music, aimAssist = true, bloodMode = 'full', reducedMotion = false }) {
     this.contract = contract;
     this.run = run;
     this.lang = lang;
@@ -51,7 +54,9 @@ export class ShootoutStage {
     this.particles = particles;
     this.music = music;
     this.aimAssist = Boolean(aimAssist);
+    this.bloodMode = bloodMode || 'full';
     this.reducedMotion = Boolean(reducedMotion);
+    this._lastStepIdx = 0;
 
     const diff = DIFFICULTIES[run.difficulty] || DIFFICULTIES.standard;
     let bonusArmor = 0;
@@ -397,10 +402,13 @@ export class ShootoutStage {
     this.camera.triggerHitStop(0.045);
 
     // Fireballs, debris, smoke plumes & permanent scorch decal
-    this.particles.spawnBurst(ox, oy + 0.5, oz, '#ff8a4c', 26, { speed: 13, size: 0.24, life: 0.65 });
-    this.particles.spawnBurst(ox, oy + 0.8, oz, '#ff4d8d', 16, { speed: 9, size: 0.18, life: 0.55 });
-    this.particles.spawnSmoke(ox, oy + 0.6, oz, '#64748b', 6, { speed: 3.2, size: 0.62, life: 1.1 });
-    this.particles.spawnScorchDecal(ox, oz, radius * 0.58, 10.0);
+    if (typeof this.particles.spawnExplosionFireball === 'function') {
+      this.particles.spawnExplosionFireball(ox, oy, oz, radius);
+    } else {
+      this.particles.spawnBurst(ox, oy + 0.5, oz, '#ff8a4c', 26, { speed: 13, size: 0.24, life: 0.65 });
+      this.particles.spawnSmoke(ox, oy + 0.6, oz, '#64748b', 6, { speed: 3.2, size: 0.62, life: 1.1 });
+      this.particles.spawnScorchDecal(ox, oz, radius * 0.58, 10.0);
+    }
     this.blastLights.push({ x: ox, y: oy + 1.4, z: oz, timer: 0.45, maxTimer: 0.45 });
 
     this.ragdolls.applyBlast({ x: ox, y: oy, z: oz }, 10.5, radius * 1.15);
@@ -575,6 +583,7 @@ export class ShootoutStage {
 
     // Eject spinning brass shell casing from right ejection port + subtle muzzle gunsmoke puff
     this.particles.spawnShellCasing(mx - sy * 0.2, my + 0.02, mz - cy * 0.2, aimYaw);
+    playCasingClink();
     this.particles.spawnSmoke(mx, my, mz, '#cbd5e1', 1, { speed: 1.2, size: 0.16, life: 0.25 });
 
     let landedHit = false;
@@ -688,7 +697,13 @@ export class ShootoutStage {
         }
       } else if (hitKind === 'cover' && hitObj) {
         this._damageCover(hitObj, w.damage, endX, endZ);
-        if (hitObj.kind === 'concrete') playRicochet();
+        if (hitObj.kind === 'concrete') {
+          playRicochet();
+          this.particles.spawnBulletHole?.(endX, clamp(endY, 0.2, 1.1), hitObj.z + hitObj.halfD + 0.02, 0, 0.10, 18.0);
+        }
+      } else if (!hitKind && bestDist < w.range && endY <= 0.06) {
+        this.particles.spawnImpactDust(endX, 0.06, endZ, 2);
+        this.particles.spawnBulletHole?.(endX, 0.02, endZ, aimYaw, 0.09, 14.0);
       } else if (hitKind === 'enemy' && hitObj) {
         landedHit = true;
         const arch = ENEMY_ARCHETYPES[hitObj.archetypeId] || ENEMY_ARCHETYPES.rusher;
@@ -841,6 +856,11 @@ export class ShootoutStage {
       this.player.z += wz * this.player.speed * dt;
       this.player.walkPhase += dt * 11;
       this.player.moving = true;
+      const stepIdx = Math.floor(this.player.walkPhase / Math.PI);
+      if (stepIdx !== this._lastStepIdx) {
+        this._lastStepIdx = stepIdx;
+        playFootstep('cobble');
+      }
     } else {
       this.player.moving = false;
     }
@@ -971,7 +991,13 @@ export class ShootoutStage {
         continue;
       }
 
-      if (Math.hypot(b.x - this.player.x, b.z - this.player.z) < 0.62 && this.player.invuln <= 0) {
+      const distToPlayer = Math.hypot(b.x - this.player.x, b.z - this.player.z);
+      if (!b.whizzed && distToPlayer < 2.1 && distToPlayer >= 0.62) {
+        b.whizzed = true;
+        playBulletWhizz();
+      }
+
+      if (distToPlayer < 0.62 && this.player.invuln <= 0) {
         const peekingNow = this.player.inCover && (this.player.adsFrac > 0.25 || input.isFiring() || this.fireCooldown > 0.02);
         const coverMult = this.player.inCover ? (peekingNow ? 0.34 : 0.14) : 1.0;
         const dmg = Math.max(1, Math.round(b.dmg * coverMult));
@@ -1049,6 +1075,7 @@ export class ShootoutStage {
   }
 
   render(renderer) {
+    renderer.setLightingPreset?.('rooftop_dusk');
     renderer.setAtmosphere('#b8cde0', 0.011);
 
     // Overhead VCPD Chopper orbit + searchlight aim point
@@ -1180,6 +1207,33 @@ export class ShootoutStage {
       });
     }
 
+    // Perimeter galvanized rooftop HVAC chillers, exhaust ducts & skylight curbs on Starfish tower contracts
+    if (this.contract?.biome === 'starfish') {
+      for (const s of [-1, 1]) {
+        renderer.drawMesh('box', {
+          x: s * 14.8, y: 0.95, z: -1.5,
+          sx: 1.35, sy: 0.95, sz: 2.2,
+          color: '#64748b', tex: 'metal', roughness: 0.46, metallic: 0.72,
+        });
+        renderer.drawMesh('cyl', {
+          x: s * 14.8, y: 1.44, z: -1.5,
+          sx: 0.92, sy: 0.08, sz: 0.92,
+          ry: this.timeSec * 6.5 * s,
+          color: '#1e293b', roughness: 0.35, metallic: 0.8,
+        });
+        renderer.drawMesh('box', {
+          x: s * 14.8, y: 0.68, z: 2.2,
+          sx: 0.52, sy: 0.42, sz: 5.4,
+          color: '#94a3b8', tex: 'metal', roughness: 0.38, metallic: 0.78,
+        });
+      }
+      renderer.drawMesh('box', {
+        x: 0, y: 7.42, z: 17.6,
+        sx: 7.2, sy: 0.24, sz: 1.6,
+        color: '#475569', tex: 'metal', roughness: 0.4, metallic: 0.75,
+      });
+    }
+
     // Angled VCPD Police SUV Blockade framing the perimeter (doors swung open for tactical realism)
     drawVehicle3D(renderer, {
       x: -10.2, z: -17.8, yaw: 0.52,
@@ -1190,11 +1244,13 @@ export class ShootoutStage {
       isPolice: true, isSuv: true, openDoors: true, sirenPhase: this.timeSec + 0.25, glowColor: '#000000',
     });
 
-    // Destructible Concrete Jersey Barriers (visually crack/chip lower) & Framed Armored Glass Panels
+    // Destructible Concrete Jersey Barriers (visually crack/chip lower & expose steel rebar) & Framed Armored Glass Panels
     for (const c of this.covers) {
       if (c.hp <= 0) continue;
       if (c.kind === 'glass') {
-        // Brushed steel frame stanchions & rails + reflective tinted glass sheet
+        const glassRatio = clamp(c.hp / c.maxHp, 0, 1);
+        const cracked = glassRatio < 0.8;
+        // Brushed steel frame stanchions & rails + reflective tinted/cracked glass sheet
         for (let side = -1; side <= 1; side += 2) {
           renderer.drawMesh('box', {
             x: c.x + side * c.halfW, y: c.height * 0.5, z: c.z,
@@ -1210,8 +1266,10 @@ export class ShootoutStage {
         renderer.drawMesh('box', {
           x: c.x, y: c.height * 0.5, z: c.z,
           sx: c.halfW * 2 - 0.08, sy: c.height - 0.1, sz: c.halfD * 2,
-          color: '#334155', emissive: '#000000', emissiveMult: 0,
-          roughness: 0.08, metallic: 0.72, alpha: 0.44,
+          color: cracked ? '#b9d8ee' : '#334155',
+          tex: cracked ? 'crackedGlass' : 'glass',
+          emissive: '#000000', emissiveMult: 0,
+          roughness: cracked ? 0.34 : 0.08, metallic: 0.72, alpha: cracked ? 0.62 : 0.44,
         });
       } else {
         const hpRatio = clamp(c.hp / c.maxHp, 0.25, 1.0);
@@ -1221,8 +1279,19 @@ export class ShootoutStage {
           x: c.x, y: curH * 0.5, z: c.z,
           sx: c.halfW * 2, sy: curH, sz: c.halfD * 2,
           color: hpRatio < 0.5 ? '#78716c' : '#cbd5e1',
-          tex: 'concrete', roughness: 0.88, metallic: 0.05,
+          tex: hpRatio < 0.72 ? 'concreteChipped' : 'concrete', roughness: 0.88, metallic: 0.05,
         });
+        // Expose bent rusted steel rebar rods protruding from battered top concrete when < 65% HP
+        if (hpRatio < 0.65) {
+          for (let r = -1; r <= 1; r++) {
+            renderer.drawMesh('cyl', {
+              x: c.x + r * c.halfW * 0.48, y: curH + 0.11, z: c.z,
+              rx: 0.16 * r, rz: 0.22 * (r || 1),
+              sx: 0.036, sy: 0.26, sz: 0.036,
+              color: '#78350f', roughness: 0.58, metallic: 0.72,
+            });
+          }
+        }
       }
     }
 

@@ -9,6 +9,7 @@ import {
   transitionHeistStage,
 } from './stateMachine.js';
 import { HeistWebGLRenderer } from './webgl/renderer.js';
+import { StageAssetLoader } from './webgl/assetLoader.js';
 import { HeistCamera } from './webgl/camera.js';
 import { ParticlePool } from './particles.js';
 import { HeistInputController } from './input.js';
@@ -61,6 +62,8 @@ export class HeistModal {
     tuning = null,
     gearCostCents = 0,
     aimAssist = true,
+    graphicsTier = 'auto',
+    bloodMode = 'full',
     lang = 'hr',
   }) {
     this.close();
@@ -72,6 +75,8 @@ export class HeistModal {
     this.tuning = tuning;
     this.gearCostCents = gearCostCents;
     this.aimAssist = Boolean(aimAssist);
+    this.graphicsTier = graphicsTier || 'auto';
+    this.bloodMode = bloodMode || 'full';
     this.slowAccumMs = 0;
     this.adaptiveDropped = false;
 
@@ -117,8 +122,12 @@ export class HeistModal {
             <div class="heist-metric-box num">
               <span id="heist-metric-label" style="font-size:10px;opacity:0.75"></span>
               <span id="heist-metric-val" style="font-size:12px;font-weight:700">100%</span>
+              <div class="heist-metric-bar-wrap">
+                <div class="heist-metric-bar-fill" id="heist-metric-bar"></div>
+              </div>
             </div>
           </div>
+          <canvas class="heist-minimap is-hidden" id="heist-minimap" width="84" height="84" aria-hidden="true"></canvas>
           <div class="heist-dial-bar is-hidden" id="heist-dial-bar">
             <div class="heist-dial-zone" id="heist-dial-zone"></div>
             <div class="heist-dial-needle" id="heist-dial-needle"></div>
@@ -183,6 +192,8 @@ export class HeistModal {
       objective: this.rootEl.querySelector('#heist-objective'),
       metricLabel: this.rootEl.querySelector('#heist-metric-label'),
       metricVal: this.rootEl.querySelector('#heist-metric-val'),
+      metricBar: this.rootEl.querySelector('#heist-metric-bar'),
+      minimap: this.rootEl.querySelector('#heist-minimap'),
       dialBar: this.rootEl.querySelector('#heist-dial-bar'),
       dialZone: this.rootEl.querySelector('#heist-dial-zone'),
       dialNeedle: this.rootEl.querySelector('#heist-dial-needle'),
@@ -209,6 +220,14 @@ export class HeistModal {
     };
 
     this.renderer = new HeistWebGLRenderer(canvas, {
+      qualityMode: this.graphicsTier,
+      onQualityChange: (tier) => {
+        if (tier === 'low' && !this.adaptiveDropped) {
+          this.adaptiveDropped = true;
+          this.particles?.setReducedDensity?.(true);
+          if (this.onLowPerf) this.onLowPerf();
+        }
+      },
       onContextLost: () => this._showPauseOverlay('context_lost'),
       onContextRestored: () => {
         if (!this.closed && this.paused) {
@@ -224,11 +243,14 @@ export class HeistModal {
     }
 
     const reduced = isReducedMotion();
-    this.renderer.reducedEffects = reduced;
+    this.renderer.setQualityMode(this.graphicsTier, reduced);
+    this.assetLoader = new StageAssetLoader(this.renderer);
+    this.assetLoader.prepareStage('core');
     this.camera = new HeistCamera();
     this.camera.setReducedMotion(reduced);
     this.particles = new ParticlePool();
     this.particles.setReducedDensity(reduced);
+    this.particles.setBloodMode(this.bloodMode);
     this.music = new HeistMusicLayer();
     this.music.start();
 
@@ -303,20 +325,9 @@ export class HeistModal {
       const frameDeltaMs = nowMs - this.lastFrameMs;
       this.lastFrameMs = nowMs;
 
-      // Adaptive performance monitor (>24ms for 1s)
-      if (!this.paused && !this.adaptiveDropped) {
-        if (frameDeltaMs > 24) {
-          this.slowAccumMs += frameDeltaMs;
-          if (this.slowAccumMs >= 1000) {
-            this.adaptiveDropped = true;
-            this.renderer.renderScale = 0.78;
-            this.particles.setReducedDensity(true);
-            syncResize();
-            if (this.onLowPerf) this.onLowPerf();
-          }
-        } else {
-          this.slowAccumMs = Math.max(0, this.slowAccumMs - frameDeltaMs * 0.5);
-        }
+      // Hysteresis-based quality monitor
+      if (!this.paused) {
+        this.renderer.recordFrameTime(frameDeltaMs);
       }
 
       if (!this.paused && this.activeStage && !this.renderer.contextLost) {
@@ -340,6 +351,13 @@ export class HeistModal {
         }
 
         if (this.activeStage) {
+          const hudState = this.activeStage.getHudState?.() || {};
+          const adsDof = hudState.adsActive ? 0.55 : 0;
+          const cardDof = this.titleCardTimer > 0 ? 0.45 : 0;
+          const bloodMult = this.bloodMode === 'off' ? 0.0 : this.bloodMode === 'reduced' ? 0.45 : 0.82;
+          const damageFx = hudState.hurtPulse ? bloodMult : 0;
+          this.renderer.setPostEffects({ dof: Math.max(adsDof, cardDof), damage: damageFx });
+
           this.renderer.clearPointLights();
           if (this.activeStage.renderShadowCasters && this.renderer.canCastShadows()) {
             const sc = this.activeStage.getShadowCenter?.() || { x: 0, z: 0, span: 20 };
@@ -351,6 +369,7 @@ export class HeistModal {
           if (this.renderer.beginFrame(this.camera, nowMs * 0.001)) {
             this.activeStage.render(this.renderer);
             this._renderParticles();
+            this.renderer.endFrame();
           }
         }
         this._syncHud();
@@ -436,6 +455,13 @@ export class HeistModal {
           sx: s * 1.5, sz: s * 1.5,
           color: '#ffffff', tex: 'bloodMist', roughness: 0.9, metallic: 0, alpha: a * 0.65,
         });
+      } else if (p.kind === 9) {
+        // Bullet impact hole decal on floor or concrete wall
+        this.renderer.drawMesh('quad', {
+          x: p.x, y: p.y, z: p.z, rx: p.rx, ry: p.ry, rz: p.rz,
+          sx: p.size * 2.2, sz: p.length * 2.2,
+          color: '#ffffff', tex: 'bulletHole', roughness: 0.92, metallic: 0.05, alpha: Math.min(0.92, a * 2.0),
+        });
       } else {
         // Debris chunk (0) or glowing spark (1)
         const meshKey = p.kind === 1 ? 'sphere' : 'wedge';
@@ -475,25 +501,31 @@ export class HeistModal {
     this.input?.resetTransient?.();
 
     if (stageName === HEIST_STAGES.INFILTRATION) {
+      this.assetLoader?.prepareStage('infiltration');
       this.activeStage = new InfiltrationStage({
         contract: this.contract, run: this.run, lang: this.lang,
         camera: this.camera, particles: this.particles, music: this.music,
+        bloodMode: this.bloodMode,
       });
       this._showTitleCard('INFILTRATION');
     } else if (stageName === HEIST_STAGES.VAULT) {
+      this.assetLoader?.prepareStage('vault');
       this.activeStage = new VaultStage({
         contract: this.contract, run: this.run, lang: this.lang,
         camera: this.camera, particles: this.particles, music: this.music,
+        bloodMode: this.bloodMode,
       });
       this._showTitleCard('VAULT');
     } else if (stageName === HEIST_STAGES.SHOOTOUT) {
+      this.assetLoader?.prepareStage('shootout');
       this.activeStage = new ShootoutStage({
         contract: this.contract, run: this.run, lang: this.lang,
         camera: this.camera, particles: this.particles, music: this.music,
-        aimAssist: this.aimAssist, reducedMotion: isReducedMotion(),
+        aimAssist: this.aimAssist, bloodMode: this.bloodMode, reducedMotion: isReducedMotion(),
       });
       this._showTitleCard('SHOOTOUT');
     } else if (stageName === HEIST_STAGES.ESCAPE) {
+      this.assetLoader?.prepareStage('escape');
       this.activeStage = new EscapeStage({
         contract: this.contract, run: this.run,
         vehicleItem: this.vehicleItem, tuning: this.tuning,
@@ -527,6 +559,12 @@ export class HeistModal {
       this.dom.metricVal.textContent = `${h.topMetricPct}%`;
       this.dom.metricVal.className = h.alertDanger ? 'text-neg' : 'text-accent-2';
     }
+    if (this.dom.metricBar) {
+      const frac = Math.max(0, Math.min(1, (h.topMetricPct || 0) / 100));
+      this.dom.metricBar.style.transform = `scaleX(${frac.toFixed(3)})`;
+      this.dom.metricBar.classList.toggle('is-danger', Boolean(h.alertDanger));
+    }
+    this._drawMinimap();
     if (this.dom.primaryBtn) this.dom.primaryBtn.textContent = h.primaryLabel;
     if (this.dom.specialBtn) {
       this.dom.specialBtn.textContent = h.specialLabel;
@@ -574,6 +612,151 @@ export class HeistModal {
         this.dom.dmgArrow.style.transform = `rotate(${deg}deg)`;
       }
     }
+  }
+
+  _drawMinimap() {
+    const mm = this.dom?.minimap;
+    const st = this.activeStage;
+    if (!mm) return;
+    const show = Boolean(st?.player && this.run?.stage !== HEIST_STAGES.ESCAPE);
+    mm.classList.toggle('is-hidden', !show);
+    if (!show) return;
+    const ctx = mm.getContext('2d');
+    if (!ctx) return;
+
+    const w = mm.width;
+    const h = mm.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const rad = cx - 3;
+    const scale = rad / 18;
+    const px = st.player.x;
+    const pz = st.player.z;
+    const sy = Math.sin(st.player.yaw || 0);
+    const cyYaw = Math.cos(st.player.yaw || 0);
+
+    const toMini = (wx, wz) => {
+      const dx = wx - px;
+      const dz = wz - pz;
+      const rx = -(dx * cyYaw - dz * sy) * scale;
+      const rz = -(dx * sy + dz * cyYaw) * scale;
+      return [cx + rx, cy + rz];
+    };
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Radar sweep background & range circle
+    ctx.fillStyle = 'rgba(11, 16, 28, 0.72)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Forward FOV wedge
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, rad, -Math.PI * 0.72, -Math.PI * 0.28);
+    ctx.closePath();
+    ctx.fill();
+
+    // Architectural covers / pillars
+    const blocks = st.covers || st.pillars || [];
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.hp !== undefined && b.hp <= 0) continue;
+      const [mx, my] = toMini(b.x, b.z);
+      ctx.fillRect(mx - 2.5, my - 2.5, 5, 5);
+    }
+
+    // Objectives (terminal / vaultDoor / sideStash / racks / medkits)
+    if (st.terminal && !st.terminalHacked) {
+      const [mx, my] = toMini(st.terminal.x, st.terminal.z);
+      ctx.fillStyle = '#00e5c3';
+      ctx.beginPath();
+      ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (st.vaultDoor) {
+      const [mx, my] = toMini(st.vaultDoor.x, st.vaultDoor.z);
+      ctx.fillStyle = '#00e5c3';
+      ctx.fillRect(mx - 4, my - 2.5, 8, 5);
+    }
+    if (st.sideStash && !st.sideStash.taken) {
+      const [mx, my] = toMini(st.sideStash.x, st.sideStash.z);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (st.racks) {
+      ctx.fillStyle = '#fbbf24';
+      for (const r of st.racks) {
+        if (r.taken) continue;
+        const [mx, my] = toMini(r.x, r.z);
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (st.medkits) {
+      ctx.fillStyle = '#2ee59d';
+      for (const mk of st.medkits) {
+        if (!mk.active) continue;
+        const [mx, my] = toMini(mk.x, mk.z);
+        ctx.fillRect(mx - 2.2, my - 2.2, 4.4, 4.4);
+      }
+    }
+
+    // Enemy / Guard / Camera red blips
+    if (st.guards) {
+      ctx.fillStyle = '#ef4444';
+      for (const g of st.guards) {
+        if (!g.alive) continue;
+        const [mx, my] = toMini(g.x, g.z);
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (st.cameras) {
+      ctx.fillStyle = '#f59e0b';
+      for (const c of st.cameras) {
+        if (c.disabledTimer > 0) continue;
+        const [mx, my] = toMini(c.x, c.z);
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (st.enemies) {
+      ctx.fillStyle = '#ef4444';
+      for (const en of st.enemies) {
+        if (!en.alive) continue;
+        const [mx, my] = toMini(en.x, en.z);
+        ctx.beginPath();
+        ctx.arc(mx, my, en.archetypeId === 'apc_boss' ? 4.4 : 2.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player direction arrow at radar center
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 4.5);
+    ctx.lineTo(cx + 3.2, cy + 3.2);
+    ctx.lineTo(cx, cy + 1.4);
+    ctx.lineTo(cx - 3.2, cy + 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
   togglePause(force = null) {

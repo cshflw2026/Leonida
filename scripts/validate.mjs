@@ -2,10 +2,11 @@
 // Checks:
 // 1. manifest.webmanifest JSON parses and all referenced icon files exist
 // 2. index.html local href/src files exist
-// 3. sw.js PRECACHE_URLS files all exist
-// 4. css/tokens.css exists
-// 5. No CSS file animates width, height, top, or left (in @keyframes or transitions)
-// 6. Total shipped static size is under 1.5 MB
+// 3. sw.js PRECACHE_URLS files all exist & stay under 1.5 MB
+// 4. Total shipped runtime static size stays under 60 MB (stages < 12 MB)
+// 5. css/tokens.css exists & no CSS file animates width/height/top/left/box-shadow
+// 6. Zero external http(s) runtime URLs inside js/heist/ or raceGame.js
+// 7. Bilingual I18N coverage + valid StageAssetManifest
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,18 @@ function assertExists(relPath, context) {
   if (!fs.existsSync(full)) {
     fail(`Missing file referenced in ${context}: ${relPath}`);
   }
+}
+
+function collectFiles(dirRel) {
+  const out = [];
+  const start = path.join(ROOT, dirRel);
+  if (!fs.existsSync(start)) return out;
+  for (const entry of fs.readdirSync(start, { withFileTypes: true })) {
+    const rel = path.join(dirRel, entry.name);
+    if (entry.isDirectory()) out.push(...collectFiles(rel));
+    else out.push(rel);
+  }
+  return out;
 }
 
 // 1. Validate manifest.webmanifest
@@ -88,27 +101,72 @@ for (const file of cssFiles) {
   }
 }
 
-// 6. Check total shipped size < 1.5 MB
-const shippedFiles = new Set(['index.html', 'manifest.webmanifest', 'sw.js']);
+// 6. Check core precache size < 1.5 MB and total shipped runtime size < 60 MB
+const precacheFiles = new Set(['index.html', 'manifest.webmanifest', 'sw.js']);
 for (const u of urlMatches) {
-  if (u !== './') shippedFiles.add(u.replace(/^\.\//, ''));
+  if (u !== './') precacheFiles.add(u.replace(/^\.\//, ''));
 }
-let totalBytes = 0;
-for (const rel of shippedFiles) {
+let precacheBytes = 0;
+for (const rel of precacheFiles) {
   const p = path.join(ROOT, rel);
-  if (fs.existsSync(p)) totalBytes += fs.statSync(p).size;
+  if (fs.existsSync(p)) precacheBytes += fs.statSync(p).size;
 }
-const maxBytes = 1.5 * 1024 * 1024;
-if (totalBytes >= maxBytes) {
-  fail(`Total shipped size ${totalBytes} bytes exceeds 1.5 MB budget`);
+const maxPrecacheBytes = 1.5 * 1024 * 1024;
+if (precacheBytes >= maxPrecacheBytes) {
+  fail(`Core precache size ${precacheBytes} bytes exceeds 1.5 MB budget`);
 }
 
-// 7. Check bilingual I18N coverage for 3D Heist keys (hr & en)
+const allShippedFiles = [
+  'index.html',
+  'manifest.webmanifest',
+  'sw.js',
+  ...collectFiles('css'),
+  ...collectFiles('js'),
+  ...collectFiles('icons'),
+];
+let totalShippedBytes = 0;
+for (const rel of allShippedFiles) {
+  const p = path.join(ROOT, rel);
+  if (fs.existsSync(p)) totalShippedBytes += fs.statSync(p).size;
+}
+const maxTotalBytes = 60 * 1024 * 1024;
+if (totalShippedBytes >= maxTotalBytes) {
+  fail(`Total shipped runtime size ${totalShippedBytes} bytes exceeds 60 MB budget`);
+}
+
+// 7. Check zero external network URLs in 3D modules
+const threeDModules = [...collectFiles(path.join('js', 'heist')), path.join('js', 'components', 'raceGame.js')];
+for (const rel of threeDModules) {
+  const full = path.join(ROOT, rel);
+  if (!fs.existsSync(full)) continue;
+  const src = fs.readFileSync(full, 'utf8');
+  if (/https?:\/\//i.test(src)) {
+    fail(`External URL detected inside 3D module ${rel}`);
+  }
+}
+
+// 8. Validate StageAssetManifest (<12MB per stage, valid materials)
+const { validateStageManifest } = await import('../js/heist/webgl/assetLoader.js');
+const manifestCheck = validateStageManifest();
+if (!manifestCheck.ok) {
+  fail(`StageAssetManifest error: ${manifestCheck.error}`);
+}
+
+// 9. Check bilingual I18N coverage for 3D Heist & settings keys (hr & en)
 const { I18N } = await import('../js/data/i18n.js');
 const requiredHeistKeys = [
   'apps.heists',
   'settings.aimAssist',
   'settings.aimAssistDesc',
+  'settings.graphicsTier',
+  'settings.tier_auto',
+  'settings.tier_low',
+  'settings.tier_medium',
+  'settings.tier_high',
+  'settings.bloodMode',
+  'settings.blood_off',
+  'settings.blood_reduced',
+  'settings.blood_full',
   'bazaar.heistLocked',
   'profile.statHeistScore',
   'profile.statGhostRuns',
@@ -143,4 +201,6 @@ for (const lang of ['hr', 'en']) {
   }
 }
 
-console.log(`VALIDATION OK: ${shippedFiles.size} assets verified, total size ${(totalBytes / 1024).toFixed(1)} KB (< 1536 KB).`);
+console.log(
+  `VALIDATION OK: ${precacheFiles.size} precached (${(precacheBytes / 1024).toFixed(1)} KB < 1536 KB), ${allShippedFiles.length} total shipped (${(totalShippedBytes / 1024).toFixed(1)} KB < 61440 KB).`
+);

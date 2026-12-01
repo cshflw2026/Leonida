@@ -9,7 +9,7 @@ export class ParticlePool {
     this.capacity = capacity;
     this.items = Array.from({ length: capacity }, () => ({
       active: false,
-      kind: 0, // 0:debris, 1:glow spark, 2:tracer streak, 3:brass casing, 4:smoke puff, 5:scorch decal, 6:blood droplet, 7:blood pool, 8:blood mist
+      kind: 0, // 0:debris, 1:glow spark, 2:tracer streak, 3:brass casing, 4:smoke puff, 5:scorch decal, 6:blood droplet, 7:blood pool, 8:blood mist, 9:bullet hole
       x: 0, y: 0, z: 0,
       vx: 0, vy: 0, vz: 0,
       rx: 0, ry: 0, rz: 0,
@@ -23,10 +23,40 @@ export class ParticlePool {
     }));
     this.cursor = 0;
     this.reducedDensity = false;
+    this.bloodMode = 'full'; // 'off' | 'reduced' | 'full'
+    this.maxBloodDecals = 48;
+    this.maxBloodPools = 12;
+    this.maxBulletHoles = 48;
   }
 
   setReducedDensity(flag) {
     this.reducedDensity = Boolean(flag);
+  }
+
+  setBloodMode(mode) {
+    if (mode === 'off' || mode === 'reduced' || mode === 'full') {
+      this.bloodMode = mode;
+    } else {
+      this.bloodMode = 'full';
+    }
+  }
+
+  _evictOldestOfKind(kind, cap, onlyFloor = false) {
+    if (cap <= 0) return;
+    let count = 0;
+    let oldest = null;
+    for (let i = 0; i < this.capacity; i++) {
+      const p = this.items[i];
+      if (!p.active || p.kind !== kind) continue;
+      if (onlyFloor && p.y > 0.04) continue;
+      count++;
+      if (!oldest || p.life < oldest.life) {
+        oldest = p;
+      }
+    }
+    if (count >= cap && oldest) {
+      oldest.active = false;
+    }
   }
 
   reset() {
@@ -197,16 +227,66 @@ export class ParticlePool {
   }
 
   /**
+   * Capped surface bullet hole decal on concrete/floor surfaces.
+   */
+  spawnBulletHole(x, y, z, normalYaw = 0, radius = 0.11, life = 18.0) {
+    const holeCap = this.reducedDensity ? Math.floor(this.maxBulletHoles * 0.5) : this.maxBulletHoles;
+    this._evictOldestOfKind(9, holeCap);
+    const p = this._alloc();
+    const isFloor = y <= 0.06;
+    p.active = true;
+    p.kind = 9;
+    p.x = x;
+    p.y = isFloor ? 0.018 : y;
+    p.z = z;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
+    p.rx = isFloor ? 0 : Math.PI * 0.5;
+    p.ry = normalYaw;
+    p.rz = (this.cursor * 1.3) % Math.PI;
+    p.vrot = 0;
+    p.size = radius;
+    p.length = radius;
+    p.gravity = 0;
+    p.life = life;
+    p.maxLife = life;
+    p.r = 0.12;
+    p.g = 0.12;
+    p.b = 0.14;
+  }
+
+  /**
+   * Multi-part explosion: orange-white fireball core, ember shower, dark ash plume, debris chunks, & scorch mark.
+   */
+  spawnExplosionFireball(x, y, z, radius = 6.2) {
+    this.spawnBurst(x, y + 0.45, z, '#ffedd5', 14, { speed: 10.5, size: 0.28, life: 0.35, glow: true, gravity: 4 });
+    this.spawnBurst(x, y + 0.65, z, '#f97316', 22, { speed: 12.5, size: 0.22, life: 0.58, glow: true, gravity: 11 });
+    this.spawnBurst(x, y + 0.55, z, '#52525b', 10, { speed: 9.0, size: 0.14, life: 0.65, glow: false, gravity: 16 });
+    this.spawnSmoke(x, y + 0.5, z, '#fb923c', 4, { speed: 3.4, size: 0.72, life: 0.55 });
+    this.spawnSmoke(x, y + 0.9, z, '#3f3f46', 7, { speed: 2.8, size: 0.92, life: 1.45 });
+    this.spawnScorchDecal(x, z, radius * 0.62, 12.0);
+  }
+
+  /**
    * Volumetric crimson blood mist + directional arterial spray droplets along bullet exit vector.
+   * Respects bloodMode: 'off' (sparks/dust only), 'reduced' (minimal, half cap), 'full' (realistic).
    */
   spawnBloodSplatter(x, y, z, dirX = 0, dirY = 0.25, dirZ = 1, count = 12) {
-    const n = this.reducedDensity ? Math.max(3, Math.ceil(count * 0.45)) : count;
+    if (this.bloodMode === 'off') {
+      this.spawnImpactDust(x, y, z, Math.max(2, Math.min(4, Math.ceil(count / 4))));
+      return;
+    }
+
+    const isReduced = this.bloodMode === 'reduced' || this.reducedDensity;
+    const n = isReduced ? Math.max(3, Math.ceil(count * 0.4)) : count;
+    const decalCap = isReduced ? Math.floor(this.maxBloodDecals * 0.5) : this.maxBloodDecals;
     const dLen = Math.hypot(dirX, dirZ) || 1;
     const nx = dirX / dLen;
     const nz = dirZ / dLen;
 
-    // 2-3 soft aerosol blood mist clouds at impact point
-    const mistCount = this.reducedDensity ? 1 : (count >= 12 ? 3 : 2);
+    // 1-3 soft aerosol blood mist clouds at impact point
+    const mistCount = isReduced ? 1 : (count >= 12 ? 3 : 2);
     for (let m = 0; m < mistCount; m++) {
       const mp = this._alloc();
       mp.active = true;
@@ -232,6 +312,7 @@ export class ParticlePool {
     }
 
     for (let i = 0; i < n; i++) {
+      this._evictOldestOfKind(6, decalCap, false);
       const p = this._alloc();
       const spread = (((i * 73) % 19) / 18 - 0.5) * 1.15;
       const cs = Math.cos(spread), sn = Math.sin(spread);
@@ -253,7 +334,7 @@ export class ParticlePool {
       p.size = 0.032 + (i % 3) * 0.008;
       p.length = 0.16 + (i % 3) * 0.04;
       p.gravity = 17.5;
-      p.life = 0.65 + (i % 4) * 0.16;
+      p.life = (isReduced ? 0.45 : 0.85) + (i % 4) * 0.22;
       p.maxLife = p.life;
       p.r = 0.30 + (i % 3) * 0.05;
       p.g = 0.02;
@@ -299,9 +380,11 @@ export class ParticlePool {
   }
 
   /**
-   * Glossy expanding crimson ground blood pool beneath downed enemies.
+   * Glossy expanding crimson ground blood pool beneath downed enemies (capped at 12, skipped unless full).
    */
   spawnBloodPool(x, z, maxRadius = 1.25, life = 14.0) {
+    if (this.bloodMode !== 'full') return;
+    this._evictOldestOfKind(7, this.maxBloodPools);
     const p = this._alloc();
     p.active = true;
     p.kind = 7;
@@ -334,7 +417,7 @@ export class ParticlePool {
         p.active = false;
         continue;
       }
-      if (p.kind === 5 || p.kind === 7) continue; // Static ground decals
+      if (p.kind === 5 || p.kind === 7 || p.kind === 9) continue; // Static surface decals
 
       p.vy -= p.gravity * dt;
       p.x += p.vx * dt;

@@ -60,19 +60,62 @@ function playNoiseBurst({ duration = 0.09, filterFreq = 1200, gain = 0.08, delay
 export function playWeaponShot(weaponId = 'pistol') {
   if (!isSoundEnabled()) return;
   if (weaponId === 'pistol') {
-    playSynth({ freq: 520, endFreq: 140, type: 'triangle', duration: 0.065, gain: 0.07 });
-    playNoiseBurst({ duration: 0.045, filterFreq: 2400, gain: 0.05 });
+    playSynth({ freq: 440, endFreq: 110, type: 'triangle', duration: 0.075, gain: 0.075 });
+    playNoiseBurst({ duration: 0.05, filterFreq: 2600, gain: 0.065 });
+    playSynth({ freq: 1480, endFreq: 680, type: 'square', duration: 0.025, gain: 0.025, delay: 0.032 });
   } else if (weaponId === 'smg') {
-    playSynth({ freq: 340, endFreq: 95, type: 'sawtooth', duration: 0.055, gain: 0.06 });
-    playNoiseBurst({ duration: 0.05, filterFreq: 1800, gain: 0.07 });
+    playSynth({ freq: 340, endFreq: 92, type: 'sawtooth', duration: 0.058, gain: 0.062 });
+    playNoiseBurst({ duration: 0.048, filterFreq: 2100, gain: 0.07 });
+    playSynth({ freq: 1180, endFreq: 540, type: 'triangle', duration: 0.02, gain: 0.022, delay: 0.022 });
   } else if (weaponId === 'shotgun') {
-    playSynth({ freq: 170, endFreq: 42, type: 'sawtooth', duration: 0.19, gain: 0.11 });
-    playNoiseBurst({ duration: 0.16, filterFreq: 900, gain: 0.12 });
+    playSynth({ freq: 155, endFreq: 36, type: 'sawtooth', duration: 0.22, gain: 0.12 });
+    playNoiseBurst({ duration: 0.18, filterFreq: 860, gain: 0.13 });
+    playNoiseBurst({ duration: 0.14, filterFreq: 480, gain: 0.06, delay: 0.08 });
+    playSynth({ freq: 720, endFreq: 420, type: 'square', duration: 0.045, gain: 0.028, delay: 0.25 });
+  } else if (weaponId === 'sniper') {
+    playSynth({ freq: 135, endFreq: 30, type: 'sawtooth', duration: 0.25, gain: 0.125 });
+    playNoiseBurst({ duration: 0.14, filterFreq: 3200, gain: 0.115 });
+    playNoiseBurst({ duration: 0.22, filterFreq: 720, gain: 0.065, delay: 0.12 });
+    playSynth({ freq: 1620, endFreq: 880, type: 'triangle', duration: 0.04, gain: 0.026, delay: 0.36 });
   } else {
     // carbine
-    playSynth({ freq: 290, endFreq: 75, type: 'square', duration: 0.09, gain: 0.07 });
-    playNoiseBurst({ duration: 0.075, filterFreq: 1500, gain: 0.08 });
+    playSynth({ freq: 270, endFreq: 68, type: 'square', duration: 0.095, gain: 0.072 });
+    playNoiseBurst({ duration: 0.075, filterFreq: 1850, gain: 0.085 });
+    playNoiseBurst({ duration: 0.09, filterFreq: 920, gain: 0.036, delay: 0.08 });
   }
+}
+
+export function playCasingClink() {
+  if (!isSoundEnabled()) return;
+  playSynth({ freq: 3100, endFreq: 2400, type: 'sine', duration: 0.032, gain: 0.018, delay: 0.24 });
+  playSynth({ freq: 3950, endFreq: 3200, type: 'sine', duration: 0.022, gain: 0.012, delay: 0.33 });
+}
+
+export function playBulletWhizz() {
+  if (!isSoundEnabled()) return;
+  playSynth({ freq: 1240, endFreq: 390, type: 'triangle', duration: 0.085, gain: 0.036 });
+  playNoiseBurst({ duration: 0.075, filterFreq: 2800, gain: 0.032 });
+}
+
+export function playFootstep(surface = 'cobble') {
+  if (!isSoundEnabled()) return;
+  if (surface === 'marble') {
+    playSynth({ freq: 240, endFreq: 115, type: 'triangle', duration: 0.036, gain: 0.024 });
+    playNoiseBurst({ duration: 0.028, filterFreq: 1950, gain: 0.02 });
+  } else if (surface === 'concrete') {
+    playSynth({ freq: 120, endFreq: 52, type: 'sine', duration: 0.052, gain: 0.03 });
+    playNoiseBurst({ duration: 0.042, filterFreq: 780, gain: 0.022 });
+  } else {
+    playSynth({ freq: 145, endFreq: 64, type: 'triangle', duration: 0.045, gain: 0.028 });
+    playNoiseBurst({ duration: 0.04, filterFreq: 1280, gain: 0.025 });
+  }
+}
+
+export function playVaultHydraulic() {
+  if (!isSoundEnabled()) return;
+  playSynth({ freq: 92, endFreq: 44, type: 'sawtooth', duration: 0.55, gain: 0.075 });
+  playNoiseBurst({ duration: 0.45, filterFreq: 1150, gain: 0.055, delay: 0.04 });
+  playSynth({ freq: 210, endFreq: 78, type: 'square', duration: 0.14, gain: 0.06, delay: 0.26 });
 }
 
 export function playRicochet() {
@@ -85,8 +128,9 @@ export function playGlassShatter() {
 }
 
 export function playExplosion() {
-  playSynth({ freq: 125, endFreq: 28, type: 'sawtooth', duration: 0.42, gain: 0.14 });
-  playNoiseBurst({ duration: 0.38, filterFreq: 420, gain: 0.15 });
+  playSynth({ freq: 125, endFreq: 26, type: 'sawtooth', duration: 0.46, gain: 0.145 });
+  playNoiseBurst({ duration: 0.42, filterFreq: 420, gain: 0.15 });
+  playNoiseBurst({ duration: 0.28, filterFreq: 1350, gain: 0.06, delay: 0.09 });
 }
 
 export function playSafeClick(sweet = false) {
@@ -104,9 +148,10 @@ export function playAlarmKlaxon() {
 }
 
 export function playDopplerSiren() {
-  // Smooth frequency pitch shift mimicking passing police cruiser
-  playSynth({ freq: 640, endFreq: 860, type: 'sine', duration: 0.22, gain: 0.045, delay: 0 });
-  playSynth({ freq: 860, endFreq: 520, type: 'sine', duration: 0.34, gain: 0.04, delay: 0.22 });
+  // Dual-tone VCPD cruiser wail with smooth Doppler frequency falloff
+  playSynth({ freq: 640, endFreq: 880, type: 'sine', duration: 0.22, gain: 0.042, delay: 0 });
+  playSynth({ freq: 880, endFreq: 510, type: 'sine', duration: 0.36, gain: 0.038, delay: 0.22 });
+  playSynth({ freq: 720, endFreq: 460, type: 'triangle', duration: 0.28, gain: 0.018, delay: 0.24 });
 }
 
 const BASS_NOTES = [55, 55, 65.41, 73.42, 55, 55, 82.41, 73.42];

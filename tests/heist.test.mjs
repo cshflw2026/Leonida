@@ -928,4 +928,237 @@ test('H12: mobile fire latch, ADS button toggle, CSS pointer-events, and realist
   assert.equal(mockRenderer.atmosphere.fog, '#bfd2e2');
 });
 
+import { HEIST_WEAPONS } from '../js/heist/contracts.js';
+import { MATERIAL_REGISTRY, resolveMaterialDef } from '../js/heist/webgl/materials.js';
+import { STAGE_ASSET_MANIFEST, StageAssetLoader, validateStageManifest } from '../js/heist/webgl/assetLoader.js';
+import { QUALITY_TIERS, QualityController, TIER_CONFIGS } from '../js/heist/webgl/quality.js';
+import {
+  ANIM_STATES,
+  BONE_REST_OFFSETS,
+  computeRagdollBoneMatrices,
+  evaluateCharacterBones,
+} from '../js/heist/webgl/animation.js';
+import { buildSkinnedHumanoidMesh } from '../js/heist/webgl/meshes.js';
+import { StreetRaceModal } from '../js/components/raceGame.js';
+
+test('H13: PBR material registry and stage asset manifest are complete and within budget', () => {
+  const matEntries = Object.values(MATERIAL_REGISTRY);
+  assert.equal(matEntries.length >= 25, true);
+  for (const m of matEntries) {
+    assert.equal(m.roughness >= 0 && m.roughness <= 1, true, `Bad roughness on ${m.id}`);
+    assert.equal(m.metalness >= 0 && m.metalness <= 1, true, `Bad metalness on ${m.id}`);
+    assert.equal(m.ao >= 0 && m.ao <= 1, true, `Bad ao on ${m.id}`);
+  }
+
+  for (const alias of ['brick', 'marble', 'concreteChipped', 'crackedGlass', 'wetAsphalt', 'gold', 'cash', 'bulletHole']) {
+    assert.ok(resolveMaterialDef(alias), `Missing material alias: ${alias}`);
+  }
+
+  assert.deepEqual(validateStageManifest(), { ok: true });
+  assert.ok(STAGE_ASSET_MANIFEST.chase);
+
+  const ensured = [];
+  let activePreset = null;
+  const loader = new StageAssetLoader({
+    ensureMaterial: (k) => ensured.push(k),
+    setLightingPreset: (p) => { activePreset = p; },
+  });
+  loader.prepareStage('shootout');
+  assert.equal(activePreset, 'rooftop_dusk');
+  assert.equal(loader.isStageReady('shootout'), true);
+  assert.equal(ensured.includes('cobblestone'), true);
+});
+
+test('H14: QualityController handles tiers, manual overrides, and hysteresis auto-downgrade without oscillation', () => {
+  assert.deepEqual(QUALITY_TIERS, ['low', 'medium', 'high']);
+  assert.equal(TIER_CONFIGS.low.shadows, false);
+  assert.equal(TIER_CONFIGS.high.dofEnabled, true);
+
+  let changes = 0;
+  const qc = new QualityController({ mode: 'auto', onTierChange: () => { changes++; } });
+  assert.equal(qc.activeTier, 'medium');
+
+  // Alternating jitter inside deadband should not oscillate tier
+  for (let i = 0; i < 60; i++) {
+    qc.recordFrame(i % 2 === 0 ? 15 : 20);
+  }
+  assert.equal(qc.activeTier, 'medium');
+  assert.equal(changes, 0);
+
+  // Sustained >24ms slow frames trigger clean downgrade to low
+  for (let i = 0; i < 65; i++) {
+    qc.recordFrame(28);
+  }
+  assert.equal(qc.activeTier, 'low');
+  assert.equal(changes, 1);
+
+  qc.setMode('high');
+  assert.equal(qc.activeTier, 'high');
+  assert.equal(qc.getConfig().shadowRes, 1536);
+});
+
+test('H15: 16-bone procedural character animation states and GPU skinning meshes evaluate cleanly', () => {
+  assert.equal(ANIM_STATES.length >= 15, true);
+  assert.equal(BONE_REST_OFFSETS.length, 16);
+
+  const mats = new Float32Array(16 * 16);
+  const joints = new Float32Array(16 * 3);
+
+  for (const st of ANIM_STATES) {
+    evaluateCharacterBones({ state: st, prevState: 'idle', blend: 0.5, phase: 1.25, aimPitch: 0.12, recoil: 0.4 }, mats, joints);
+    for (let i = 0; i < mats.length; i++) {
+      assert.equal(Number.isFinite(mats[i]), true, `Non-finite bone matrix in state ${st}`);
+    }
+    for (let j = 0; j < joints.length; j++) {
+      assert.equal(Number.isFinite(joints[j]), true, `Non-finite joint in state ${st}`);
+    }
+  }
+
+  const pool = new RagdollPool(2);
+  const body = pool.spawn({ x: 1, y: 0, z: -2, impulse: { x: 2, y: 1, z: -1 } });
+  pool.step(1 / 60, []);
+  computeRagdollBoneMatrices(body, mats);
+  for (let i = 0; i < mats.length; i++) {
+    assert.equal(Number.isFinite(mats[i]), true);
+  }
+
+  for (const lod of [0, 1]) {
+    const sk = buildSkinnedHumanoidMesh(lod);
+    for (const part of [sk.torsoAndArms, sk.legs]) {
+      assert.equal(part instanceof Float32Array, true);
+      assert.equal(part.length > 0 && part.length % 12 === 0, true);
+      const vCount = part.length / 12;
+      for (let v = 0; v < vCount; v++) {
+        const b0 = part[v * 12 + 8];
+        const b1 = part[v * 12 + 9];
+        const w0 = part[v * 12 + 10];
+        const w1 = part[v * 12 + 11];
+        assert.equal(b0 >= 0 && b0 < 16 && b1 >= 0 && b1 < 16, true);
+        assert.equal(Math.abs(w0 + w1 - 1.0) < 0.05, true);
+      }
+    }
+  }
+});
+
+test('H16: ParticlePool bloodMode toggles & decal caps work, and HEIST_WEAPONS includes sniper', () => {
+  assert.equal(HEIST_WEAPONS.some((w) => w.id === 'sniper' && w.range >= 45), true);
+
+  const fx = new ParticlePool(320);
+  fx.setBloodMode('off');
+  fx.spawnBloodSplatter(0, 1, 0, 1, 0, 1, 18);
+  fx.spawnBloodPool(0, 0, 1.2, 12);
+  assert.equal(fx.items.some((p) => p.active && (p.kind === 6 || p.kind === 7 || p.kind === 8)), false);
+
+  fx.reset();
+  fx.setBloodMode('reduced');
+  fx.spawnBloodSplatter(0, 1, 0, 1, 0, 1, 16);
+  fx.spawnBloodPool(0, 0, 1.2, 12);
+  assert.equal(fx.items.some((p) => p.active && p.kind === 7), false);
+  const reducedBloodCount = fx.items.filter((p) => p.active && (p.kind === 6 || p.kind === 8)).length;
+  assert.equal(reducedBloodCount > 0, true);
+
+  fx.reset();
+  fx.setBloodMode('full');
+  for (let i = 0; i < 65; i++) {
+    fx.spawnBloodPool(i * 0.1, 0, 1.0, 10);
+    fx.spawnBulletHole(i * 0.1, 0.02, 0, 0, 0.1, 12);
+  }
+  assert.equal(fx.items.filter((p) => p.active && p.kind === 7).length <= 12, true);
+  assert.equal(fx.items.filter((p) => p.active && p.kind === 9).length <= 48, true);
+});
+
+test('H17: save state v2->v3 migration and JSON validator normalize graphicsTier and bloodMode', () => {
+  const fresh = createInitialState(777);
+  assert.equal(fresh.settings.graphicsTier, 'auto');
+  assert.equal(fresh.settings.bloodMode, 'full');
+
+  const migrated = migrateSaveState({
+    schemaVersion: 2,
+    settings: { sound: true, graphicsTier: 'ultra_invalid', bloodMode: 'gore_invalid' },
+  });
+  assert.equal(migrated.schemaVersion, SAVE_SCHEMA_VERSION);
+  assert.equal(migrated.settings.graphicsTier, 'auto');
+  assert.equal(migrated.settings.bloodMode, 'full');
+
+  const json = JSON.stringify({
+    ...fresh,
+    settings: { ...fresh.settings, graphicsTier: 'high', bloodMode: 'reduced' },
+  });
+  const parsed = parseAndValidateSaveJson(json);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.state.settings.graphicsTier, 'high');
+  assert.equal(parsed.state.settings.bloodMode, 'reduced');
+});
+
+test('H18: StreetRaceModal headless import, Escape weather presets, Shootout sniper, and 20x pool stress work', () => {
+  assert.equal(typeof StreetRaceModal, 'function');
+
+  const presets = [];
+  const draws = [];
+  const mockR = {
+    atmosphere: { fog: '' },
+    setAtmosphere: (f) => { mockR.atmosphere.fog = f; },
+    setLightingPreset: (p) => presets.push(p),
+    addPointLight: () => {},
+    drawMesh: (key, opts) => draws.push({ key, opts }),
+    drawShadowBlob: () => {},
+    drawDynamicFan: () => {},
+    beginGlowPass: () => {},
+    drawGlowSprite: () => {},
+    endGlowPass: () => {},
+  };
+
+  const cam = new HeistCamera();
+  const fx = new ParticlePool(320);
+
+  // Escape biome presets: night contract & gellhorn storm
+  const nightContract = HEIST_CONTRACTS.find((c) => c.id === 'heist_starfish_cage');
+  const rainContract = HEIST_CONTRACTS.find((c) => c.biome === 'gellhorn');
+  const run = createHeistRunState({
+    contract: rainContract,
+    difficulty: 'standard',
+    approach: 'tactical',
+    crewIds: [],
+    weaponId: 'sniper',
+  });
+
+  const escNight = new EscapeStage({ contract: nightContract, run, lang: 'hr', camera: cam, particles: fx, music: null });
+  escNight.render(mockR);
+  assert.equal(presets.includes('chase_night'), true);
+
+  presets.length = 0;
+  draws.length = 0;
+  const escRain = new EscapeStage({ contract: rainContract, run, lang: 'hr', camera: cam, particles: fx, music: null });
+  escRain.render(mockR);
+  assert.equal(presets.includes('chase_rain'), true);
+  assert.equal(draws.some((d) => d.opts?.tex === 'wetAsphalt'), true);
+
+  // Shootout sniper & 20x pool churn stress
+  const shoot = new ShootoutStage({
+    contract: nightContract,
+    run,
+    lang: 'hr',
+    camera: cam,
+    particles: fx,
+    music: null,
+    bloodMode: 'reduced',
+  });
+  assert.equal(shoot.getActiveWeapon().id, 'sniper');
+  shoot._tryFire(false);
+  assert.equal(shoot.ammoByWeapon.sniper, 5);
+  shoot.render(mockR);
+
+  const ragPool = new RagdollPool(12);
+  for (let cycle = 0; cycle < 20; cycle++) {
+    ragPool.reset();
+    fx.reset();
+    const b = ragPool.spawn({ x: 0, y: 0, z: 0, impulse: { x: 3, y: 2, z: -2 } });
+    ragPool.step(1 / 60, []);
+    fx.spawnExplosionFireball(0, 0.4, 0, 5.5);
+    fx.step(1 / 60);
+    assert.equal(Number.isFinite(b.pos[0]), true);
+  }
+});
+
+
 

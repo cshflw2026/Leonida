@@ -269,7 +269,14 @@ function boot() {
       if (!res.ok) return res;
       const vehicleItem = vehicleId && state.ownedItems?.[vehicleId] ? CATALOG_MAP[vehicleId] : null;
       const tuning = vehicleId ? state.vehicleTuning?.[vehicleId] || null : null;
-      const launched = openRaceModal({ track: res.track, vehicleItem, tuning, mode: 'race', lang: state.settings.lang });
+      const launched = openRaceModal({
+        track: res.track,
+        vehicleItem,
+        tuning,
+        mode: 'race',
+        lang: state.settings.lang,
+        graphicsTier: state.settings.graphicsTier || 'auto',
+      });
       if (!launched) {
         if (res.track?.stakeCents > 0) {
           state.cashCents += res.track.stakeCents;
@@ -297,6 +304,7 @@ function boot() {
         tuning,
         mode: 'escape',
         lang: state.settings.lang,
+        graphicsTier: state.settings.graphicsTier || 'auto',
       });
       return { ok: true };
     },
@@ -321,6 +329,7 @@ function boot() {
         tuning,
         mode: 'turf_defense',
         lang: state.settings.lang,
+        graphicsTier: state.settings.graphicsTier || 'auto',
       });
       return { ok: true };
     },
@@ -382,6 +391,8 @@ function boot() {
           tuning,
           gearCostCents: res.gearCostCents,
           aimAssist: state.settings.aimAssist !== false,
+          graphicsTier: state.settings.graphicsTier || 'auto',
+          bloodMode: state.settings.bloodMode || 'full',
           lang: state.settings.lang,
         });
 

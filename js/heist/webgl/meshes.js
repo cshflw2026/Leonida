@@ -2,6 +2,8 @@
 // Vertex format: [px, py, pz, nx, ny, nz, u, v] (8 floats per vertex)
 
 import { raycastBoxes2D } from './math.js';
+import { JOINT } from '../ragdoll.js';
+import { BONE_REST_OFFSETS } from './animation.js';
 
 function pushTri(arr, p0, p1, p2, n0, n1, n2, uvs) {
   const uv = uvs || [[0, 0], [1, 0], [1, 1]];
@@ -2013,6 +2015,168 @@ export function createVaultWallTexture() {
   addSurfaceNoise(ctx, 256, 256, 8080, 9);
   return c;
 }
+
+function pushSkinnedTri(arr, a, b, c) {
+  arr.push(
+    a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11],
+    b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11],
+    c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11]
+  );
+}
+
+function appendSkinnedTube(out, rings, segs, closedEnds = true) {
+  const R = rings.length;
+  const ringVerts = [];
+  for (let r = 0; r < R; r++) {
+    const st = rings[r];
+    const cx = st.x, cy = st.y, cz = st.z;
+    // Tangent along tube axis for radial frame
+    const prev = rings[Math.max(0, r - 1)];
+    const next = rings[Math.min(R - 1, r + 1)];
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    let tz = next.z - prev.z;
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+
+    // Perpendicular ref vector
+    let rx = Math.abs(tx) < 0.8 ? 1 : 0;
+    let ry = 0;
+    let rz = Math.abs(tx) < 0.8 ? 0 : 1;
+    // U = normalize(cross(T, ref)), V = cross(U, T)
+    let ux = ty * rz - tz * ry;
+    let uy = tz * rx - tx * rz;
+    let uz = tx * ry - ty * rx;
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    ux /= ul; uy /= ul; uz /= ul;
+    const vx = uy * tz - uz * ty;
+    const vy = uz * tx - ux * tz;
+    const vz = ux * ty - uy * tx;
+
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const ox = ux * ca * st.rx + vx * sa * st.rz;
+      const oy = uy * ca * st.rx + vy * sa * st.rz;
+      const oz = uz * ca * st.rx + vz * sa * st.rz;
+      const nl = Math.hypot(ox, oy, oz) || 1;
+      pts.push([
+        cx + ox, cy + oy, cz + oz,
+        ox / nl, oy / nl, oz / nl,
+        i / segs, r / Math.max(1, R - 1),
+        st.b0, st.b1, st.w0, st.w1,
+      ]);
+    }
+    ringVerts.push(pts);
+  }
+
+  for (let r = 0; r < R - 1; r++) {
+    for (let i = 0; i < segs; i++) {
+      const ni = (i + 1) % segs;
+      const p00 = ringVerts[r][i];
+      const p10 = ringVerts[r][ni];
+      const p01 = ringVerts[r + 1][i];
+      const p11 = ringVerts[r + 1][ni];
+      pushSkinnedTri(out, p00, p10, p11);
+      pushSkinnedTri(out, p00, p11, p01);
+    }
+  }
+
+  if (closedEnds && R >= 2) {
+    const cap = (rIdx, flip) => {
+      const st = rings[rIdx];
+      const rv = ringVerts[rIdx];
+      const ny = flip ? -1 : 1;
+      const center = [st.x, st.y, st.z, 0, ny, 0, 0.5, 0.5, st.b0, st.b1, st.w0, st.w1];
+      for (let i = 0; i < segs; i++) {
+        const ni = (i + 1) % segs;
+        if (flip) pushSkinnedTri(out, center, rv[ni], rv[i]);
+        else pushSkinnedTri(out, center, rv[i], rv[ni]);
+      }
+    };
+    cap(0, true);
+    cap(R - 1, false);
+  }
+}
+
+/**
+ * Builds continuous 16-bone skinned humanoid meshes (`torsoAndArms` & `legs`) in bind pose
+ * aligned with `BONE_REST_OFFSETS` (12 floats per vertex: px,py,pz, nx,ny,nz, u,v, b0,b1,w0,w1).
+ */
+export function buildSkinnedHumanoidMesh(lod = 0) {
+  const segTorso = lod === 0 ? 14 : 9;
+  const segLimb = lod === 0 ? 10 : 7;
+
+  const torsoArr = [];
+  const legsArr = [];
+
+  // 1. Sculpted anatomical torso (Pelvis -> Waist -> Ribcage -> Chest -> Neck Collar)
+  const jP = BONE_REST_OFFSETS[JOINT.PELVIS];
+  const jS = BONE_REST_OFFSETS[JOINT.SPINE];
+  const jC = BONE_REST_OFFSETS[JOINT.CHEST];
+  const jH = BONE_REST_OFFSETS[JOINT.HEAD];
+  appendSkinnedTube(torsoArr, [
+    { x: jP[0], y: jP[1] - 0.08, z: jP[2], rx: 0.165, rz: 0.115, b0: JOINT.PELVIS, b1: JOINT.SPINE, w0: 1.0, w1: 0.0 },
+    { x: jP[0], y: jP[1] + 0.06, z: jP[2], rx: 0.162, rz: 0.118, b0: JOINT.PELVIS, b1: JOINT.SPINE, w0: 0.65, w1: 0.35 },
+    { x: jS[0], y: jS[1],        z: jS[2], rx: 0.185, rz: 0.132, b0: JOINT.SPINE,  b1: JOINT.CHEST, w0: 0.78, w1: 0.22 },
+    { x: jC[0], y: (jS[1] + jC[1]) * 0.5, z: jC[2] + 0.01, rx: 0.215, rz: 0.145, b0: JOINT.SPINE, b1: JOINT.CHEST, w0: 0.28, w1: 0.72 },
+    { x: jC[0], y: jC[1] + 0.05, z: jC[2] + 0.01, rx: 0.235, rz: 0.138, b0: JOINT.CHEST, b1: JOINT.HEAD, w0: 0.94, w1: 0.06 },
+    { x: jH[0], y: jC[1] + 0.13, z: jH[2], rx: 0.085, rz: 0.082, b0: JOINT.CHEST, b1: JOINT.HEAD, w0: 0.55, w1: 0.45 },
+  ], segTorso, true);
+
+  // 2. Left & Right Continuous Arms (Shoulder -> Bicep -> Elbow -> Forearm -> Wrist -> Glove)
+  const addArm = (jSh, jEl, jWr) => {
+    const pS = BONE_REST_OFFSETS[jSh];
+    const pE = BONE_REST_OFFSETS[jEl];
+    const pW = BONE_REST_OFFSETS[jWr];
+    const mx1 = (pS[0] + pE[0]) * 0.5, my1 = (pS[1] + pE[1]) * 0.5, mz1 = (pS[2] + pE[2]) * 0.5;
+    const mx2 = (pE[0] + pW[0]) * 0.5, my2 = (pE[1] + pW[1]) * 0.5, mz2 = (pE[2] + pW[2]) * 0.5;
+    const dx = pW[0] - pE[0], dy = pW[1] - pE[1], dz = pW[2] - pE[2];
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    appendSkinnedTube(torsoArr, [
+      { x: pS[0], y: pS[1] + 0.02, z: pS[2], rx: 0.082, rz: 0.078, b0: JOINT.CHEST, b1: jSh, w0: 0.35, w1: 0.65 },
+      { x: mx1,   y: my1,          z: mz1,   rx: 0.068, rz: 0.066, b0: jSh,         b1: jEl, w0: 0.65, w1: 0.35 },
+      { x: pE[0], y: pE[1],        z: pE[2], rx: 0.058, rz: 0.058, b0: jSh,         b1: jEl, w0: 0.18, w1: 0.82 },
+      { x: mx2,   y: my2,          z: mz2,   rx: 0.052, rz: 0.052, b0: jEl,         b1: jWr, w0: 0.55, w1: 0.45 },
+      { x: pW[0], y: pW[1],        z: pW[2], rx: 0.044, rz: 0.046, b0: jEl,         b1: jWr, w0: 0.12, w1: 0.88 },
+      { x: pW[0] + (dx / dl) * 0.08, y: pW[1] + (dy / dl) * 0.08, z: pW[2] + (dz / dl) * 0.08, rx: 0.036, rz: 0.044, b0: jWr, b1: jWr, w0: 1.0, w1: 0.0 },
+    ], segLimb, true);
+  };
+  addArm(JOINT.L_SHOULDER, JOINT.L_ELBOW, JOINT.L_WRIST);
+  addArm(JOINT.R_SHOULDER, JOINT.R_ELBOW, JOINT.R_WRIST);
+
+  // 3. Pelvis Saddle + Left & Right Continuous Legs (Hip -> Thigh -> Knee -> Shin -> Ankle -> Boot)
+  appendSkinnedTube(legsArr, [
+    { x: jP[0], y: jP[1] - 0.11, z: jP[2], rx: 0.175, rz: 0.122, b0: JOINT.PELVIS, b1: JOINT.PELVIS, w0: 1.0, w1: 0.0 },
+    { x: jP[0], y: jP[1] + 0.04, z: jP[2], rx: 0.172, rz: 0.120, b0: JOINT.PELVIS, b1: JOINT.SPINE,  w0: 0.9, w1: 0.1 },
+  ], segTorso, true);
+
+  const addLeg = (jHip, jKnee, jAnk) => {
+    const pH = BONE_REST_OFFSETS[jHip];
+    const pK = BONE_REST_OFFSETS[jKnee];
+    const pA = BONE_REST_OFFSETS[jAnk];
+    const mx1 = (pH[0] + pK[0]) * 0.5, my1 = (pH[1] + pK[1]) * 0.5, mz1 = (pH[2] + pK[2]) * 0.5;
+    const mx2 = (pK[0] + pA[0]) * 0.5, my2 = (pK[1] + pA[1]) * 0.5, mz2 = (pK[2] + pA[2]) * 0.5;
+    appendSkinnedTube(legsArr, [
+      { x: pH[0], y: pH[1] + 0.04, z: pH[2], rx: 0.098, rz: 0.098, b0: JOINT.PELVIS, b1: jHip,  w0: 0.35, w1: 0.65 },
+      { x: mx1,   y: my1,          z: mz1,   rx: 0.088, rz: 0.090, b0: jHip,         b1: jKnee, w0: 0.68, w1: 0.32 },
+      { x: pK[0], y: pK[1],        z: pK[2], rx: 0.072, rz: 0.076, b0: jHip,         b1: jKnee, w0: 0.18, w1: 0.82 },
+      { x: mx2,   y: my2,          z: mz2,   rx: 0.066, rz: 0.068, b0: jKnee,        b1: jAnk,  w0: 0.55, w1: 0.45 },
+      { x: pA[0], y: pA[1],        z: pA[2], rx: 0.056, rz: 0.062, b0: jKnee,        b1: jAnk,  w0: 0.10, w1: 0.90 },
+      { x: pA[0], y: pA[1] - 0.06, z: pA[2] + 0.05, rx: 0.060, rz: 0.105, b0: jAnk,   b1: jAnk,  w0: 1.0, w1: 0.0 },
+    ], segLimb, true);
+  };
+  addLeg(JOINT.L_HIP, JOINT.L_KNEE, JOINT.L_ANKLE);
+  addLeg(JOINT.R_HIP, JOINT.R_KNEE, JOINT.R_ANKLE);
+
+  return {
+    torsoAndArms: new Float32Array(torsoArr),
+    legs: new Float32Array(legsArr),
+  };
+}
+
 
 
 

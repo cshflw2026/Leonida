@@ -1777,6 +1777,21 @@
   touch-action: none;
 }
 
+.race-speed-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(9, 12, 24, 0.78);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-2);
+  pointer-events: none;
+  z-index: 3;
+}
+
 .race-nos-bar-wrap {
   position: absolute;
   left: 14px;

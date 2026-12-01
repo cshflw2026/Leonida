@@ -271,20 +271,32 @@ export class EscapeStage {
   }
 
   render(renderer) {
-    renderer.setAtmosphere('#bfd2e2', 0.010);
+    const biome = this.contract?.biome || 'vice_beach';
+    const isRain = biome === 'gellhorn';
+    const isNight = this.contract?.id === 'heist_starfish_cage' || Boolean(this.contract?.nightEscape);
+    const preset = isRain ? 'chase_rain' : isNight ? 'chase_night' : 'chase_day';
+    renderer.setLightingPreset?.(preset);
+    if (!isRain && !isNight) {
+      renderer.setAtmosphere('#bfd2e2', 0.010);
+    }
 
     // Sweeping Helicopter + Headlights + Nitro + Nearest Police SUV Siren Lights
     const heliX = Math.sin(this.timeSec * 1.8) * 4.2;
     const heliZ = -13 + Math.cos(this.timeSec * 1.1) * 5;
-    renderer.addPointLight(this.carX, 0.9, -4.2, '#ffffff', 0.9, 12.0);
+    const searchX = isNight || isRain ? this.carX : 0;
+    const searchZ = 0;
+    renderer.addPointLight(this.carX, 0.9, -4.2, '#ffffff', isNight ? 1.45 : 0.95, 13.0);
     if (this.nitroTimer > 0) {
-      renderer.addPointLight(this.carX, 0.7, 2.2, '#38bdf8', 2.2, 8.5);
+      renderer.addPointLight(this.carX, 0.7, 2.2, '#38bdf8', 2.4, 9.0);
+    }
+    if (this.brakeTimer > 0) {
+      renderer.addPointLight(this.carX, 0.65, 2.1, '#ef4444', 1.35, 6.0);
     }
     let copLightCount = 0;
     const sirenFlip = Math.sin(this.timeSec * 15) > 0;
     for (const e of this.entities) {
       if (e.kind === 'cop' && e.z > -30 && e.z < 6 && copLightCount < 2) {
-        renderer.addPointLight(LANES[e.lane], 1.8, e.z, sirenFlip ? '#ef4444' : '#3b82f6', 1.35, 11.0);
+        renderer.addPointLight(LANES[e.lane], 1.8, e.z, sirenFlip ? '#ef4444' : '#3b82f6', isNight ? 1.8 : 1.35, 12.0);
         copLightCount++;
       }
     }
@@ -293,15 +305,20 @@ export class EscapeStage {
     renderer.drawMesh('floor', {
       x: 0, y: -0.06, z: -34,
       sx: 140, sy: 1, sz: 130,
-      color: '#5f7848', roughness: 0.92, metallic: 0.01,
+      color: isNight ? '#283625' : isRain ? '#3f5236' : '#5f7848',
+      roughness: isRain ? 0.45 : 0.92, metallic: 0.01,
     });
 
-    // Multi-lane Urban Asphalt Highway (clean matte gray tarmac with subtle surface grain)
+    // Multi-lane Urban Asphalt Highway (wet mirror puddles in rain, clean matte gray tarmac in day)
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: -28,
       sx: 11.4, sy: 1, sz: 90,
-      color: '#d4d8de', tex: 'asphalt', texTile: 4.0, scrollV: -this.roadTexScroll,
-      roughness: 0.65, metallic: 0.04,
+      color: isRain ? '#94a3b8' : isNight ? '#a3adb8' : '#d4d8de',
+      tex: isRain ? 'wetAsphalt' : 'asphalt',
+      texTile: 4.0, scrollV: -this.roadTexScroll,
+      roughness: isRain ? 0.18 : 0.65,
+      metallic: isRain ? 0.16 : 0.04,
+      clearcoat: isRain ? 0.85 : 0.08,
     });
 
     // Raised Concrete Sidewalks & Curbs flanking both sides of highway
@@ -309,7 +326,7 @@ export class EscapeStage {
       renderer.drawMesh('box', {
         x: side * 8.4, y: 0.14, z: -28,
         sx: 5.4, sy: 0.28, sz: 90,
-        color: '#c7ccd1', roughness: 0.85, tex: 'concrete',
+        color: isRain ? '#9ca3af' : '#c7ccd1', roughness: isRain ? 0.48 : 0.85, tex: 'concrete',
       });
       renderer.drawMesh('box', {
         x: side * 5.75, y: 0.17, z: -28,
@@ -321,16 +338,16 @@ export class EscapeStage {
     // Scrolling Highway White Lane Dashes, Urban Mint/Cream Apartment Blocks, Trees & Overhead Gantries
     for (let i = 0; i < 6; i++) {
       const z = -76 + ((i * 16 + this.roadOffset) % 96);
-      // Crisp daylight white painted lane dividers
+      // Crisp white painted lane dividers
       renderer.drawMesh('box', {
         x: -1.6, y: 0.018, z,
         sx: 0.14, sy: 0.015, sz: 4.4,
-        color: '#f1f5f9', roughness: 0.72,
+        color: '#f1f5f9', roughness: isRain ? 0.35 : 0.72,
       });
       renderer.drawMesh('box', {
         x: 1.6, y: 0.018, z,
         sx: 0.14, sy: 0.015, sz: 4.4,
-        color: '#f1f5f9', roughness: 0.72,
+        color: '#f1f5f9', roughness: isRain ? 0.35 : 0.72,
       });
 
       // Left-side multi-story mint-green & cream urban buildings + street trees
@@ -403,8 +420,8 @@ export class EscapeStage {
       pitch: 0.16,
       roll: Math.cos(this.timeSec * 1.8) * 0.14,
       rotorPhase: this.timeSec * 25,
-      searchlightX: 0,
-      searchlightZ: 0,
+      searchlightX: searchX,
+      searchlightZ: searchZ,
       sirenPhase: this.timeSec,
       scale: 0.95,
     });
@@ -448,20 +465,23 @@ export class EscapeStage {
           x: ex, y: 0.55 + Math.sin(this.timeSec * 6) * 0.12, z: e.z,
           ry: this.timeSec * 2.5,
           sx: 0.88, sy: 0.52, sz: 0.62,
-          color: '#15803d', roughness: 0.55,
+          color: '#15803d', tex: 'cash', roughness: 0.55,
         });
       }
     }
 
-    // Player Getaway Sports Car
+    // Player Getaway Sports Car with brake-light flare & shield damage wear
     const blink = this.invulnTimer > 0 && Math.floor(this.timeSec * 16) % 2 === 0;
+    const damageRatio = clamp(1 - this.shields / Math.max(1, this.maxShields), 0, 1);
     if (!blink) {
       drawVehicle3D(renderer, {
         x: this.carX, z: 0, yaw: this.carYaw,
         roll: this.carRoll, pitch: this.carPitch,
         wheelSpin: -this.wheelSpin, steerAngle: this.steerAngle,
         bodyColor: this.carColor,
-        glowColor: '#000000',
+        glowColor: isNight ? this.underglow : '#000000',
+        brakeLight: this.brakeTimer > 0,
+        damageRatio,
       });
 
       // Dual Nitro Afterburner Flame Cones when boosting
@@ -478,10 +498,28 @@ export class EscapeStage {
       }
     }
 
+    // Falling angled 3D rain streaks in storm biome
+    if (isRain) {
+      for (let r = 0; r < 24; r++) {
+        const rx = ((r * 3.7 + Math.sin(r * 1.9) * 3) % 13) - 6.5;
+        const ry = 6.2 - ((this.timeSec * 14 + r * 0.9) % 6.2);
+        const rz = -18 + ((r * 2.9 + this.timeSec * 18) % 24);
+        renderer.drawMesh('box', {
+          x: rx, y: ry, z: rz,
+          rx: 0.22,
+          sx: 0.018, sy: 0.65, sz: 0.018,
+          color: '#cbd5e1', emissive: '#94a3b8', emissiveMult: 0.3, alpha: 0.38,
+        });
+      }
+    }
+
     renderer.beginGlowPass();
     if (this.nitroTimer > 0) {
       renderer.drawGlowSprite(this.carX - 0.42, 0.38, 2.2, 1.55, '#00e5c3', 0.9);
       renderer.drawGlowSprite(this.carX + 0.42, 0.38, 2.2, 1.55, '#ff4d8d', 0.9);
+    }
+    if (isNight || isRain) {
+      renderer.drawGlowSprite(searchX, 0.14, searchZ, 3.6, '#fef3c7', 0.28);
     }
     renderer.endGlowPass();
   }

@@ -14,7 +14,7 @@ import {
   drawStreetTree3D,
   drawUrbanBuilding3D,
 } from '../webgl/sceneHelpers.js';
-import { playAlarmKlaxon, playSafeClick } from '../audio.js';
+import { playAlarmKlaxon, playFootstep, playSafeClick } from '../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 import { t } from '../../data/i18n.js';
 
@@ -55,6 +55,7 @@ export class InfiltrationStage {
     this.timeSec = 0;
     this.completed = false;
     this.forcedBreach = false;
+    this._lastStepIdx = 0;
 
     this.terminal = { x: 0, z: -10.5 };
     this.sideStash = { x: 8.5, z: -2.0, taken: false };
@@ -224,6 +225,11 @@ export class InfiltrationStage {
       this.player.z += wz * this.player.speed * dt;
       this.player.walkPhase += dt * 11;
       this.player.moving = true;
+      const stepIdx = Math.floor(this.player.walkPhase / Math.PI);
+      if (stepIdx !== this._lastStepIdx) {
+        this._lastStepIdx = stepIdx;
+        playFootstep('marble');
+      }
     } else {
       this.player.moving = false;
     }
@@ -394,6 +400,7 @@ export class InfiltrationStage {
   }
 
   render(renderer) {
+    renderer.setLightingPreset?.('bank_lobby');
     renderer.setAtmosphere('#c6d5e3', 0.008);
 
     // Sunlit Daylight Interior Fill & Security Lighting
@@ -412,7 +419,7 @@ export class InfiltrationStage {
     renderer.drawMesh('floor', {
       x: 0, y: 0, z: 0.5,
       sx: 25, sy: 1, sz: 27,
-      color: '#ded6c8', tex: 'marble', texTile: 2.4, roughness: 0.28, metallic: 0.04,
+      color: '#ded6c8', tex: 'marble', texTile: 2.4, roughness: 0.22, metallic: 0.04, clearcoat: 0.45,
     });
 
     // Daylight Street Context Outside Bank Glass Curtain Wall
@@ -578,12 +585,22 @@ export class InfiltrationStage {
             color: '#fbbf24', roughness: 0.2, metallic: 0.94,
           });
         }
-        // Two subtle teller terminal monitors behind glass
+        // Two subtle teller terminal monitors & classic brass banker desk lamps
         for (const tx of [-0.85, 0.85]) {
           renderer.drawMesh('box', {
             x: p.x + tx, y: 1.36, z: p.z - 0.25, rx: -0.25,
             sx: 0.48, sy: 0.32, sz: 0.05,
             color: '#1e293b', emissive: '#38bdf8', emissiveMult: 0.25, roughness: 0.15,
+          });
+          renderer.drawMesh('cyl', {
+            x: p.x + tx * 1.45, y: 1.32, z: p.z - 0.1,
+            sx: 0.06, sy: 0.24, sz: 0.06,
+            color: '#c59b42', roughness: 0.24, metallic: 0.9,
+          });
+          renderer.drawMesh('box', {
+            x: p.x + tx * 1.45, y: 1.45, z: p.z - 0.1,
+            sx: 0.22, sy: 0.09, sz: 0.12,
+            color: '#166534', emissive: '#fef08a', emissiveMult: 0.35, roughness: 0.22,
           });
         }
       }

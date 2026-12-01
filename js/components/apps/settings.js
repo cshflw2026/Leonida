@@ -117,6 +117,24 @@ export class SettingsApp {
         </div>
 
         <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+          <span style="font-size:var(--text-sm)">${t(lang, 'settings.graphicsTier')}</span>
+          <div class="seg-bar">
+            ${['auto', 'low', 'medium', 'high'].map((tier) =>
+              `<button type="button" class="seg-btn ${(s.graphicsTier || 'auto') === tier ? 'is-active' : ''}" data-tier="${tier}">${t(lang, `settings.tier_${tier}`)}</button>`
+            ).join('')}
+          </div>
+        </div>
+
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
+          <span style="font-size:var(--text-sm)">${t(lang, 'settings.bloodMode')}</span>
+          <div class="seg-bar">
+            ${['off', 'reduced', 'full'].map((bm) =>
+              `<button type="button" class="seg-btn ${(s.bloodMode || 'full') === bm ? 'is-active' : ''}" data-blood="${bm}">${t(lang, `settings.blood_${bm}`)}</button>`
+            ).join('')}
+          </div>
+        </div>
+
+        <div class="glass-card" style="padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)">
           <span style="font-size:var(--text-sm)">${t(lang, 'settings.theme')}</span>
           <div style="display:flex;flex-wrap:wrap;gap:var(--sp-2)">
             ${THEME_DEFS.map((th) => {
@@ -227,6 +245,24 @@ export class SettingsApp {
         playTap();
         s.visualEffects = btn.dataset.fx;
         this.ctx.shell.applyThemeAndEffects(s);
+        this.ctx.persist();
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        s.graphicsTier = btn.dataset.tier;
+        this.ctx.persist();
+        this.refresh();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-blood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playTap();
+        s.bloodMode = btn.dataset.blood;
         this.ctx.persist();
         this.refresh();
       });

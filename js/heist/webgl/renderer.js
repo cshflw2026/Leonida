@@ -1,7 +1,8 @@
-// Zero-dependency WebGL2/WebGL1 PBR-style 3D Renderer
-// Features: Sky/Dusk Horizon Dome, Real-Time RGBA-packed Directional Shadow Map (4-tap PCF),
-// GGX-inspired Roughness/Metallic lighting + micro-bump, 6 Dynamic Point Lights, ACES Filmic Tone Mapping,
-// Dynamic Occluded Vision Fans, Additive Glow Sprites, Adaptive Scaling, & Context-Loss Recovery.
+// Shared Zero-Dependency WebGL2/WebGL1 PBR 3D Renderer
+// Features: Lighting Presets + IBL Sky Dome, RGBA-Packed Directional PCF Shadow Map,
+// Tangent-Space Normal + Packed ORM (AO/Roughness/Metalness) + Clearcoat PBR Shading,
+// GPU Matrix-Palette Skinning (16 bones), FBO Bloom + FXAA + DoF + Vignette + Film Grain + Damage Chromatic Aberration,
+// Frustum Culling, Quality Tiers with Hysteresis, & Strict GPU Disposal.
 
 import {
   buildBootGeometry,
@@ -62,9 +63,58 @@ import {
   mat4Ortho,
   mat4Perspective,
 } from './math.js';
+import {
+  buildNormalAndOrmFromAlbedo,
+  createExtraProceduralAlbedo,
+  resolveMaterialDef,
+} from './materials.js';
+import { QualityController } from './quality.js';
 
 const MAX_POINT_LIGHTS = 6;
-const SHADOW_RES = 1536;
+const MAX_SKIN_BONES = 16;
+
+export const LIGHTING_PRESETS = Object.freeze({
+  golden_hour: {
+    id: 'golden_hour', dayFactor: 0.72, sunDir: [0.42, 0.56, -0.58], sunCol: [1.35, 1.08, 0.78], fillCol: [0.48, 0.65, 0.92],
+    zenith: [0.16, 0.34, 0.62], mid: [0.46, 0.58, 0.74], horizon: [0.88, 0.64, 0.45], ground: [0.22, 0.20, 0.19],
+    fogHex: '#c9b8a8', fogDensity: 0.011, exposure: 1.08, bloomStrength: 0.36,
+  },
+  bank_lobby: {
+    id: 'bank_lobby', dayFactor: 0.85, sunDir: [0.35, 0.85, 0.32], sunCol: [1.22, 1.18, 1.10], fillCol: [0.64, 0.74, 0.88],
+    zenith: [0.24, 0.46, 0.78], mid: [0.48, 0.68, 0.89], horizon: [0.80, 0.87, 0.94], ground: [0.28, 0.26, 0.24],
+    fogHex: '#c6d5e3', fogDensity: 0.008, exposure: 1.05, bloomStrength: 0.28,
+  },
+  vault_subterranean: {
+    id: 'vault_subterranean', dayFactor: 0.16, sunDir: [0.18, 0.94, 0.25], sunCol: [0.76, 0.88, 1.05], fillCol: [0.34, 0.44, 0.62],
+    zenith: [0.05, 0.08, 0.14], mid: [0.08, 0.12, 0.19], horizon: [0.12, 0.16, 0.24], ground: [0.08, 0.09, 0.12],
+    fogHex: '#182230', fogDensity: 0.016, exposure: 1.12, bloomStrength: 0.48,
+  },
+  rooftop_dusk: {
+    id: 'rooftop_dusk', dayFactor: 0.64, sunDir: [0.46, 0.48, 0.38], sunCol: [1.34, 1.08, 0.84], fillCol: [0.54, 0.68, 0.88],
+    zenith: [0.18, 0.34, 0.60], mid: [0.48, 0.62, 0.78], horizon: [0.86, 0.68, 0.56], ground: [0.22, 0.21, 0.21],
+    fogHex: '#b8cde0', fogDensity: 0.012, exposure: 1.06, bloomStrength: 0.38,
+  },
+  night_city: {
+    id: 'night_city', dayFactor: 0.10, sunDir: [-0.30, 0.64, -0.70], sunCol: [0.56, 0.68, 0.96], fillCol: [0.28, 0.36, 0.52],
+    zenith: [0.02, 0.04, 0.10], mid: [0.06, 0.10, 0.20], horizon: [0.14, 0.18, 0.30], ground: [0.06, 0.07, 0.10],
+    fogHex: '#161e2e', fogDensity: 0.014, exposure: 1.14, bloomStrength: 0.52,
+  },
+  chase_day: {
+    id: 'chase_day', dayFactor: 0.90, sunDir: [0.40, 0.78, 0.35], sunCol: [1.28, 1.22, 1.12], fillCol: [0.62, 0.76, 0.94],
+    zenith: [0.22, 0.45, 0.78], mid: [0.48, 0.68, 0.88], horizon: [0.80, 0.88, 0.94], ground: [0.25, 0.25, 0.24],
+    fogHex: '#bfd2e2', fogDensity: 0.0085, exposure: 1.04, bloomStrength: 0.32,
+  },
+  chase_night: {
+    id: 'chase_night', dayFactor: 0.12, sunDir: [-0.28, 0.60, -0.74], sunCol: [0.54, 0.66, 0.94], fillCol: [0.26, 0.34, 0.48],
+    zenith: [0.02, 0.04, 0.10], mid: [0.07, 0.11, 0.22], horizon: [0.16, 0.20, 0.32], ground: [0.06, 0.07, 0.09],
+    fogHex: '#182130', fogDensity: 0.011, exposure: 1.15, bloomStrength: 0.58,
+  },
+  chase_rain: {
+    id: 'chase_rain', dayFactor: 0.38, sunDir: [0.25, 0.80, 0.20], sunCol: [0.84, 0.90, 0.98], fillCol: [0.46, 0.56, 0.68],
+    zenith: [0.12, 0.17, 0.26], mid: [0.24, 0.30, 0.38], horizon: [0.44, 0.50, 0.58], ground: [0.14, 0.16, 0.19],
+    fogHex: '#5a6b7c', fogDensity: 0.015, exposure: 1.08, bloomStrength: 0.46,
+  },
+});
 
 const SKY_VERT = `
   attribute vec2 aQuad;
@@ -85,7 +135,13 @@ const SKY_FRAG = `
   uniform float uAspect;
   uniform float uTanHalfFov;
   uniform vec3 uFogColor;
+  uniform vec3 uSkyZenith;
+  uniform vec3 uSkyMid;
+  uniform vec3 uSkyHorizon;
+  uniform vec3 uSunDir;
+  uniform float uDayFactor;
   uniform float uTime;
+  uniform float uLinearOut;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -97,11 +153,11 @@ const SKY_FRAG = `
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
   }
 
   float fbm(vec2 p) {
@@ -122,60 +178,43 @@ const SKY_FRAG = `
       uCamUp * (vNdc.y * uTanHalfFov)
     );
     float h = clamp(dir.y, -0.35, 1.0);
+    float dayFactor = uDayFactor;
 
-    float dayFactor = smoothstep(0.28, 0.72, dot(uFogColor, vec3(0.3, 0.59, 0.11)));
-
-    // Blend smoothly between crisp natural daylight sky and golden-hour dusk sky
-    vec3 duskHorizon = mix(uFogColor, vec3(0.68, 0.42, 0.28), 0.56);
-    vec3 duskMid = vec3(0.08, 0.14, 0.28);
-    vec3 duskZenith = vec3(0.02, 0.04, 0.10);
-
-    vec3 dayHorizon = mix(uFogColor, vec3(0.82, 0.89, 0.95), 0.45);
-    vec3 dayMid = vec3(0.46, 0.67, 0.89);
-    vec3 dayZenith = vec3(0.24, 0.46, 0.78);
-
-    vec3 horizonCol = mix(duskHorizon, dayHorizon, dayFactor);
-    vec3 midSky = mix(duskMid, dayMid, dayFactor);
-    vec3 zenith = mix(duskZenith, dayZenith, dayFactor);
-
-    vec3 col = mix(horizonCol, midSky, smoothstep(0.0, 0.30, max(0.0, h)));
-    col = mix(col, zenith, smoothstep(0.26, 0.85, max(0.0, h)));
+    vec3 horizonCol = mix(uSkyHorizon, uFogColor, 0.25);
+    vec3 col = mix(horizonCol, uSkyMid, smoothstep(0.0, 0.30, max(0.0, h)));
+    col = mix(col, uSkyZenith, smoothstep(0.24, 0.86, max(0.0, h)));
 
     if (h < 0.0) {
-      col = mix(horizonCol, uFogColor * mix(0.72, 0.9, dayFactor), smoothstep(0.0, -0.25, h));
+      col = mix(horizonCol, uFogColor * mix(0.7, 0.92, dayFactor), smoothstep(0.0, -0.25, h));
     }
 
-    // Sun disc + Rayleigh scatter (warm dusk low sun vs crisp daylight sun)
-    vec3 sunDir = normalize(mix(vec3(-0.34, 0.14, -0.93), vec3(0.36, 0.62, 0.32), dayFactor));
-    float sunDot = max(dot(dir, sunDir), 0.0);
-    col += mix(vec3(1.0, 0.66, 0.38), vec3(1.0, 0.96, 0.86), dayFactor) * pow(sunDot, 7.0) * mix(0.42, 0.24, dayFactor);
-    col += mix(vec3(0.95, 0.54, 0.34), vec3(0.92, 0.96, 1.0), dayFactor) * pow(sunDot, 2.5) * 0.12;
-    col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9965, 0.9992, sunDot) * 1.1;
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+    col += mix(vec3(1.0, 0.62, 0.34), vec3(1.0, 0.96, 0.86), dayFactor) * pow(sunDot, 7.0) * mix(0.45, 0.28, dayFactor);
+    col += mix(vec3(0.95, 0.52, 0.30), vec3(0.90, 0.95, 1.0), dayFactor) * pow(sunDot, 2.4) * 0.14;
+    col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9965, 0.9992, sunDot) * (0.45 + 0.8 * dayFactor);
 
-    // Cumulus clouds
     if (h > 0.02) {
       vec2 cloudUv = dir.xz / (h + 0.16) * 0.9 + vec2(uTime * 0.008, uTime * 0.004);
       float c = fbm(cloudUv * 2.1);
       float density = smoothstep(0.42, 0.78, c) * smoothstep(0.02, 0.16, h) * (1.0 - smoothstep(0.45, 0.9, h));
-      vec3 duskCloudDark = vec3(0.11, 0.14, 0.22);
-      vec3 duskCloudLit = mix(vec3(0.66, 0.52, 0.46), vec3(1.0, 0.74, 0.48), pow(sunDot, 3.0));
-      vec3 duskCloud = mix(duskCloudDark, duskCloudLit, 0.42 + 0.58 * pow(sunDot, 1.5));
-
-      vec3 dayCloud = mix(vec3(0.80, 0.85, 0.91), vec3(1.0, 0.99, 0.97), 0.5 + 0.5 * pow(sunDot, 1.4));
-      vec3 cloudCol = mix(duskCloud, dayCloud, dayFactor);
-      col = mix(col, cloudCol, density * mix(0.7, 0.55, dayFactor));
+      vec3 darkCloud = mix(vec3(0.08, 0.10, 0.18), vec3(0.76, 0.82, 0.88), dayFactor);
+      vec3 litCloud = mix(vec3(0.95, 0.66, 0.45), vec3(1.0, 0.99, 0.96), dayFactor);
+      vec3 cloudCol = mix(darkCloud, litCloud, 0.35 + 0.65 * pow(sunDot, 1.4));
+      col = mix(col, cloudCol, density * mix(0.68, 0.52, dayFactor));
     }
 
-    // Subtle stars (only visible at night/dusk)
-    if (h > 0.18 && dayFactor < 0.6) {
-      vec2 starUv = floor(vec2(atan(dir.x, dir.z) * 54.0, dir.y * 108.0));
+    if (h > 0.18 && dayFactor < 0.45) {
+      vec2 starUv = floor(vec2(atan(dir.x, dir.z) * 58.0, dir.y * 116.0));
       float st = hash21(starUv);
       if (st > 0.993) {
         float twinkle = 0.5 + 0.5 * sin(uTime * 2.5 + st * 90.0);
-        col += vec3(0.8, 0.88, 1.0) * smoothstep(0.18, 0.5, h) * twinkle * 0.6 * (1.0 - dayFactor);
+        col += vec3(0.8, 0.88, 1.0) * smoothstep(0.18, 0.5, h) * twinkle * 0.65 * (1.0 - dayFactor * 2.0);
       }
     }
 
+    if (uLinearOut > 0.5) {
+      col = pow(max(col, vec3(0.0)), vec3(1.8));
+    }
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -231,6 +270,38 @@ const LIT_VERT = `
   }
 `;
 
+const SKIN_VERT = `
+  attribute vec3 aPos;
+  attribute vec3 aNorm;
+  attribute vec2 aUv;
+  attribute vec2 aBone;
+  attribute vec2 aWeight;
+
+  uniform mat4 uModel;
+  uniform mat4 uVP;
+  uniform mat4 uLightVP;
+  uniform mat4 uBones[${MAX_SKIN_BONES}];
+
+  varying vec3 vWorldPos;
+  varying vec3 vNorm;
+  varying vec2 vUv;
+  varying vec4 vLightPos;
+
+  void main() {
+    int b0 = int(clamp(aBone.x + 0.5, 0.0, ${MAX_SKIN_BONES - 1}.0));
+    int b1 = int(clamp(aBone.y + 0.5, 0.0, ${MAX_SKIN_BONES - 1}.0));
+    mat4 skinMat = uBones[b0] * aWeight.x + uBones[b1] * aWeight.y;
+    vec4 sp = skinMat * vec4(aPos, 1.0);
+    vec3 sn = mat3(skinMat[0].xyz, skinMat[1].xyz, skinMat[2].xyz) * aNorm;
+    vec4 wp = uModel * sp;
+    vWorldPos = wp.xyz;
+    vNorm = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * sn;
+    vUv = aUv;
+    vLightPos = uLightVP * wp;
+    gl_Position = uVP * wp;
+  }
+`;
+
 const LIT_FRAG = `
   precision highp float;
 
@@ -241,7 +312,10 @@ const LIT_FRAG = `
 
   uniform sampler2D uTex;
   uniform sampler2D uShadowMap;
+  uniform sampler2D uNormMap;
+  uniform sampler2D uOrmMap;
   uniform float uUseTex;
+  uniform float uUsePbrMaps;
   uniform vec2 uTexScroll;
   uniform float uTexTile;
   uniform vec3 uColor;
@@ -252,8 +326,19 @@ const LIT_FRAG = `
   uniform float uFogDensity;
   uniform float uRoughness;
   uniform float uMetallic;
+  uniform float uClearcoat;
+  uniform float uNormalScale;
   uniform float uUseShadows;
   uniform float uShadowTexel;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunCol;
+  uniform vec3 uFillCol;
+  uniform vec3 uSkyZenith;
+  uniform vec3 uSkyHorizon;
+  uniform vec3 uGroundEnv;
+  uniform float uDayFactor;
+  uniform float uLinearOut;
+  uniform float uExposure;
   uniform vec4 uPointPos[${MAX_POINT_LIGHTS}];
   uniform vec3 uPointCol[${MAX_POINT_LIGHTS}];
 
@@ -270,7 +355,7 @@ const LIT_FRAG = `
     if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99 || depth >= 0.99) {
       return 1.0;
     }
-    float bias = max(0.0028 * (1.0 - max(dot(N, L), 0.0)), 0.0012);
+    float bias = max(0.0026 * (1.0 - max(dot(N, L), 0.0)), 0.0011);
     float lit = 0.0;
     for (int x = -1; x <= 1; x++) {
       for (int y = -1; y <= 1; y++) {
@@ -278,7 +363,7 @@ const LIT_FRAG = `
         lit += (depth - bias <= sd) ? 1.0 : 0.0;
       }
     }
-    return mix(0.18, 1.0, lit / 9.0);
+    return mix(0.20, 1.0, lit / 9.0);
   }
 
   float puddleHash(vec2 p) {
@@ -303,15 +388,13 @@ const LIT_FRAG = `
     return a2 / max(0.001, 3.14159 * d * d);
   }
 
-  vec3 sampleSkyEnv(vec3 R, vec3 fogCol, float dayFactor) {
+  vec3 sampleIBL(vec3 R, float rough) {
     float skyFac = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 groundEnv = mix(vec3(0.07, 0.08, 0.11), vec3(0.24, 0.24, 0.23), dayFactor);
-    vec3 skyDome = mix(vec3(0.28, 0.36, 0.52), vec3(0.54, 0.72, 0.92), dayFactor);
-    vec3 baseEnv = mix(groundEnv, mix(fogCol * 1.05, skyDome, 0.58), skyFac);
-    vec3 sunDir = normalize(mix(vec3(-0.34, 0.14, -0.93), vec3(0.42, 0.84, 0.34), dayFactor));
-    float sunRef = max(dot(normalize(R), sunDir), 0.0);
-    baseEnv += mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.98, 0.92), dayFactor) * pow(sunRef, 16.0) * 0.62;
-    baseEnv += vec3(0.45, 0.68, 0.92) * pow(max(dot(normalize(R), normalize(vec3(0.5, 0.25, -0.7))), 0.0), 8.0) * 0.18;
+    vec3 skyCol = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.75, max(0.0, R.y)));
+    vec3 baseEnv = mix(uGroundEnv, mix(uFogColor * 0.9, skyCol, 1.0 - rough * 0.55), skyFac);
+    float sunRef = max(dot(normalize(R), normalize(uSunDir)), 0.0);
+    float specPow = mix(42.0, 4.0, rough);
+    baseEnv += uSunCol * pow(sunRef, specPow) * mix(0.85, 0.14, rough);
     return baseEnv;
   }
 
@@ -320,82 +403,95 @@ const LIT_FRAG = `
   }
 
   void main() {
-    vec3 N = normalize(vNorm);
+    vec3 baseN = normalize(vNorm);
+    vec3 N = baseN;
     vec3 V = normalize(uEyePos - vWorldPos);
     vec2 uv = vUv * max(0.01, uTexTile) + uTexScroll;
-    float dayFactor = smoothstep(0.28, 0.72, dot(uFogColor, vec3(0.3, 0.59, 0.11)));
 
-    float rough = clamp(uRoughness, 0.035, 0.96);
+    float rough = clamp(uRoughness, 0.035, 0.97);
+    float metal = clamp(uMetallic, 0.0, 1.0);
+    float texAo = 1.0;
 
-    vec3 albedo = uColor;
+    vec3 albedo = pow(max(uColor, vec3(0.0)), vec3(2.2));
     float effAlpha = uAlpha;
+
     if (uUseTex > 0.5) {
       vec4 texel = texture2D(uTex, uv);
-      vec3 texSample = texel.rgb;
-      albedo *= texSample;
+      vec3 texLin = pow(max(texel.rgb, vec3(0.0)), vec3(2.2));
+      albedo *= texLin;
       effAlpha *= texel.a;
       if (effAlpha < 0.015) discard;
 
-      // Full 3D orthonormal tangent-space micro-bump detail across all vertical & angled surfaces
-      float hC = dot(texSample, vec3(0.3, 0.59, 0.11));
-      float hX = dot(texture2D(uTex, uv + vec2(0.004, 0.0)).rgb, vec3(0.3, 0.59, 0.11));
-      float hY = dot(texture2D(uTex, uv + vec2(0.0, 0.004)).rgb, vec3(0.3, 0.59, 0.11));
-      vec3 upRef = abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
-      vec3 T = normalize(cross(upRef, N));
-      vec3 B = cross(N, T);
-      float bumpAmt = (1.0 - rough * 0.45) * 0.62;
-      N = normalize(N + (T * (hC - hX) + B * (hC - hY)) * 2.2 * bumpAmt);
+      vec3 upRef = abs(baseN.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+      vec3 T = normalize(cross(upRef, baseN));
+      vec3 B = cross(baseN, T);
 
-      // Subtle damp sheen breakup on road surfaces (toned down cleanly in daylight)
-      if (vNorm.y > 0.88 && rough < 0.42) {
+      if (uUsePbrMaps > 0.5) {
+        vec3 mapN = texture2D(uNormMap, uv).xyz * 2.0 - 1.0;
+        mapN.xy *= uNormalScale;
+        N = normalize(T * mapN.x + B * mapN.y + baseN * max(0.25, mapN.z));
+
+        vec3 orm = texture2D(uOrmMap, uv).rgb;
+        texAo = mix(1.0, orm.r, 0.85);
+        rough = clamp(mix(orm.g, rough, 0.45), 0.04, 0.97);
+        metal = clamp(mix(orm.b, metal, 0.65), 0.0, 1.0);
+      } else {
+        float hC = dot(texel.rgb, vec3(0.3, 0.59, 0.11));
+        float hX = dot(texture2D(uTex, uv + vec2(0.004, 0.0)).rgb, vec3(0.3, 0.59, 0.11));
+        float hY = dot(texture2D(uTex, uv + vec2(0.0, 0.004)).rgb, vec3(0.3, 0.59, 0.11));
+        float bumpAmt = (1.0 - rough * 0.45) * 0.62;
+        N = normalize(baseN + (T * (hC - hX) + B * (hC - hY)) * 2.2 * bumpAmt);
+      }
+
+      if (baseN.y > 0.88 && rough < 0.48) {
         float pn = puddleNoise(vWorldPos.xz * 0.28 + uTexScroll * 6.0);
-        float wetPuddle = smoothstep(0.52, 0.78, pn) * (1.0 - dayFactor * 0.65);
-        rough = mix(rough + 0.08, 0.06, wetPuddle);
-        albedo *= mix(1.0, 0.80, wetPuddle);
+        float wetPuddle = smoothstep(0.48, 0.78, pn) * (1.15 - uDayFactor * 0.55);
+        rough = mix(rough + 0.06, 0.055, clamp(wetPuddle, 0.0, 1.0));
+        albedo *= mix(1.0, 0.74, clamp(wetPuddle, 0.0, 1.0));
       }
     }
 
-    // Key sun direction matches shadow ortho camera + cool sky fill bounce
-    vec3 L1 = normalize(vec3(0.42, 0.84, 0.34));
-    vec3 L2 = normalize(vec3(-0.62, 0.38, -0.55));
+    vec3 L1 = normalize(uSunDir);
+    vec3 L2 = normalize(vec3(-uSunDir.x * 0.9, 0.42, -uSunDir.z * 0.9));
     float diff1 = max(dot(N, L1), 0.0);
     float diff2 = max(dot(N, L2), 0.0);
     float shadow = calcShadow(N, L1);
 
-    float ndotv = max(dot(N, V), 0.0);
+    float ndotv = max(dot(N, V), 0.001);
     float fresnel = pow(1.0 - ndotv, 4.5);
-    vec3 F0 = mix(vec3(0.045), albedo, uMetallic);
-    vec3 specTint = mix(F0, vec3(1.0), fresnel * 0.72);
+    vec3 F0 = mix(vec3(0.042), albedo, metal);
+    vec3 specTint = mix(F0, vec3(1.0), fresnel * 0.78);
 
-    // Cook-Torrance GGX specular on key light
     vec3 H1 = normalize(L1 + V);
-    float spec1 = ggxNdf(max(dot(N, H1), 0.0), rough) * 0.32;
+    float spec1 = ggxNdf(max(dot(N, H1), 0.0), rough) * 0.36;
 
-    // Sky/IBL reflection
+    // Clearcoat lobe for car paint, marble, glass & wet finishes
+    float ccSpec = 0.0;
+    if (uClearcoat > 0.02) {
+      ccSpec = ggxNdf(max(dot(baseN, H1), 0.0), 0.065) * 0.34 * uClearcoat;
+    }
+
     vec3 R = reflect(-V, N);
-    vec3 envCol = sampleSkyEnv(R, uFogColor, dayFactor);
-    float envStrength = (1.0 - rough) * (0.34 + uMetallic * 0.55) * (0.3 + fresnel * 0.7);
+    vec3 envCol = sampleIBL(R, rough);
+    float envStrength = (1.0 - rough * 0.85) * (0.28 + metal * 0.62 + uClearcoat * 0.32) * (0.26 + fresnel * 0.74);
 
-    // Hemisphere ambient with natural ground-contact AO
     float hemi = 0.5 + 0.5 * N.y;
-    float groundAo = vNorm.y > 0.9 ? 1.0 : mix(0.66, 1.0, smoothstep(0.0, 0.42, max(0.0, vWorldPos.y)));
-    vec3 ambBot = mix(vec3(0.08, 0.09, 0.13), vec3(0.24, 0.25, 0.27), dayFactor);
-    vec3 ambTop = mix(vec3(0.26, 0.29, 0.36), vec3(0.46, 0.52, 0.62), dayFactor);
-    vec3 ambient = mix(ambBot, ambTop, hemi) * groundAo;
+    float groundAo = baseN.y > 0.9 ? 1.0 : mix(0.62, 1.0, smoothstep(0.0, 0.48, max(0.0, vWorldPos.y)));
+    float combinedAo = groundAo * texAo;
+    vec3 ambBot = mix(vec3(0.05, 0.06, 0.09), vec3(0.18, 0.19, 0.21), uDayFactor);
+    vec3 ambTop = mix(vec3(0.16, 0.20, 0.28), vec3(0.36, 0.43, 0.54), uDayFactor);
+    vec3 ambient = mix(ambBot, ambTop, hemi) * combinedAo;
 
-    vec3 sunCol = mix(vec3(1.10, 0.96, 0.84) * 0.96, vec3(1.18, 1.14, 1.06) * 1.22, dayFactor);
-    vec3 fillCol = mix(vec3(0.45, 0.62, 0.88) * 0.36, vec3(0.62, 0.76, 0.94) * 0.42, dayFactor);
-
-    vec3 diffWeight = albedo * (1.0 - uMetallic * 0.62);
+    vec3 diffWeight = albedo * (1.0 - metal * 0.82);
     vec3 lit = diffWeight * (
       ambient +
-      diff1 * sunCol * shadow +
-      diff2 * fillCol
+      diff1 * uSunCol * shadow +
+      diff2 * uFillCol
     );
-    lit += specTint * spec1 * sunCol * shadow;
-    lit += envCol * envStrength * mix(vec3(1.0), albedo, uMetallic);
+    lit += specTint * spec1 * uSunCol * shadow;
+    lit += vec3(0.95, 0.97, 1.0) * ccSpec * uSunCol * shadow * (0.2 + fresnel * 0.8);
+    lit += envCol * envStrength * mix(vec3(1.0), albedo, metal) * combinedAo;
 
-    // Dynamic point lights
     for (int i = 0; i < ${MAX_POINT_LIGHTS}; i++) {
       vec4 lp = uPointPos[i];
       if (lp.w > 0.0) {
@@ -407,25 +503,28 @@ const LIT_FRAG = `
           vec3 pL = toL * inversesqrt(max(0.0001, d2));
           float pDiff = max(dot(N, pL), 0.0);
           vec3 pH = normalize(pL + V);
-          float pSpec = ggxNdf(max(dot(N, pH), 0.0), max(0.12, rough)) * 0.28;
+          float pSpec = ggxNdf(max(dot(N, pH), 0.0), max(0.10, rough)) * 0.30;
           lit += (diffWeight * pDiff + specTint * pSpec) * uPointCol[i] * atten;
         }
       }
     }
 
-    // Subtle rim silhouette separation (much gentler in daylight to prevent plastic glow)
-    vec3 rimCol = mix(vec3(0.95, 0.72, 0.55), vec3(0.55, 0.72, 0.95), clamp(N.x * 0.5 + 0.5, 0.0, 1.0));
-    lit += rimCol * pow(1.0 - ndotv, 4.0) * (0.06 + (1.0 - rough) * 0.09) * (1.0 - dayFactor * 0.78);
-    lit += uEmissive;
+    lit += pow(max(uEmissive, vec3(0.0)), vec3(1.8));
 
-    // Distance atmospheric fog
+    // Distance + subtle height fog
     float dist = length(uEyePos - vWorldPos);
-    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.5));
-    vec3 finalCol = mix(lit, uFogColor, clamp(fog, 0.0, 0.92));
+    float hFactor = exp(-max(0.0, vWorldPos.y) * 0.045);
+    float fog = 1.0 - exp(-pow(dist * uFogDensity * mix(0.75, 1.15, hFactor), 1.45));
+    vec3 fogLin = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
+    vec3 finalCol = mix(lit, fogLin, clamp(fog, 0.0, 0.92));
 
-    // ACES filmic tone mapping
-    finalCol = acesFilm(finalCol);
-    gl_FragColor = vec4(finalCol, effAlpha);
+    if (uLinearOut > 0.5) {
+      gl_FragColor = vec4(finalCol * uExposure, effAlpha);
+    } else {
+      vec3 mapped = acesFilm(finalCol * uExposure);
+      mapped = pow(mapped, vec3(1.0 / 2.2));
+      gl_FragColor = vec4(mapped, effAlpha);
+    }
   }
 `;
 
@@ -458,11 +557,129 @@ const GLOW_FRAG = `
     vec2 d = vUv - vec2(0.5);
     float r2 = dot(d, d) * 4.0;
     float halo = exp(-r2 * 3.4) * 0.65;
-    float core = exp(-r2 * 14.0) * 0.9;
+    float core = exp(-r2 * 14.0) * 0.95;
     float mask = clamp(1.0 - r2, 0.0, 1.0);
     float alpha = (halo + core) * mask * uAlpha;
     vec3 col = mix(uColor, vec3(1.0), core * 0.45) * (halo + core) * mask;
     gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const POST_VERT = `
+  attribute vec2 aQuad;
+  varying vec2 vUv;
+  void main() {
+    vUv = aQuad * 0.5 + 0.5;
+    gl_Position = vec4(aQuad, 0.0, 1.0);
+  }
+`;
+
+const BLOOM_FRAG = `
+  precision mediump float;
+  varying vec2 vUv;
+  uniform sampler2D uSrc;
+  uniform vec2 uTexel;
+  uniform float uThreshold;
+
+  void main() {
+    vec3 s0 = texture2D(uSrc, vUv + vec2(-uTexel.x, -uTexel.y)).rgb;
+    vec3 s1 = texture2D(uSrc, vUv + vec2( uTexel.x, -uTexel.y)).rgb;
+    vec3 s2 = texture2D(uSrc, vUv + vec2(-uTexel.x,  uTexel.y)).rgb;
+    vec3 s3 = texture2D(uSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb;
+    vec3 c = (s0 + s1 + s2 + s3) * 0.25;
+    if (uThreshold > 0.0) {
+      float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float w = smoothstep(uThreshold, uThreshold + 0.45, lum);
+      c *= w;
+    }
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
+const POST_FRAG = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform sampler2D uScene;
+  uniform sampler2D uBloom;
+  uniform vec2 uTexel;
+  uniform float uBloomStrength;
+  uniform float uFxaaOn;
+  uniform float uDofAmount;
+  uniform float uGrainAmount;
+  uniform float uDamageFx;
+  uniform float uTime;
+
+  vec3 acesFilm(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  }
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  void main() {
+    vec2 centered = vUv - vec2(0.5);
+    float rad2 = dot(centered, centered);
+
+    // Damage chromatic aberration + subtle edge split
+    vec3 col;
+    if (uDamageFx > 0.01) {
+      vec2 caOff = centered * (0.0085 * uDamageFx);
+      col.r = texture2D(uScene, vUv + caOff).r;
+      col.g = texture2D(uScene, vUv).g;
+      col.b = texture2D(uScene, vUv - caOff).b;
+    } else {
+      col = texture2D(uScene, vUv).rgb;
+    }
+
+    // Fast luminance-guided FXAA smoothing
+    if (uFxaaOn > 0.5) {
+      vec3 cN = texture2D(uScene, vUv + vec2(0.0, uTexel.y)).rgb;
+      vec3 cS = texture2D(uScene, vUv - vec2(0.0, uTexel.y)).rgb;
+      vec3 cE = texture2D(uScene, vUv + vec2(uTexel.x, 0.0)).rgb;
+      vec3 cW = texture2D(uScene, vUv - vec2(uTexel.x, 0.0)).rgb;
+      float lC = dot(col, vec3(0.299, 0.587, 0.114));
+      float lMin = min(lC, min(min(dot(cN, vec3(0.299, 0.587, 0.114)), dot(cS, vec3(0.299, 0.587, 0.114))),
+                               min(dot(cE, vec3(0.299, 0.587, 0.114)), dot(cW, vec3(0.299, 0.587, 0.114)))));
+      float lMax = max(lC, max(max(dot(cN, vec3(0.299, 0.587, 0.114)), dot(cS, vec3(0.299, 0.587, 0.114))),
+                               max(dot(cE, vec3(0.299, 0.587, 0.114)), dot(cW, vec3(0.299, 0.587, 0.114)))));
+      float edge = clamp((lMax - lMin) * 2.4, 0.0, 0.55);
+      col = mix(col, (cN + cS + cE + cW) * 0.25, edge * 0.55);
+    }
+
+    // Cinematic peripheral DoF during cutscenes / ADS zoom
+    if (uDofAmount > 0.02) {
+      float blurMask = smoothstep(0.04, 0.34, rad2) * uDofAmount;
+      vec2 d = uTexel * (2.6 * blurMask);
+      vec3 dofCol = (
+        texture2D(uScene, vUv + vec2( d.x,  d.y)).rgb +
+        texture2D(uScene, vUv + vec2(-d.x,  d.y)).rgb +
+        texture2D(uScene, vUv + vec2( d.x, -d.y)).rgb +
+        texture2D(uScene, vUv + vec2(-d.x, -d.y)).rgb
+      ) * 0.25;
+      col = mix(col, dofCol, clamp(blurMask * 0.85, 0.0, 0.85));
+    }
+
+    // Bloom additive contribution
+    if (uBloomStrength > 0.001) {
+      col += texture2D(uBloom, vUv).rgb * uBloomStrength;
+    }
+
+    // Filmic ACES & sRGB Gamma
+    col = acesFilm(col);
+    col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+
+    // Vignette + optional film grain
+    float vig = 1.0 - smoothstep(0.18, 0.72, rad2) * (0.28 + uDamageFx * 0.26);
+    col *= vig;
+    if (uGrainAmount > 0.001) {
+      float g = (hash12(vUv * 512.0 + fract(uTime * 17.3) * 100.0) - 0.5) * uGrainAmount;
+      col += vec3(g);
+    }
+
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }
 `;
 
@@ -496,7 +713,7 @@ function createProgram(gl, vsSrc, fsSrc) {
 }
 
 export class HeistWebGLRenderer {
-  constructor(canvas, { onContextLost, onContextRestored } = {}) {
+  constructor(canvas, { onContextLost, onContextRestored, qualityMode = 'auto', onQualityChange = null } = {}) {
     this.canvas = canvas;
     this.onContextLost = onContextLost;
     this.onContextRestored = onContextRestored;
@@ -504,6 +721,8 @@ export class HeistWebGLRenderer {
     this.disposed = false;
     this.contextLost = false;
     this.softwareRenderer = false;
+    this.anisoExt = null;
+    this.maxAniso = 1;
 
     this.buffers = [];
     this.textures = [];
@@ -511,16 +730,41 @@ export class HeistWebGLRenderer {
     this.framebuffers = [];
     this.renderbuffers = [];
     this.meshes = {};
+    this.skinnedMeshes = {};
     this.texMap = {};
+    this.pbrMap = {}; // texKey -> { albedo, normal, orm }
 
     this.renderScale = 1.0;
     this.reducedEffects = false;
     this.shadowsEnabled = true;
+    this.shadowRes = 1024;
     this.shadowActiveThisFrame = false;
+    this.postActiveThisFrame = false;
     this.width = 360;
     this.height = 480;
+    this.cssWidth = 360;
+    this.cssHeight = 480;
     this.aspect = 360 / 480;
     this.timeSec = 0;
+
+    // Post-processing state
+    this.dofAmount = 0;
+    this.damageFx = 0;
+    this.grainAmount = 0.022;
+
+    // Lighting preset & IBL parameters
+    this.lighting = { ...LIGHTING_PRESETS.rooftop_dusk };
+    this.fogColor = [0.72, 0.80, 0.88];
+    this.fogDensity = 0.012;
+
+    // Quality tier controller
+    this.quality = new QualityController({
+      mode: qualityMode,
+      onTierChange: (tier, cfg) => {
+        this._applyQualityConfig(cfg);
+        if (onQualityChange) onQualityChange(tier, cfg);
+      },
+    });
 
     // Pre-allocated scratch matrices & uniforms (zero per-frame heap allocations)
     this.projMat = mat4Create();
@@ -533,12 +777,14 @@ export class HeistWebGLRenderer {
     this.eyeScratch = new Float32Array(3);
     this.colorScratch = [1, 1, 1];
     this.emissiveScratch = [0, 0, 0];
-    this.fogColor = [0.09, 0.05, 0.19];
-    this.fogDensity = 0.019;
     this.camRight = [1, 0, 0];
     this.camUp = [0, 1, 0];
     this.camFwd = [0, 0, -1];
-    this.tanHalfFov = Math.tan(52 * Math.PI / 360);
+    this.tanHalfFov = Math.tan((52 * Math.PI) / 360);
+    this.skinBonesScratch = new Float32Array(MAX_SKIN_BONES * 16);
+
+    // Frustum planes (6 planes * 4 floats = 24 floats, zero alloc)
+    this.frustumPlanes = new Float32Array(24);
 
     // Dynamic point lights scratch arrays
     this.pointLightCount = 0;
@@ -561,6 +807,51 @@ export class HeistWebGLRenderer {
     canvas.addEventListener('webglcontextrestored', this._onRestored);
 
     this.supported = this._initContext();
+    if (this.supported) {
+      this.quality.setMode(qualityMode, { reducedEffects: this.reducedEffects, softwareRenderer: this.softwareRenderer });
+      this._applyQualityConfig(this.quality.getConfig());
+    }
+  }
+
+  setQualityMode(mode, reducedEffects = this.reducedEffects) {
+    this.reducedEffects = Boolean(reducedEffects);
+    this.quality.setMode(mode, { reducedEffects: this.reducedEffects, softwareRenderer: this.softwareRenderer });
+    this._applyQualityConfig(this.quality.getConfig());
+  }
+
+  recordFrameTime(ms) {
+    return this.quality.recordFrame(ms);
+  }
+
+  getQualityConfig() {
+    return this.quality.getConfig();
+  }
+
+  _applyQualityConfig(cfg) {
+    this.renderScale = cfg.renderScale;
+    this.shadowsEnabled = cfg.shadows && !this.reducedEffects && !this.softwareRenderer;
+    const prevShadow = this.shadowRes;
+    this.shadowRes = cfg.shadowRes || 1024;
+    if (this.gl && prevShadow !== this.shadowRes && this.shadowRes > 0) {
+      this._resizeShadowTarget(this.shadowRes);
+    }
+    this.grainAmount = cfg.grainEnabled ? 0.024 : 0.0;
+    if (this.gl && this.cssWidth > 0 && this.cssHeight > 0) {
+      this.resize(this.cssWidth, this.cssHeight);
+    }
+  }
+
+  setLightingPreset(presetId) {
+    const p = LIGHTING_PRESETS[presetId];
+    if (!p) return;
+    this.lighting = p;
+    hexToRgbNorm(p.fogHex, this.fogColor);
+    this.fogDensity = p.fogDensity;
+  }
+
+  setPostEffects({ dof = 0, damage = 0 } = {}) {
+    this.dofAmount = Math.max(0, Math.min(1, dof));
+    this.damageFx = Math.max(0, Math.min(1, damage));
   }
 
   _initContext() {
@@ -573,9 +864,10 @@ export class HeistWebGLRenderer {
     };
     let gl = null;
     try {
-      gl = this.canvas.getContext('webgl2', opts) ||
-           this.canvas.getContext('webgl', opts) ||
-           this.canvas.getContext('experimental-webgl', opts);
+      gl =
+        this.canvas.getContext('webgl2', opts) ||
+        this.canvas.getContext('webgl', opts) ||
+        this.canvas.getContext('experimental-webgl', opts);
     } catch {
       gl = null;
     }
@@ -583,6 +875,13 @@ export class HeistWebGLRenderer {
     this.gl = gl;
 
     try {
+      this.anisoExt =
+        gl.getExtension('EXT_texture_filter_anisotropic') ||
+        gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
+        gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+      if (this.anisoExt) {
+        this.maxAniso = gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+      }
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       if (dbg) {
         const name = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '').toLowerCase();
@@ -597,6 +896,52 @@ export class HeistWebGLRenderer {
     return this._initResources();
   }
 
+  _getLitLocations(prog) {
+    const gl = this.gl;
+    return {
+      aPos: gl.getAttribLocation(prog, 'aPos'),
+      aNorm: gl.getAttribLocation(prog, 'aNorm'),
+      aUv: gl.getAttribLocation(prog, 'aUv'),
+      aBone: gl.getAttribLocation(prog, 'aBone'),
+      aWeight: gl.getAttribLocation(prog, 'aWeight'),
+      uModel: gl.getUniformLocation(prog, 'uModel'),
+      uVP: gl.getUniformLocation(prog, 'uVP'),
+      uLightVP: gl.getUniformLocation(prog, 'uLightVP'),
+      uBones: gl.getUniformLocation(prog, 'uBones[0]'),
+      uTex: gl.getUniformLocation(prog, 'uTex'),
+      uShadowMap: gl.getUniformLocation(prog, 'uShadowMap'),
+      uNormMap: gl.getUniformLocation(prog, 'uNormMap'),
+      uOrmMap: gl.getUniformLocation(prog, 'uOrmMap'),
+      uUseTex: gl.getUniformLocation(prog, 'uUseTex'),
+      uUsePbrMaps: gl.getUniformLocation(prog, 'uUsePbrMaps'),
+      uTexScroll: gl.getUniformLocation(prog, 'uTexScroll'),
+      uTexTile: gl.getUniformLocation(prog, 'uTexTile'),
+      uColor: gl.getUniformLocation(prog, 'uColor'),
+      uEmissive: gl.getUniformLocation(prog, 'uEmissive'),
+      uAlpha: gl.getUniformLocation(prog, 'uAlpha'),
+      uEyePos: gl.getUniformLocation(prog, 'uEyePos'),
+      uFogColor: gl.getUniformLocation(prog, 'uFogColor'),
+      uFogDensity: gl.getUniformLocation(prog, 'uFogDensity'),
+      uRoughness: gl.getUniformLocation(prog, 'uRoughness'),
+      uMetallic: gl.getUniformLocation(prog, 'uMetallic'),
+      uClearcoat: gl.getUniformLocation(prog, 'uClearcoat'),
+      uNormalScale: gl.getUniformLocation(prog, 'uNormalScale'),
+      uUseShadows: gl.getUniformLocation(prog, 'uUseShadows'),
+      uShadowTexel: gl.getUniformLocation(prog, 'uShadowTexel'),
+      uSunDir: gl.getUniformLocation(prog, 'uSunDir'),
+      uSunCol: gl.getUniformLocation(prog, 'uSunCol'),
+      uFillCol: gl.getUniformLocation(prog, 'uFillCol'),
+      uSkyZenith: gl.getUniformLocation(prog, 'uSkyZenith'),
+      uSkyHorizon: gl.getUniformLocation(prog, 'uSkyHorizon'),
+      uGroundEnv: gl.getUniformLocation(prog, 'uGroundEnv'),
+      uDayFactor: gl.getUniformLocation(prog, 'uDayFactor'),
+      uLinearOut: gl.getUniformLocation(prog, 'uLinearOut'),
+      uExposure: gl.getUniformLocation(prog, 'uExposure'),
+      uPointPos: gl.getUniformLocation(prog, 'uPointPos[0]'),
+      uPointCol: gl.getUniformLocation(prog, 'uPointCol[0]'),
+    };
+  }
+
   _initResources() {
     const gl = this.gl;
     if (!gl) return false;
@@ -606,8 +951,19 @@ export class HeistWebGLRenderer {
       this.skyProg = createProgram(gl, SKY_VERT, SKY_FRAG);
       this.shadowProg = createProgram(gl, SHADOW_VERT, SHADOW_FRAG);
       this.litProg = createProgram(gl, LIT_VERT, LIT_FRAG);
+      this.skinProg = createProgram(gl, SKIN_VERT, LIT_FRAG);
       this.glowProg = createProgram(gl, GLOW_VERT, GLOW_FRAG);
-      this.programs.push(this.skyProg, this.shadowProg, this.litProg, this.glowProg);
+      this.bloomProg = createProgram(gl, POST_VERT, BLOOM_FRAG);
+      this.postProg = createProgram(gl, POST_VERT, POST_FRAG);
+      this.programs.push(
+        this.skyProg,
+        this.shadowProg,
+        this.litProg,
+        this.skinProg,
+        this.glowProg,
+        this.bloomProg,
+        this.postProg
+      );
 
       this.skyLoc = {
         aQuad: gl.getAttribLocation(this.skyProg, 'aQuad'),
@@ -617,7 +973,13 @@ export class HeistWebGLRenderer {
         uAspect: gl.getUniformLocation(this.skyProg, 'uAspect'),
         uTanHalfFov: gl.getUniformLocation(this.skyProg, 'uTanHalfFov'),
         uFogColor: gl.getUniformLocation(this.skyProg, 'uFogColor'),
+        uSkyZenith: gl.getUniformLocation(this.skyProg, 'uSkyZenith'),
+        uSkyMid: gl.getUniformLocation(this.skyProg, 'uSkyMid'),
+        uSkyHorizon: gl.getUniformLocation(this.skyProg, 'uSkyHorizon'),
+        uSunDir: gl.getUniformLocation(this.skyProg, 'uSunDir'),
+        uDayFactor: gl.getUniformLocation(this.skyProg, 'uDayFactor'),
         uTime: gl.getUniformLocation(this.skyProg, 'uTime'),
+        uLinearOut: gl.getUniformLocation(this.skyProg, 'uLinearOut'),
       };
 
       this.shadowLoc = {
@@ -626,31 +988,8 @@ export class HeistWebGLRenderer {
         uLightVP: gl.getUniformLocation(this.shadowProg, 'uLightVP'),
       };
 
-      this.litLoc = {
-        aPos: gl.getAttribLocation(this.litProg, 'aPos'),
-        aNorm: gl.getAttribLocation(this.litProg, 'aNorm'),
-        aUv: gl.getAttribLocation(this.litProg, 'aUv'),
-        uModel: gl.getUniformLocation(this.litProg, 'uModel'),
-        uVP: gl.getUniformLocation(this.litProg, 'uVP'),
-        uLightVP: gl.getUniformLocation(this.litProg, 'uLightVP'),
-        uTex: gl.getUniformLocation(this.litProg, 'uTex'),
-        uShadowMap: gl.getUniformLocation(this.litProg, 'uShadowMap'),
-        uUseTex: gl.getUniformLocation(this.litProg, 'uUseTex'),
-        uTexScroll: gl.getUniformLocation(this.litProg, 'uTexScroll'),
-        uTexTile: gl.getUniformLocation(this.litProg, 'uTexTile'),
-        uColor: gl.getUniformLocation(this.litProg, 'uColor'),
-        uEmissive: gl.getUniformLocation(this.litProg, 'uEmissive'),
-        uAlpha: gl.getUniformLocation(this.litProg, 'uAlpha'),
-        uEyePos: gl.getUniformLocation(this.litProg, 'uEyePos'),
-        uFogColor: gl.getUniformLocation(this.litProg, 'uFogColor'),
-        uFogDensity: gl.getUniformLocation(this.litProg, 'uFogDensity'),
-        uRoughness: gl.getUniformLocation(this.litProg, 'uRoughness'),
-        uMetallic: gl.getUniformLocation(this.litProg, 'uMetallic'),
-        uUseShadows: gl.getUniformLocation(this.litProg, 'uUseShadows'),
-        uShadowTexel: gl.getUniformLocation(this.litProg, 'uShadowTexel'),
-        uPointPos: gl.getUniformLocation(this.litProg, 'uPointPos[0]'),
-        uPointCol: gl.getUniformLocation(this.litProg, 'uPointCol[0]'),
-      };
+      this.litLoc = this._getLitLocations(this.litProg);
+      this.skinLoc = this._getLitLocations(this.skinProg);
 
       this.glowLoc = {
         aPos: gl.getAttribLocation(this.glowProg, 'aPos'),
@@ -664,14 +1003,32 @@ export class HeistWebGLRenderer {
         uAlpha: gl.getUniformLocation(this.glowProg, 'uAlpha'),
       };
 
-      // Sky quad
+      this.bloomLoc = {
+        aQuad: gl.getAttribLocation(this.bloomProg, 'aQuad'),
+        uSrc: gl.getUniformLocation(this.bloomProg, 'uSrc'),
+        uTexel: gl.getUniformLocation(this.bloomProg, 'uTexel'),
+        uThreshold: gl.getUniformLocation(this.bloomProg, 'uThreshold'),
+      };
+
+      this.postLoc = {
+        aQuad: gl.getAttribLocation(this.postProg, 'aQuad'),
+        uScene: gl.getUniformLocation(this.postProg, 'uScene'),
+        uBloom: gl.getUniformLocation(this.postProg, 'uBloom'),
+        uTexel: gl.getUniformLocation(this.postProg, 'uTexel'),
+        uBloomStrength: gl.getUniformLocation(this.postProg, 'uBloomStrength'),
+        uFxaaOn: gl.getUniformLocation(this.postProg, 'uFxaaOn'),
+        uDofAmount: gl.getUniformLocation(this.postProg, 'uDofAmount'),
+        uGrainAmount: gl.getUniformLocation(this.postProg, 'uGrainAmount'),
+        uDamageFx: gl.getUniformLocation(this.postProg, 'uDamageFx'),
+        uTime: gl.getUniformLocation(this.postProg, 'uTime'),
+      };
+
       const skyQuadBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, skyQuadBuf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
       this.buffers.push(skyQuadBuf);
       this.skyQuadBuf = skyQuadBuf;
 
-      // Dynamic vision fan buffer (26 tris * 3 verts * 8 floats)
       this.dynFanBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dynFanBuf);
       gl.bufferData(gl.ARRAY_BUFFER, 26 * 3 * 8 * 4, gl.DYNAMIC_DRAW);
@@ -680,11 +1037,11 @@ export class HeistWebGLRenderer {
       this.meshes = {
         box: this._uploadMesh(buildBoxGeometry(1, 1, 1)),
         wedge: this._uploadMesh(buildWedgeGeometry(1, 1, 1)),
-        cyl: this._uploadMesh(buildCylinderGeometry(0.5, 0.5, 1, 14)),
-        cone: this._uploadMesh(buildCylinderGeometry(0.06, 0.5, 1, 12)),
+        cyl: this._uploadMesh(buildCylinderGeometry(0.5, 0.5, 1, 16)),
+        cone: this._uploadMesh(buildCylinderGeometry(0.06, 0.5, 1, 14)),
         sphere: this._uploadMesh(buildOctaSphereGeometry(0.5)),
         limb: this._uploadMesh(buildTaperedLimbGeometry(0.54, 0.38, 14)),
-        torus: this._uploadMesh(buildTorusGeometry(0.36, 0.14, 16, 8)),
+        torus: this._uploadMesh(buildTorusGeometry(0.36, 0.14, 18, 10)),
         floor: this._uploadMesh(buildPlaneGeometry(1, 1, 12)),
         quad: this._uploadMesh(buildPlaneGeometry(1, 1, 1)),
         visionCone: this._uploadMesh(buildConeWedgeGeometry(0.46, 1, 16)),
@@ -702,42 +1059,82 @@ export class HeistWebGLRenderer {
         jersey: this._uploadMesh(buildJerseyBarrierGeometry()),
       };
 
-      // Procedural PBR-ready textures
-      this.texMap = {
-        floor: this._uploadTexture(createFloorCanvasTexture('#ff4d8d', '#00e5c3'), true),
-        asphalt: this._uploadTexture(createAsphaltRoadTexture(), true),
-        metal: this._uploadTexture(createMetalCanvasTexture('#00e5c3'), true),
-        concrete: this._uploadTexture(createConcreteCoverTexture(), true),
-        barrel: this._uploadTexture(createHazardBarrelTexture(), true),
-        facade: this._uploadTexture(createFacadeTexture('#ff4d8d', '#00e5c3'), true),
-        water: this._uploadTexture(createWaterTexture(), true),
-        wood: this._uploadTexture(createWoodTexture(), true),
-        marble: this._uploadTexture(createMarbleTexture(), true),
-        kevlar: this._uploadTexture(createKevlarTexture(), true),
-        cobble: this._uploadTexture(createCobblestoneTexture(), true),
-        brick: this._uploadTexture(createBrickFacadeTexture(), true),
-        plaster: this._uploadTexture(createPlasterFacadeTexture(), true),
-        policeLivery: this._uploadTexture(createPoliceLiveryTexture(), false),
-        uniform: this._uploadTexture(createUniformTexture(), true),
-        pants: this._uploadTexture(createPantsTexture(), true),
-        skin: this._uploadTexture(createSkinTexture(), true),
-        gunmetal: this._uploadTexture(createGunmetalTexture(), true),
-        bark: this._uploadTexture(createTreeBarkTexture(), true),
-        foliage: this._uploadTexture(createFoliageTexture(), true),
-        face: this._uploadTexture(createFaceTexture(), false),
-        armSkin: this._uploadTexture(createArmSkinTexture(), true),
-        bloodDecal: this._uploadTexture(createBloodDecalTexture(), false),
-        bloodMist: this._uploadTexture(createBloodMistTexture(), false),
-        smokePuff: this._uploadTexture(createSmokePuffTexture(), false),
-        alloyWheel: this._uploadTexture(createAlloyWheelTexture(), false),
-        highwaySign: this._uploadTexture(createHighwaySignTexture(), false),
-        vaultWall: this._uploadTexture(createVaultWallTexture(), true),
+      // Base texture map + on-demand PBR Normal & ORM synthesis
+      this._albedoCreators = {
+        floor: () => createFloorCanvasTexture('#ff4d8d', '#00e5c3'),
+        asphalt: () => createAsphaltRoadTexture(),
+        asphalt_road: () => createAsphaltRoadTexture(),
+        asphalt_wet: () => createExtraProceduralAlbedo('asphalt_wet', 256),
+        metal: () => createMetalCanvasTexture('#00e5c3'),
+        steel_brushed: () => createMetalCanvasTexture('#00e5c3'),
+        steel_painted: () => createMetalCanvasTexture('#64748b'),
+        concrete: () => createConcreteCoverTexture(),
+        concrete_cast: () => createConcreteCoverTexture(),
+        concrete_chipped: () => createExtraProceduralAlbedo('concrete_chipped', 256),
+        limestone_trim: () => createConcreteCoverTexture(),
+        barrel: () => createHazardBarrelTexture(),
+        barrel_hazard: () => createHazardBarrelTexture(),
+        facade: () => createFacadeTexture('#ff4d8d', '#00e5c3'),
+        water: () => createWaterTexture(),
+        wood: () => createWoodTexture(),
+        wood_varnished: () => createWoodTexture(),
+        marble: () => createMarbleTexture(),
+        marble_polished: () => createMarbleTexture(),
+        kevlar: () => createKevlarTexture(),
+        polymer_gun: () => createKevlarTexture(),
+        rubber: () => createKevlarTexture(),
+        leather: () => createKevlarTexture(),
+        cobble: () => createCobblestoneTexture(),
+        cobblestone: () => createCobblestoneTexture(),
+        brick: () => createBrickFacadeTexture(),
+        brick_old: () => createBrickFacadeTexture(),
+        plaster: () => createPlasterFacadeTexture(),
+        plaster_worn: () => createPlasterFacadeTexture(),
+        policeLivery: () => createPoliceLiveryTexture(),
+        paint_police_bw: () => createPoliceLiveryTexture(),
+        paint_clearcoat: () => createExtraProceduralAlbedo('paint', 128),
+        uniform: () => createUniformTexture(),
+        fabric_uniform: () => createUniformTexture(),
+        pants: () => createPantsTexture(),
+        skin: () => createSkinTexture(),
+        skin_tone: () => createSkinTexture(),
+        gunmetal: () => createGunmetalTexture(),
+        brass_casing: () => createMetalCanvasTexture('#fbbf24'),
+        chrome_trim: () => createMetalCanvasTexture('#e2e8f0'),
+        gold_bullion: () => createExtraProceduralAlbedo('gold', 256),
+        cash_stack: () => createExtraProceduralAlbedo('cash', 256),
+        cardboard_crate: () => createWoodTexture(),
+        glass_clear: () => createExtraProceduralAlbedo('glass', 256),
+        glass_cracked: () => createExtraProceduralAlbedo('glass_cracked', 256),
+        bark: () => createTreeBarkTexture(),
+        bark_oak: () => createTreeBarkTexture(),
+        foliage: () => createFoliageTexture(),
+        foliage_leaf: () => createFoliageTexture(),
+        face: () => createFaceTexture(),
+        armSkin: () => createArmSkinTexture(),
+        bloodDecal: () => createBloodDecalTexture(),
+        blood_decal: () => createBloodDecalTexture(),
+        bloodMist: () => createBloodMistTexture(),
+        blood_mist: () => createBloodMistTexture(),
+        smokePuff: () => createSmokePuffTexture(),
+        smoke_puff: () => createSmokePuffTexture(),
+        bulletHole: () => createExtraProceduralAlbedo('bulletHole', 128),
+        bullet_hole: () => createExtraProceduralAlbedo('bulletHole', 128),
+        alloyWheel: () => createAlloyWheelTexture(),
+        highwaySign: () => createHighwaySignTexture(),
+        highway_sign: () => createHighwaySignTexture(),
+        vaultWall: () => createVaultWallTexture(),
       };
+
+      // Warm essential textures upfront; heavier stage textures lazily generated via ensureMaterial()
+      for (const baseKey of ['floor', 'metal', 'concrete', 'wood', 'kevlar', 'gunmetal', 'smokePuff', 'bloodDecal', 'bloodMist']) {
+        this.ensureMaterial(baseKey);
+      }
       this.floorTex = this.texMap.floor;
       this.metalTex = this.texMap.metal;
 
-      // Shadow map FBO (RGBA8 packed depth + DEPTH_COMPONENT16 renderbuffer)
-      this._initShadowTarget();
+      this._initShadowTarget(this.shadowRes);
+      this._initPostTargets(this.width, this.height);
       return true;
     } catch {
       this._releaseGpuObjects();
@@ -745,21 +1142,73 @@ export class HeistWebGLRenderer {
     }
   }
 
-  _initShadowTarget() {
+  /**
+   * Lazily synthesizes & uploads Albedo + Tangent Normal + Packed ORM textures for any named material/texture key.
+   */
+  ensureMaterial(key) {
+    if (!this.gl || !key) return null;
+    if (this.pbrMap[key]) return this.pbrMap[key];
+
+    const creator = this._albedoCreators[key];
+    if (!creator) return null;
+    const canvas = creator();
+    if (!canvas) return null;
+
+    const repeat = !['policeLivery', 'paint_police_bw', 'face', 'bloodDecal', 'blood_decal', 'bloodMist', 'blood_mist', 'smokePuff', 'smoke_puff', 'bulletHole', 'bullet_hole', 'alloyWheel', 'highwaySign', 'highway_sign'].includes(key);
+    const albedoTex = this._uploadTexture(canvas, repeat);
+    const matDef = resolveMaterialDef(key);
+    const maps = buildNormalAndOrmFromAlbedo(canvas, matDef);
+    const normalTex = maps?.normalCanvas ? this._uploadTexture(maps.normalCanvas, repeat) : null;
+    const ormTex = maps?.ormCanvas ? this._uploadTexture(maps.ormCanvas, repeat) : null;
+
+    const entry = { albedo: albedoTex, normal: normalTex, orm: ormTex, def: matDef };
+    this.texMap[key] = albedoTex;
+    this.pbrMap[key] = entry;
+    return entry;
+  }
+
+  /**
+   * Registers a custom procedural mesh (e.g. skinned humanoid, detailed weapons, multi-part vehicles).
+   */
+  registerMesh(key, floatData) {
+    if (!this.gl || this.meshes[key]) return;
+    this.meshes[key] = this._uploadMesh(floatData);
+  }
+
+  registerSkinnedMesh(key, floatData) {
+    if (!this.gl || this.skinnedMeshes[key]) return;
+    const buf = this.gl.createBuffer();
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buf);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, floatData, this.gl.STATIC_DRAW);
+    this.buffers.push(buf);
+    this.skinnedMeshes[key] = { buf, count: floatData.length / 12 };
+  }
+
+  _resizeShadowTarget(res) {
+    if (!this.gl) return;
     const gl = this.gl;
+    if (this.shadowFbo) { gl.deleteFramebuffer(this.shadowFbo); this.shadowFbo = null; }
+    if (this.shadowTex) { gl.deleteTexture(this.shadowTex); this.shadowTex = null; }
+    if (this.shadowRbo) { gl.deleteRenderbuffer(this.shadowRbo); this.shadowRbo = null; }
+    if (res > 0) this._initShadowTarget(res);
+  }
+
+  _initShadowTarget(res = 1024) {
+    const gl = this.gl;
+    if (!gl || res <= 0) return;
     try {
       const fbo = gl.createFramebuffer();
       const tex = gl.createTexture();
       const rbo = gl.createRenderbuffer();
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SHADOW_RES, SHADOW_RES, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, res, res, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
       gl.bindRenderbuffer(gl.RENDERBUFFER, rbo);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, SHADOW_RES, SHADOW_RES);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, res, res);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
@@ -772,11 +1221,8 @@ export class HeistWebGLRenderer {
         gl.deleteFramebuffer(fbo);
         gl.deleteTexture(tex);
         gl.deleteRenderbuffer(rbo);
-        this.shadowFbo = null;
-        this.shadowTex = null;
         return;
       }
-
       this.shadowFbo = fbo;
       this.shadowTex = tex;
       this.shadowRbo = rbo;
@@ -787,6 +1233,60 @@ export class HeistWebGLRenderer {
       this.shadowFbo = null;
       this.shadowTex = null;
     }
+  }
+
+  _createColorTarget(w, h, withDepth = false) {
+    const gl = this.gl;
+    const fbo = gl.createFramebuffer();
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    let rbo = null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (withDepth) {
+      rbo = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, rbo);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rbo);
+    }
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      if (rbo) gl.deleteRenderbuffer(rbo);
+      return null;
+    }
+    return { fbo, tex, rbo, w, h };
+  }
+
+  _disposeTarget(t) {
+    if (!t || !this.gl) return;
+    if (t.fbo) this.gl.deleteFramebuffer(t.fbo);
+    if (t.tex) this.gl.deleteTexture(t.tex);
+    if (t.rbo) this.gl.deleteRenderbuffer(t.rbo);
+  }
+
+  _initPostTargets(w, h) {
+    if (!this.gl) return;
+    this._disposeTarget(this.sceneTarget);
+    this._disposeTarget(this.bloomTargetA);
+    this._disposeTarget(this.bloomTargetB);
+    this.sceneTarget = null;
+    this.bloomTargetA = null;
+    this.bloomTargetB = null;
+
+    const bw = Math.max(80, Math.floor(w * 0.5));
+    const bh = Math.max(80, Math.floor(h * 0.5));
+    this.sceneTarget = this._createColorTarget(w, h, true);
+    this.bloomTargetA = this._createColorTarget(bw, bh, false);
+    this.bloomTargetB = this._createColorTarget(bw, bh, false);
   }
 
   _uploadMesh(floatData) {
@@ -813,6 +1313,10 @@ export class HeistWebGLRenderer {
     } else {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     }
+    if (this.anisoExt) {
+      const targetAniso = Math.min(this.maxAniso, this.quality?.getConfig()?.anisotropy || 4);
+      if (targetAniso > 1) gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, targetAniso);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
@@ -822,14 +1326,19 @@ export class HeistWebGLRenderer {
 
   resize(cssWidth, cssHeight) {
     if (!this.gl || this.disposed) return;
-    const baseDpr = this.softwareRenderer ? 1 : Math.min(2, window.devicePixelRatio || 1);
-    const scale = this.reducedEffects ? Math.min(0.8, this.renderScale) : this.renderScale;
+    this.cssWidth = cssWidth;
+    this.cssHeight = cssHeight;
+    const cfg = this.quality.getConfig();
+    const baseDpr = this.softwareRenderer ? 1 : Math.min(cfg.dprCap, window.devicePixelRatio || 1);
+    const scale = this.reducedEffects ? Math.min(0.75, cfg.renderScale) : cfg.renderScale;
     const dpr = Math.max(0.65, baseDpr * scale);
     const w = Math.max(160, Math.round(cssWidth * dpr));
     const h = Math.max(160, Math.round(cssHeight * dpr));
-    if (this.canvas.width !== w || this.canvas.height !== h) {
+    const changed = this.canvas.width !== w || this.canvas.height !== h;
+    if (changed) {
       this.canvas.width = w;
       this.canvas.height = h;
+      this._initPostTargets(w, h);
     }
     this.width = w;
     this.height = h;
@@ -840,6 +1349,13 @@ export class HeistWebGLRenderer {
   setAtmosphere(fogHex, fogDensity = 0.018) {
     hexToRgbNorm(fogHex, this.fogColor);
     this.fogDensity = fogDensity;
+    // Adjust daylight heuristic smoothly for custom fog calls
+    const lum = this.fogColor[0] * 0.3 + this.fogColor[1] * 0.59 + this.fogColor[2] * 0.11;
+    if (lum > 0.5 && this.lighting.dayFactor < 0.4) {
+      this.lighting = { ...LIGHTING_PRESETS.rooftop_dusk, fogHex, fogDensity };
+    } else if (lum < 0.25 && this.lighting.dayFactor > 0.5) {
+      this.lighting = { ...LIGHTING_PRESETS.vault_subterranean, fogHex, fogDensity };
+    }
   }
 
   clearPointLights() {
@@ -864,8 +1380,43 @@ export class HeistWebGLRenderer {
     this.pointColBuf[c + 2] = this.colorScratch[2] * intensity;
   }
 
+  _extractFrustumPlanes(m) {
+    const p = this.frustumPlanes;
+    // Left, Right, Bottom, Top, Near, Far
+    p[0] = m[3] + m[0]; p[1] = m[7] + m[4]; p[2] = m[11] + m[8];  p[3] = m[15] + m[12];
+    p[4] = m[3] - m[0]; p[5] = m[7] - m[4]; p[6] = m[11] - m[8];  p[7] = m[15] - m[12];
+    p[8] = m[3] + m[1]; p[9] = m[7] + m[5]; p[10] = m[11] + m[9]; p[11] = m[15] + m[13];
+    p[12] = m[3] - m[1]; p[13] = m[7] - m[5]; p[14] = m[11] - m[9]; p[15] = m[15] - m[13];
+    p[16] = m[3] + m[2]; p[17] = m[7] + m[6]; p[18] = m[11] + m[10]; p[19] = m[15] + m[14];
+    p[20] = m[3] - m[2]; p[21] = m[7] - m[6]; p[22] = m[11] - m[10]; p[23] = m[15] - m[14];
+    for (let i = 0; i < 6; i++) {
+      const o = i * 4;
+      const l = Math.hypot(p[o], p[o + 1], p[o + 2]) || 1;
+      p[o] /= l; p[o + 1] /= l; p[o + 2] /= l; p[o + 3] /= l;
+    }
+  }
+
+  isSphereVisible(x, y, z, radius = 1.5) {
+    const p = this.frustumPlanes;
+    for (let i = 0; i < 6; i++) {
+      const o = i * 4;
+      if (p[o] * x + p[o + 1] * y + p[o + 2] * z + p[o + 3] < -radius) return false;
+    }
+    return true;
+  }
+
+  getLodLevel(x, y, z) {
+    const dx = x - this.eyeScratch[0];
+    const dy = y - this.eyeScratch[1];
+    const dz = z - this.eyeScratch[2];
+    const dist = Math.hypot(dx, dy, dz) * (this.quality?.getConfig()?.lodBias || 1.0);
+    if (dist < 14) return 0;
+    if (dist < 34) return 1;
+    return 2;
+  }
+
   canCastShadows() {
-    return Boolean(this.shadowFbo && this.shadowsEnabled && !this.reducedEffects && !this.softwareRenderer);
+    return Boolean(this.shadowFbo && this.shadowsEnabled && this.shadowRes > 0 && !this.reducedEffects && !this.softwareRenderer);
   }
 
   beginShadowPass(centerX = 0, centerZ = 0, halfSpan = 20) {
@@ -874,18 +1425,24 @@ export class HeistWebGLRenderer {
       this.shadowActiveThisFrame = false;
       return false;
     }
-    // Snap center to shadow texel steps to minimize swimming
-    const snap = (halfSpan * 2) / SHADOW_RES;
+    const snap = (halfSpan * 2) / this.shadowRes;
     const cx = Math.round(centerX / snap) * snap;
     const cz = Math.round(centerZ / snap) * snap;
 
-    mat4Ortho(this.lightProjMat, -halfSpan, halfSpan, -halfSpan, halfSpan, 1, 68);
-    // Light direction matches L1 = normalize(0.42, 0.84, 0.34)
-    mat4LookAt(this.lightViewMat, cx + 14, 28, cz + 11.5, cx, 0, cz, 0, 1, 0);
+    const sd = this.lighting.sunDir;
+    const sunLen = Math.hypot(sd[0], sd[1], sd[2]) || 1;
+    mat4Ortho(this.lightProjMat, -halfSpan, halfSpan, -halfSpan, halfSpan, 1, 72);
+    mat4LookAt(
+      this.lightViewMat,
+      cx + (sd[0] / sunLen) * 32,
+      Math.max(14, (sd[1] / sunLen) * 32),
+      cz + (sd[2] / sunLen) * 32,
+      cx, 0, cz, 0, 1, 0
+    );
     mat4Multiply(this.lightVpMat, this.lightProjMat, this.lightViewMat);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
-    gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
+    gl.viewport(0, 0, this.shadowRes, this.shadowRes);
     gl.clearColor(1, 1, 1, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -922,28 +1479,61 @@ export class HeistWebGLRenderer {
     gl.viewport(0, 0, this.width, this.height);
   }
 
+  _bindLightingUniforms(loc, eye, linearOut) {
+    const gl = this.gl;
+    const L = this.lighting;
+    gl.uniformMatrix4fv(loc.uVP, false, this.vpMat);
+    gl.uniformMatrix4fv(loc.uLightVP, false, this.lightVpMat);
+    gl.uniform3fv(loc.uEyePos, eye);
+    gl.uniform3fv(loc.uFogColor, this.fogColor);
+    gl.uniform1f(loc.uFogDensity, this.fogDensity);
+    gl.uniform1f(loc.uUseShadows, this.shadowActiveThisFrame ? 1.0 : 0.0);
+    gl.uniform1f(loc.uShadowTexel, 1.0 / Math.max(256, this.shadowRes));
+    gl.uniform3fv(loc.uSunDir, L.sunDir);
+    gl.uniform3fv(loc.uSunCol, L.sunCol);
+    gl.uniform3fv(loc.uFillCol, L.fillCol);
+    gl.uniform3fv(loc.uSkyZenith, L.zenith);
+    gl.uniform3fv(loc.uSkyHorizon, L.horizon);
+    gl.uniform3fv(loc.uGroundEnv, L.ground);
+    gl.uniform1f(loc.uDayFactor, L.dayFactor);
+    gl.uniform1f(loc.uLinearOut, linearOut ? 1.0 : 0.0);
+    gl.uniform1f(loc.uExposure, L.exposure);
+    gl.uniform4fv(loc.uPointPos, this.pointPosBuf);
+    gl.uniform3fv(loc.uPointCol, this.pointColBuf);
+
+    if (this.shadowActiveThisFrame && this.shadowTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+      gl.uniform1i(loc.uShadowMap, 1);
+    }
+  }
+
   beginFrame(camera, timeSec = 0) {
     const gl = this.gl;
     if (!gl || this.contextLost || this.disposed) return false;
     this.timeSec = timeSec;
 
     const eye = camera.getShakenEye(this.eyeScratch);
-    mat4Perspective(this.projMat, camera.fov, this.aspect, 0.08, 140);
+    mat4Perspective(this.projMat, camera.fov, this.aspect, 0.08, 165);
     mat4LookAt(this.viewMat, eye[0], eye[1], eye[2], camera.tx, camera.ty, camera.tz);
     mat4Multiply(this.vpMat, this.projMat, this.viewMat);
+    this._extractFrustumPlanes(this.vpMat);
 
-    // Camera basis vectors in world space
     this.camRight[0] = this.viewMat[0]; this.camRight[1] = this.viewMat[4]; this.camRight[2] = this.viewMat[8];
     this.camUp[0] = this.viewMat[1]; this.camUp[1] = this.viewMat[5]; this.camUp[2] = this.viewMat[9];
     this.camFwd[0] = -this.viewMat[2]; this.camFwd[1] = -this.viewMat[6]; this.camFwd[2] = -this.viewMat[10];
     this.tanHalfFov = Math.tan(camera.fov * 0.5);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const cfg = this.quality.getConfig();
+    this.postActiveThisFrame = Boolean(cfg.postEnabled && !this.reducedEffects && this.sceneTarget && this.bloomTargetA && this.bloomTargetB);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.postActiveThisFrame ? this.sceneTarget.fbo : null);
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(this.fogColor[0], this.fogColor[1], this.fogColor[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // 1. Sky/Dusk Horizon Dome Pass
+    // 1. Sky Dome Pass
+    const L = this.lighting;
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.disable(gl.BLEND);
@@ -957,36 +1547,96 @@ export class HeistWebGLRenderer {
     gl.uniform1f(this.skyLoc.uAspect, this.aspect);
     gl.uniform1f(this.skyLoc.uTanHalfFov, this.tanHalfFov);
     gl.uniform3fv(this.skyLoc.uFogColor, this.fogColor);
+    gl.uniform3fv(this.skyLoc.uSkyZenith, L.zenith);
+    gl.uniform3fv(this.skyLoc.uSkyMid, L.mid);
+    gl.uniform3fv(this.skyLoc.uSkyHorizon, L.horizon);
+    gl.uniform3fv(this.skyLoc.uSunDir, L.sunDir);
+    gl.uniform1f(this.skyLoc.uDayFactor, L.dayFactor);
     gl.uniform1f(this.skyLoc.uTime, this.timeSec);
+    gl.uniform1f(this.skyLoc.uLinearOut, this.postActiveThisFrame ? 1.0 : 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // 2. Setup Main Lit Pass
+    // 2. Setup Main PBR Lit Pass
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.useProgram(this.litProg);
-    gl.uniformMatrix4fv(this.litLoc.uVP, false, this.vpMat);
-    gl.uniformMatrix4fv(this.litLoc.uLightVP, false, this.lightVpMat);
-    gl.uniform3fv(this.litLoc.uEyePos, eye);
-    gl.uniform3fv(this.litLoc.uFogColor, this.fogColor);
-    gl.uniform1f(this.litLoc.uFogDensity, this.fogDensity);
-    gl.uniform1f(this.litLoc.uUseShadows, this.shadowActiveThisFrame ? 1.0 : 0.0);
-    gl.uniform1f(this.litLoc.uShadowTexel, 1.0 / SHADOW_RES);
-    gl.uniform4fv(this.litLoc.uPointPos, this.pointPosBuf);
-    gl.uniform3fv(this.litLoc.uPointCol, this.pointColBuf);
+    this._bindLightingUniforms(this.litLoc, eye, this.postActiveThisFrame);
 
-    if (this.shadowActiveThisFrame && this.shadowTex) {
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
-      gl.uniform1i(this.litLoc.uShadowMap, 1);
-    }
-
+    this._activeProg = this.litProg;
     this._boundMesh = null;
     this.shadowActiveThisFrame = false;
     return true;
   }
 
+  /**
+   * Executes Bloom extraction/blur + FXAA + DoF + ACES + Vignette/Grain/Chromatic post pass.
+   */
+  endFrame() {
+    const gl = this.gl;
+    if (!gl || !this.postActiveThisFrame || this.contextLost || this.disposed) return;
+
+    const cfg = this.quality.getConfig();
+    const L = this.lighting;
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+
+    // Pass A: Downsample + bright extract into bloomTargetA
+    if (cfg.bloomEnabled) {
+      gl.useProgram(this.bloomProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.skyQuadBuf);
+      gl.enableVertexAttribArray(this.bloomLoc.aQuad);
+      gl.vertexAttribPointer(this.bloomLoc.aQuad, 2, gl.FLOAT, false, 8, 0);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomTargetA.fbo);
+      gl.viewport(0, 0, this.bloomTargetA.w, this.bloomTargetA.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+      gl.uniform1i(this.bloomLoc.uSrc, 0);
+      gl.uniform2f(this.bloomLoc.uTexel, 1.0 / this.width, 1.0 / this.height);
+      gl.uniform1f(this.bloomLoc.uThreshold, 0.88);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Pass B: Box blur B -> A -> B
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomTargetB.fbo);
+      gl.bindTexture(gl.TEXTURE_2D, this.bloomTargetA.tex);
+      gl.uniform2f(this.bloomLoc.uTexel, 2.0 / this.bloomTargetA.w, 2.0 / this.bloomTargetA.h);
+      gl.uniform1f(this.bloomLoc.uThreshold, 0.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    // Final Composite to screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.useProgram(this.postProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyQuadBuf);
+    gl.enableVertexAttribArray(this.postLoc.aQuad);
+    gl.vertexAttribPointer(this.postLoc.aQuad, 2, gl.FLOAT, false, 8, 0);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+    gl.uniform1i(this.postLoc.uScene, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.bloomTargetB.tex);
+    gl.uniform1i(this.postLoc.uBloom, 1);
+
+    gl.uniform2f(this.postLoc.uTexel, 1.0 / this.width, 1.0 / this.height);
+    gl.uniform1f(this.postLoc.uBloomStrength, cfg.bloomEnabled ? L.bloomStrength : 0.0);
+    gl.uniform1f(this.postLoc.uFxaaOn, cfg.fxaaEnabled ? 1.0 : 0.0);
+    gl.uniform1f(this.postLoc.uDofAmount, cfg.dofEnabled ? this.dofAmount : 0.0);
+    gl.uniform1f(this.postLoc.uGrainAmount, this.grainAmount);
+    gl.uniform1f(this.postLoc.uDamageFx, this.damageFx);
+    gl.uniform1f(this.postLoc.uTime, this.timeSec);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    this.postActiveThisFrame = false;
+  }
+
   _bindMesh(mesh, loc) {
-    if (this._boundMesh === mesh) return;
+    if (this._boundMesh === mesh && this._activeLoc === loc) return;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
     const stride = 32;
@@ -999,34 +1649,119 @@ export class HeistWebGLRenderer {
     gl.enableVertexAttribArray(loc.aUv);
     gl.vertexAttribPointer(loc.aUv, 2, gl.FLOAT, false, stride, 24);
     this._boundMesh = mesh;
+    this._activeLoc = loc;
   }
 
-  drawMesh(
-    meshKey,
-    {
-      model = null,
-      x = 0, y = 0, z = 0,
-      rx = 0, ry = 0, rz = 0,
-      sx = 1, sy = 1, sz = 1,
-      color = '#ffffff',
-      emissive = '#000000',
-      emissiveMult = 0,
-      alpha = 1,
-      tex = null,
-      texTile = 1.0,
-      scrollU = 0,
-      scrollV = 0,
-      reflective = 0,
-      roughness = null,
-      metallic = 0,
-      billboard = false,
+  _bindLitSurface(loc, {
+    color = '#ffffff',
+    emissive = '#000000',
+    emissiveMult = 0,
+    alpha = 1,
+    tex = null,
+    material = null,
+    texTile = 1.0,
+    scrollU = 0,
+    scrollV = 0,
+    reflective = 0,
+    roughness = null,
+    metallic = null,
+    clearcoat = null,
+  }) {
+    const gl = this.gl;
+    const matKey = material || tex;
+    const pbr = matKey ? (this.pbrMap[matKey] || this.ensureMaterial(matKey)) : null;
+    const matDef = pbr?.def || (matKey ? resolveMaterialDef(matKey) : null);
+
+    hexToRgbNorm(color, this.colorScratch);
+    gl.uniform3fv(loc.uColor, this.colorScratch);
+
+    if (emissiveMult > 0) {
+      hexToRgbNorm(emissive, this.emissiveScratch);
+      this.emissiveScratch[0] *= emissiveMult;
+      this.emissiveScratch[1] *= emissiveMult;
+      this.emissiveScratch[2] *= emissiveMult;
+    } else {
+      this.emissiveScratch[0] = 0;
+      this.emissiveScratch[1] = 0;
+      this.emissiveScratch[2] = 0;
     }
-  ) {
+    gl.uniform3fv(loc.uEmissive, this.emissiveScratch);
+    gl.uniform1f(loc.uAlpha, alpha);
+
+    const effRough =
+      roughness !== null && roughness !== undefined
+        ? roughness
+        : matDef
+        ? matDef.roughness
+        : Math.max(0.14, 0.72 - reflective * 0.56);
+    const effMetal =
+      metallic !== null && metallic !== undefined ? metallic : matDef ? matDef.metalness : 0;
+    const effClearcoat =
+      clearcoat !== null && clearcoat !== undefined
+        ? clearcoat
+        : matDef
+        ? matDef.clearcoat
+        : reflective > 0.3
+        ? reflective * 0.65
+        : 0;
+    const effNormalScale = matDef ? matDef.normalScale : 0.8;
+
+    gl.uniform1f(loc.uRoughness, effRough);
+    gl.uniform1f(loc.uMetallic, effMetal);
+    gl.uniform1f(loc.uClearcoat, effClearcoat);
+    gl.uniform1f(loc.uNormalScale, effNormalScale);
+    gl.uniform1f(loc.uTexTile, texTile);
+    gl.uniform2f(loc.uTexScroll, scrollU, scrollV);
+
+    if (pbr && pbr.albedo) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, pbr.albedo);
+      gl.uniform1i(loc.uTex, 0);
+      gl.uniform1f(loc.uUseTex, 1);
+
+      if (pbr.normal && pbr.orm) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, pbr.normal);
+        gl.uniform1i(loc.uNormMap, 2);
+
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, pbr.orm);
+        gl.uniform1i(loc.uOrmMap, 3);
+        gl.uniform1f(loc.uUsePbrMaps, 1);
+      } else {
+        gl.uniform1f(loc.uUsePbrMaps, 0);
+      }
+    } else {
+      gl.uniform1f(loc.uUseTex, 0);
+      gl.uniform1f(loc.uUsePbrMaps, 0);
+    }
+
+    return pbr;
+  }
+
+  drawMesh(meshKey, opts = {}) {
     const gl = this.gl;
     const mesh = this.meshes[meshKey];
     if (!gl || !mesh) return;
 
+    if (this._activeProg !== this.litProg) {
+      gl.useProgram(this.litProg);
+      this._activeProg = this.litProg;
+    }
+
     this._bindMesh(mesh, this.litLoc);
+
+    const {
+      model = null,
+      x = 0, y = 0, z = 0,
+      rx = 0, ry = 0, rz = 0,
+      sx = 1, sy = 1, sz = 1,
+      alpha = 1,
+      tex = null,
+      material = null,
+      billboard = false,
+    } = opts;
+
     let m = model;
     if (!m) {
       if (billboard) {
@@ -1041,41 +1776,17 @@ export class HeistWebGLRenderer {
       }
     }
     gl.uniformMatrix4fv(this.litLoc.uModel, false, m);
+    this._bindLitSurface(this.litLoc, opts);
 
-    hexToRgbNorm(color, this.colorScratch);
-    gl.uniform3fv(this.litLoc.uColor, this.colorScratch);
+    const effKey = material || tex;
+    const useAlphaBlend =
+      alpha < 0.99 ||
+      effKey === 'bloodDecal' || effKey === 'blood_decal' ||
+      effKey === 'bloodMist' || effKey === 'blood_mist' ||
+      effKey === 'smokePuff' || effKey === 'smoke_puff' ||
+      effKey === 'bulletHole' || effKey === 'bullet_hole' ||
+      effKey === 'glass_clear' || effKey === 'glass_cracked';
 
-    if (emissiveMult > 0) {
-      hexToRgbNorm(emissive, this.emissiveScratch);
-      this.emissiveScratch[0] *= emissiveMult;
-      this.emissiveScratch[1] *= emissiveMult;
-      this.emissiveScratch[2] *= emissiveMult;
-    } else {
-      this.emissiveScratch[0] = 0;
-      this.emissiveScratch[1] = 0;
-      this.emissiveScratch[2] = 0;
-    }
-    gl.uniform3fv(this.litLoc.uEmissive, this.emissiveScratch);
-    gl.uniform1f(this.litLoc.uAlpha, alpha);
-
-    // Map legacy reflective param gracefully onto roughness if explicit roughness isn't provided
-    const effRough = roughness !== null ? roughness : Math.max(0.14, 0.72 - reflective * 0.56);
-    gl.uniform1f(this.litLoc.uRoughness, effRough);
-    gl.uniform1f(this.litLoc.uMetallic, metallic);
-    gl.uniform1f(this.litLoc.uTexTile, texTile);
-    gl.uniform2f(this.litLoc.uTexScroll, scrollU, scrollV);
-
-    const boundTex = tex ? this.texMap[tex] : null;
-    if (boundTex) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, boundTex);
-      gl.uniform1i(this.litLoc.uTex, 0);
-      gl.uniform1f(this.litLoc.uUseTex, 1);
-    } else {
-      gl.uniform1f(this.litLoc.uUseTex, 0);
-    }
-
-    const useAlphaBlend = alpha < 0.99 || tex === 'bloodDecal' || tex === 'bloodMist' || tex === 'smokePuff';
     if (useAlphaBlend) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1089,11 +1800,62 @@ export class HeistWebGLRenderer {
   }
 
   /**
-   * Uploads and renders a dynamic occluded triangle fan (already in world space) with zero allocations.
+   * Draws a GPU-skinned mesh with up to 16 bone transform matrices (Float32Array of length 16*16).
    */
+  drawSkinnedMesh(meshKey, boneMatrices, opts = {}) {
+    const gl = this.gl;
+    const mesh = this.skinnedMeshes[meshKey];
+    if (!gl || !mesh) return;
+
+    if (this._activeProg !== this.skinProg) {
+      gl.useProgram(this.skinProg);
+      this._bindLightingUniforms(this.skinLoc, this.eyeScratch, this.postActiveThisFrame);
+      this._activeProg = this.skinProg;
+    }
+
+    const loc = this.skinLoc;
+    if (this._boundMesh !== mesh || this._activeLoc !== loc) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
+      const stride = 48;
+      gl.enableVertexAttribArray(loc.aPos);
+      gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(loc.aNorm);
+      gl.vertexAttribPointer(loc.aNorm, 3, gl.FLOAT, false, stride, 12);
+      gl.enableVertexAttribArray(loc.aUv);
+      gl.vertexAttribPointer(loc.aUv, 2, gl.FLOAT, false, stride, 24);
+      gl.enableVertexAttribArray(loc.aBone);
+      gl.vertexAttribPointer(loc.aBone, 2, gl.FLOAT, false, stride, 32);
+      gl.enableVertexAttribArray(loc.aWeight);
+      gl.vertexAttribPointer(loc.aWeight, 2, gl.FLOAT, false, stride, 40);
+      this._boundMesh = mesh;
+      this._activeLoc = loc;
+    }
+
+    const { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, model = null, alpha = 1 } = opts;
+    const m = model || mat4Compose(this.modelMat, x, y, z, rx, ry, rz, sx, sy, sz);
+    gl.uniformMatrix4fv(loc.uModel, false, m);
+    gl.uniformMatrix4fv(loc.uBones, false, boneMatrices);
+    this._bindLitSurface(loc, opts);
+    if (alpha < 0.99) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    } else {
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+  }
+
   drawDynamicFan(floatData, floatCount, { color = '#ff8a4c', emissive = '#ff8a4c', emissiveMult = 0.55, alpha = 0.24 } = {}) {
     const gl = this.gl;
     if (!gl || !this.dynFanBuf || floatCount <= 0) return;
+
+    if (this._activeProg !== this.litProg) {
+      gl.useProgram(this.litProg);
+      this._activeProg = this.litProg;
+    }
 
     const vertCount = Math.floor(floatCount / 8);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.dynFanBuf);
@@ -1109,17 +1871,7 @@ export class HeistWebGLRenderer {
 
     mat4Compose(this.modelMat, 0, 0, 0, 0, 0, 0, 1, 1, 1);
     gl.uniformMatrix4fv(this.litLoc.uModel, false, this.modelMat);
-    hexToRgbNorm(color, this.colorScratch);
-    gl.uniform3fv(this.litLoc.uColor, this.colorScratch);
-    hexToRgbNorm(emissive, this.emissiveScratch);
-    this.emissiveScratch[0] *= emissiveMult;
-    this.emissiveScratch[1] *= emissiveMult;
-    this.emissiveScratch[2] *= emissiveMult;
-    gl.uniform3fv(this.litLoc.uEmissive, this.emissiveScratch);
-    gl.uniform1f(this.litLoc.uAlpha, alpha);
-    gl.uniform1f(this.litLoc.uRoughness, 0.8);
-    gl.uniform1f(this.litLoc.uMetallic, 0.0);
-    gl.uniform1f(this.litLoc.uUseTex, 0);
+    this._bindLitSurface(this.litLoc, { color, emissive, emissiveMult, alpha, roughness: 0.8, metallic: 0.0 });
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1139,6 +1891,7 @@ export class HeistWebGLRenderer {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     gl.depthMask(false);
+    this._activeProg = this.glowProg;
     this._boundMesh = null;
   }
 
@@ -1159,8 +1912,8 @@ export class HeistWebGLRenderer {
     const gl = this.gl;
     const mesh = this.meshes.quad;
     if (!gl || !mesh) return;
-    this._bindMesh(mesh, this.glowLoc);
     gl.useProgram(this.glowProg);
+    this._bindMesh(mesh, this.glowLoc);
     gl.uniformMatrix4fv(this.glowLoc.uVP, false, this.vpMat);
     gl.uniform3f(this.glowLoc.uRight, 1, 0, 0);
     gl.uniform3f(this.glowLoc.uUp, 0, 0, 1);
@@ -1175,6 +1928,7 @@ export class HeistWebGLRenderer {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.useProgram(this.litProg);
+    this._activeProg = this.litProg;
     this._boundMesh = null;
   }
 
@@ -1193,13 +1947,21 @@ export class HeistWebGLRenderer {
     for (const p of this.programs) gl.deleteProgram(p);
     for (const f of this.framebuffers) gl.deleteFramebuffer(f);
     for (const r of this.renderbuffers) gl.deleteRenderbuffer(r);
+    this._disposeTarget(this.sceneTarget);
+    this._disposeTarget(this.bloomTargetA);
+    this._disposeTarget(this.bloomTargetB);
+    this.sceneTarget = null;
+    this.bloomTargetA = null;
+    this.bloomTargetB = null;
     this.buffers.length = 0;
     this.textures.length = 0;
     this.programs.length = 0;
     this.framebuffers.length = 0;
     this.renderbuffers.length = 0;
     this.meshes = {};
+    this.skinnedMeshes = {};
     this.texMap = {};
+    this.pbrMap = {};
     this.floorTex = null;
     this.metalTex = null;
     this.shadowFbo = null;

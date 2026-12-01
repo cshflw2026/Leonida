@@ -158,6 +158,20 @@ export const HEIST_WEAPONS = [
     tracerColor: '#fef08a',
     suppressed: false,
   },
+  {
+    id: 'sniper',
+    fireIntervalSec: 0.92,
+    damage: 88,
+    spreadRad: 0.004,
+    recoil: 0.42,
+    pellets: 1,
+    magSize: 6,
+    reloadSec: 1.7,
+    range: 52,
+    impulse: 6.2,
+    tracerColor: '#fef08a',
+    suppressed: false,
+  },
 ];
 
 export const HEIST_WEAPON_MAP = Object.fromEntries(HEIST_WEAPONS.map((w) => [w.id, w]));

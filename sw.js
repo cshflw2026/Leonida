@@ -1,6 +1,7 @@
-// Network-first Service Worker with offline fallback for Leonida Phone (relative paths for GitHub Pages)
+// Network-first Service Worker with core PWA precache (<1.5MB) and lazy 3D stage runtime cache
 const CACHE_VERSION = '__SW_VERSION__';
 const CACHE_NAME = `leonida-phone-v3-${CACHE_VERSION}`;
+const RUNTIME_STAGE_CACHE = `leonida-stage-v3-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
   './',
@@ -55,25 +56,11 @@ const PRECACHE_URLS = [
   './js/components/apps/heists.js',
   './js/components/apps/profile.js',
   './js/components/apps/settings.js',
-  './js/heist/ai.js',
-  './js/heist/audio.js',
-  './js/heist/contracts.js',
-  './js/heist/heistModal.js',
-  './js/heist/input.js',
-  './js/heist/particles.js',
-  './js/heist/payout.js',
-  './js/heist/ragdoll.js',
-  './js/heist/stateMachine.js',
-  './js/heist/webgl/camera.js',
-  './js/heist/webgl/math.js',
-  './js/heist/webgl/meshes.js',
-  './js/heist/webgl/renderer.js',
-  './js/heist/webgl/sceneHelpers.js',
-  './js/heist/stages/escapeStage.js',
-  './js/heist/stages/infiltrationStage.js',
-  './js/heist/stages/shootoutStage.js',
-  './js/heist/stages/vaultStage.js',
 ];
+
+function targetCacheForUrl(pathname) {
+  return pathname.includes('/js/heist/') ? RUNTIME_STAGE_CACHE : CACHE_NAME;
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -91,7 +78,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('leonida-phone-') && k !== CACHE_NAME)
+            .filter(
+              (k) =>
+                (k.startsWith('leonida-phone-') || k.startsWith('leonida-stage-')) &&
+                k !== CACHE_NAME &&
+                k !== RUNTIME_STAGE_CACHE
+            )
             .map((k) => caches.delete(k))
         )
       )
@@ -114,13 +106,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const destCache = targetCacheForUrl(url.pathname);
+
   event.respondWith(
     fetch(event.request)
       .then((resp) => {
         if (resp && resp.status === 200 && resp.type === 'basic') {
           const copy = resp.clone();
           caches
-            .open(CACHE_NAME)
+            .open(destCache)
             .then((cache) => cache.put(event.request, copy))
             .catch(() => {});
         }

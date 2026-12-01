@@ -8,7 +8,7 @@ import {
   drawFirstPersonViewmodel3D,
   drawVaultDoor3D,
 } from '../webgl/sceneHelpers.js';
-import { playAlarmKlaxon, playSafeClick } from '../audio.js';
+import { playAlarmKlaxon, playFootstep, playSafeClick, playVaultHydraulic } from '../audio.js';
 import { hapticHeavy, hapticLight, hapticSuccess } from '../../haptics.js';
 import { t } from '../../data/i18n.js';
 
@@ -44,6 +44,7 @@ export class VaultStage {
     this.timeSec = 0;
     this.completed = false;
     this.twistTimer = 0;
+    this._lastStepIdx = 0;
 
     this.racks = [
       { x: -6.2, z: -2.0, taken: false, color: '#00e5c3', kind: 'diamonds' },
@@ -92,6 +93,7 @@ export class VaultStage {
           this.camera.addTrauma(0.18);
           if (this.tumblersLocked >= this.totalTumblers) {
             this.twistTimer = 1.65;
+            playVaultHydraulic();
             playAlarmKlaxon();
             this.music?.setIntensity(2);
             this.camera.addTrauma(0.45);
@@ -173,6 +175,11 @@ export class VaultStage {
       this.player.z = clamp(this.player.z + wz * this.player.speed * dt, -5.6, 10.5);
       this.player.walkPhase += dt * 11;
       this.player.moving = true;
+      const stepIdx = Math.floor(this.player.walkPhase / Math.PI);
+      if (stepIdx !== this._lastStepIdx) {
+        this._lastStepIdx = stepIdx;
+        playFootstep('concrete');
+      }
     } else {
       this.player.moving = false;
     }
@@ -225,7 +232,8 @@ export class VaultStage {
   }
 
   render(renderer) {
-    renderer.setAtmosphere('#9aa8b8', 0.011);
+    renderer.setLightingPreset?.('vault_subterranean');
+    renderer.setAtmosphere('#182230', 0.014);
 
     const doorOpenFrac = this.twistTimer > 0 ? clamp((1.65 - this.twistTimer) / 1.4, 0, 1) : 0;
     const doorAngle = doorOpenFrac * 1.25;
@@ -331,11 +339,14 @@ export class VaultStage {
       renderer.drawMesh('box', {
         x: gx * 1.15, y: 0.55, z: this.vaultDoor.z - 2.1,
         sx: 0.9, sy: 1.1, sz: 0.9,
-        color: '#d4af37', roughness: 0.22, metallic: 0.94,
+        color: gx === 0 ? '#eab308' : '#e2e8f0',
+        tex: gx === 0 ? 'gold' : 'cash',
+        roughness: gx === 0 ? 0.2 : 0.72,
+        metallic: gx === 0 ? 0.94 : 0.04,
       });
     }
 
-    // Armored Gold Bullion Pallet beside the vault frame
+    // Armored Gold Bullion & Cash Pallets beside the vault frame
     renderer.drawMesh('box', {
       x: -4.2, y: 0.1, z: -5.8,
       sx: 1.55, sy: 0.2, sz: 1.15,
@@ -346,7 +357,21 @@ export class VaultStage {
         renderer.drawMesh('wedge', {
           x: -4.2 + px * 0.4, y: 0.34 + py * 0.22, z: -5.8,
           sx: 0.3, sy: 0.2, sz: 0.72,
-          color: '#d4af37', roughness: 0.2, metallic: 0.94,
+          color: '#eab308', tex: 'gold', roughness: 0.2, metallic: 0.94,
+        });
+      }
+    }
+    renderer.drawMesh('box', {
+      x: 4.2, y: 0.1, z: -5.8,
+      sx: 1.45, sy: 0.2, sz: 1.05,
+      color: '#475569', roughness: 0.7, tex: 'metal',
+    });
+    for (let cy = 0; cy < 2; cy++) {
+      for (let cx = -1; cx <= 1; cx += 2) {
+        renderer.drawMesh('box', {
+          x: 4.2 + cx * 0.34, y: 0.34 + cy * 0.22, z: -5.8,
+          sx: 0.52, sy: 0.2, sz: 0.78,
+          color: '#f8fafc', tex: 'cash', roughness: 0.76, metallic: 0.02,
         });
       }
     }
@@ -397,7 +422,7 @@ export class VaultStage {
               z: rack.z,
               ry: 0.08 * (b - 1),
               sx: 0.22, sy: 0.18, sz: 0.48,
-              color: '#d4af37', roughness: 0.2, metallic: 0.94,
+              color: '#eab308', tex: 'gold', roughness: 0.2, metallic: 0.94,
             });
           }
         } else {
